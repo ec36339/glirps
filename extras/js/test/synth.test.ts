@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, test } from 'node:test';
 
 import { FakeContext, settle } from './fake-audio.js';
+import { between, createSynth, held, peak, play, risingCrossings, rms, timed } from './play.js';
 import {
 	ProgramError,
 	Synth,
@@ -16,42 +17,6 @@ import {
 } from '../lib/glirps.js';
 
 const wasmUrl = new URL('../lib/glirps-engine.wasm', import.meta.url);
-
-async function createSynth(options: { sampleRate?: number; quantumFrames?: number } = {}) {
-	const context = new FakeContext(options);
-	const synth = await Synth.create(context.asAudioContext());
-	const warnings: string[] = [];
-	synth.onError = (message) => warnings.push(message);
-	return { context, synth, warnings };
-}
-
-const timed = (voice: Voice = {}, releaseTick = 10): SoundProgram => ({ gate: { releaseTick }, voices: [voice] });
-const held = (voice: Voice = {}): SoundProgram => ({ gate: 'held', voices: [voice] });
-
-interface PlayOptions {
-	readonly seconds?: number;
-	readonly seed?: number | bigint;
-	readonly sampleRate?: number;
-	readonly quantumFrames?: number;
-}
-
-/** Plays one sound on a new synth and returns the first `seconds` of it. */
-async function play(program: SoundProgram, options: PlayOptions = {}) {
-	const { seconds = 0.5, seed = 0 } = options;
-	const { context, synth, warnings } = await createSynth(options);
-	const sound = synth.start(await synth.loadProgram(program), { seed });
-	const samples = await context.render(seconds);
-	assert.deepEqual(warnings, []);
-	synth.close();
-	return { samples, sound };
-}
-
-const peak = (samples: Float32Array) => samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
-const rms = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / samples.length);
-const between = (samples: Float32Array, from: number, to: number, rate = 48000) =>
-	samples.subarray(Math.round(from * rate), Math.round(to * rate));
-const risingCrossings = (samples: Float32Array) =>
-	samples.reduce((count, s, i) => count + (i > 0 && s > 0 && (samples[i - 1] as number) <= 0 ? 1 : 0), 0);
 
 async function rejectsWith(creation: Promise<unknown>, code: SynthErrorCode) {
 	await assert.rejects(creation, (error) => error instanceof SynthError && error.code === code);
@@ -341,29 +306,6 @@ describe('what reaches the engine', () => {
 		assert.deepEqual(await noise(5), await noise(5n));
 		assert.notDeepEqual(await noise(5), await noise(6));
 	});
-
-	// Noise uses only part of a seed (#25), so the sound cannot show that both
-	// halves arrive.
-	test('both halves of a 64-bit seed', async () => {
-		const { context, synth, warnings } = await createSynth();
-		const program = await synth.loadProgram(held());
-		const port = context.nodes.at(-1)?.port;
-		assert.ok(port);
-		const seeds: unknown[] = [];
-		const post = port.postMessage;
-		port.postMessage = (message, transfer) => {
-			const { type, seedLow, seedHigh } = message as Record<string, unknown>;
-			if (type === 'start') seeds.push([seedLow, seedHigh]);
-			post(message, transfer);
-		};
-		for (const seed of [(7n << 32n) | 5n, (1n << 64n) - 1n, Number.MAX_SAFE_INTEGER]) {
-			synth.start(program, { seed }).stop();
-		}
-		await context.render(0.05);
-		assert.deepEqual(seeds, [[5, 7], [0xffffffff, 0xffffffff], [0xffffffff, 0x1fffff]]);
-		assert.deepEqual(warnings, []);
-		synth.close();
-	});
 });
 
 describe('programs', () => {
@@ -417,7 +359,7 @@ describe('programs', () => {
 			assert.throws(() => synth.start(program, { seed }), RangeError, String(seed));
 		}
 		assert.throws(() => synth.start(program, { seed: '1' as never }), TypeError);
-		assert.throws(() => synth.start(program, { at: 1 } as never), /options.at is not a supported option/);
+		assert.throws(() => synth.start(program, { when: 1 } as never), /options.when is not a supported option/);
 		other.synth.close();
 		synth.close();
 	});

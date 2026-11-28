@@ -1,16 +1,24 @@
 #pragma once
 
+#include "Layout.hpp"
+
 #include <glirps/glirps.hpp>
 
 #include <array>
+#include <cstdint>
+#include <memory>
 #include <span>
+#include <vector>
 
 namespace glirps_js
 {
-	// A sound program and the voices it points to. It must not move once read.
+	// A sound program and everything it points to. It must not move once read.
 	struct ProgramData
 	{
 		std::array<glirps::VoiceProgram, glirps::max_voices_per_instance> voices{};
+		std::array<std::int32_t, program_max_scale_size> scale{};
+		// The segments and values of the program's tables.
+		std::vector<std::shared_ptr<const void>> tables;
 		glirps::SoundProgram program{};
 	};
 

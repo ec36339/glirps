@@ -1,17 +1,44 @@
-// Sound programs, as the JavaScript API takes them.
+// Sound programs, as the JavaScript API takes them. The C++ documentation of
+// `SoundProgram` describes how a synth plays one.
 
 export const waveforms = ['triangle', 'sawtooth', 'pulse', 'noise'] as const;
-/** Base waveform of one voice. */
+/** The waveform of a voice's oscillator. */
 export type Waveform = (typeof waveforms)[number];
 
-/** A sound. Every numeric range includes both ends. */
+export const filterModes = ['lowpass', 'bandpass', 'highpass', 'notch'] as const;
+/** One response of the filter. */
+export type FilterMode = (typeof filterModes)[number];
+
+export const interpolationModes = ['step', 'linear', 'catmullRom'] as const;
+/** How a table segment gets from one value to the next. */
+export type InterpolationMode = (typeof interpolationModes)[number];
+
+export const steppingModes = ['truncate', 'round'] as const;
+/** How the grit stage maps a value onto its steps. */
+export type SteppingMode = (typeof steppingModes)[number];
+
+/**
+ * A sound. Every numeric range includes both ends.
+ *
+ * Fields named `...Tick` or `...Ticks` are in base ticks of 20 ms. They must
+ * be multiples of 1/16.
+ */
 export interface SoundProgram {
 	/** The version of this format. Missing means 1. */
 	readonly formatVersion?: 1;
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
+	/**
+	 * Degrees that the seed varies the pitch between: up to 12 integers from 0
+	 * to 11, in ascending order. Without them, the seed does not vary the pitch.
+	 */
+	readonly scale?: readonly number[];
 	/** When the sound's gate closes. */
 	readonly gate: Gate;
+	/** How coarsely and how often the parameters are updated. */
+	readonly grit?: GritProfile;
+	/** The filter that all voices share. */
+	readonly filter?: Filter;
 	/** The level of the whole sound, 0 to 1. Default 1. */
 	readonly outputGain?: number;
 	/** 1 to 4 voices. */
@@ -29,10 +56,43 @@ export interface Pitch {
 /**
  * `'held'`: the gate stays on until `setGate(false)`.
  *
- * `releaseTick`: the gate closes at this time. It is counted in base ticks of
- * 20 ms from the start of the sound, from 1/16 to 30000, in steps of 1/16.
+ * `releaseTick`: the gate closes at this time, counted from the start of the
+ * sound, from 1/16 to 30000.
  */
 export type Gate = 'held' | { readonly releaseTick: number };
+
+/**
+ * The lo-fi character of a sound: how coarsely its parameters are quantized,
+ * and how often they are updated. `Synth.setGritScale` scales the
+ * quantization.
+ */
+export interface GritProfile {
+	/**
+	 * How many times in each base tick of 20 ms the tables are evaluated and
+	 * the parameters updated, an integer from 1 to 16. Where updates come
+	 * faster than the engine's blocks of 64 samples, the last one in a block
+	 * wins. Default 1.
+	 */
+	readonly tickMultiplier?: number;
+	/** Default `'truncate'`. */
+	readonly steppingMode?: SteppingMode;
+	/** The resolution of each parameter. */
+	readonly bitDepths?: BitDepths;
+}
+
+/** Quantization resolutions in bits, integers from 1 to 24. */
+export interface BitDepths {
+	/** A voice's frequency. Default 16. */
+	readonly pitch?: number;
+	/** A voice's pulse width. Default 12. */
+	readonly pulseWidth?: number;
+	/** The filter's cutoff. Default 11. */
+	readonly cutoff?: number;
+	/** The filter's resonance. Default 4. */
+	readonly resonance?: number;
+	/** `outputGain` only, not the gain of a voice. Default 4. */
+	readonly gain?: number;
+}
 
 /** One oscillator with its own envelope and gain. */
 export interface Voice {
@@ -44,6 +104,17 @@ export interface Voice {
 	readonly gain?: number;
 	/** The voice's amplitude envelope. */
 	readonly envelope?: Envelope;
+	/** Changes the voice's parameters over time. */
+	readonly tables?: VoiceTables;
+	/**
+	 * When the voice starts, counted from the start of the sound, 0 to 30000.
+	 * Its tables count from this time. Default 0.
+	 */
+	readonly startTick?: number;
+	/** Ring modulation: the index of another voice. */
+	readonly ringModSource?: number;
+	/** Hard sync: the index of another voice. */
+	readonly hardSyncSource?: number;
 }
 
 /** An amplitude envelope. */
@@ -59,6 +130,111 @@ export interface Envelope {
 	readonly sustainLevel?: number;
 	/** The time to fall from the sustain level to silence, 0.006 to 24. Default 0.006. */
 	readonly releaseSeconds?: number;
+}
+
+/** The filter that all voices of a sound share. */
+export interface Filter {
+	/** The responses added to the output. Empty: unfiltered. Default `['lowpass']`. */
+	readonly modes?: readonly FilterMode[];
+	/** 20 to 20000. Default 20000. */
+	readonly cutoffHz?: number;
+	/** The resonance as a Q factor, 0.5 to 20. Default 0.707. */
+	readonly resonanceQ?: number;
+	/** The drive into the filter's saturation, 0 to 1. Default 0. */
+	readonly saturation?: number;
+	/** Changes the filter's parameters over time. */
+	readonly tables?: FilterTables;
+}
+
+/**
+ * A random value: drawn uniformly from the sound's seed, once for each pass of
+ * its table.
+ */
+export type RandomRange = readonly [min: number, max: number];
+
+/** A number in a table: fixed or random. */
+export type NumberValue = number | RandomRange;
+
+/** A run of values at a regular interval. */
+export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
+	/** When the first value starts, in table time, 0 to 30000. Default 0. */
+	readonly startTick?: number;
+	/** 1 to 1024 values, and no more than that in the whole table. */
+	readonly values: readonly V[];
+	/**
+	 * The time between values, 1/16 to 4095.9375. Default 1. In a segment of
+	 * several values with the mode `'step'`, each value must last at least one
+	 * effective tick, which is `1 / tickMultiplier` ticks.
+	 */
+	readonly intervalTicks?: number;
+	/** Default `'step'`. */
+	readonly mode?: M;
+}
+
+/**
+ * Values over time: either one segment written directly, or a list of 1 to 256
+ * segments that follow each other without overlapping.
+ *
+ * Before the first segment starts, the parameter keeps its base value, and an
+ * accumulating table adds nothing. After the last one ends, its last value
+ * stays, unless the table loops.
+ */
+export type Table<V, M extends InterpolationMode = InterpolationMode> = (
+	| (Segment<V, M> & { readonly segments?: never })
+	| {
+		readonly segments: readonly Segment<V, M>[];
+		readonly startTick?: never;
+		readonly values?: never;
+		readonly intervalTicks?: never;
+		readonly mode?: never;
+	}
+) & {
+	/**
+	 * Repeats the table: from its start, or from `fromTick`, which must be
+	 * before the table's end.
+	 */
+	readonly loop?: boolean | { readonly fromTick: number };
+};
+
+/** The tables of one voice. A table replaces a base value or changes it over time. */
+export interface VoiceTables {
+	/** Replaces the voice's waveform. */
+	readonly waveform?: Table<Waveform, 'step'>;
+	/** Whole semitones added to the base pitch, -120 to 120. */
+	readonly arpeggio?: Table<NumberValue, 'step'>;
+	/** Cents added to the pitch once per effective tick, adding up, -4800 to 4800. */
+	readonly pitchSlide?: Table<NumberValue, 'step'>;
+	/** Limits the cents that `pitchSlide` adds up to. */
+	readonly pitchSlideBounds?: Bounds;
+	/** Semitones added to the base pitch, -120 to 120. */
+	readonly pitchOffset?: Table<NumberValue>;
+	/**
+	 * Added to the pulse width once per effective tick, adding up, -1 to 1. Not
+	 * together with `pulseWidth`.
+	 */
+	readonly pulseWidthDelta?: Table<NumberValue, 'step'>;
+	/** Limits the pulse width that `pulseWidthDelta` leads to, within 0 to 1. */
+	readonly pulseWidthDeltaBounds?: Bounds;
+	/** Replaces the pulse width, 0 to 1. */
+	readonly pulseWidth?: Table<NumberValue>;
+	/** Replaces the voice's gain, 0 to 1. */
+	readonly gain?: Table<NumberValue>;
+	/** While false, the voice's gate is closed even if the sound's gate is open. */
+	readonly gate?: Table<boolean, 'step'>;
+}
+
+/** The tables of the filter, which count from the start of the sound. */
+export interface FilterTables {
+	/** Replaces the cutoff, 20 to 20000 Hz. */
+	readonly cutoff?: Table<NumberValue>;
+	/** Replaces the resonance, 0.5 to 20. */
+	readonly resonance?: Table<NumberValue>;
+}
+
+/** The limits of a value that adds up. Each is optional. */
+export interface Bounds {
+	readonly min?: number;
+	readonly max?: number;
 }
 
 /** One thing that is wrong with a sound program. */
@@ -79,169 +255,4 @@ export class ProgramError extends Error {
 		this.name = 'ProgramError';
 		this.errors = errors;
 	}
-}
-
-/**
- * A checked program with every default filled in.
- * @internal
- */
-export interface CheckedProgram {
-	readonly semitone: number;
-	readonly cents: number;
-	/** In subticks of 1/16 tick; 0 for a held sound. */
-	readonly releaseSubtick: number;
-	readonly outputGain: number;
-	readonly voices: readonly CheckedVoice[];
-}
-
-/** @internal */
-export interface CheckedVoice {
-	/** Index into `waveforms`. */
-	readonly waveform: number;
-	readonly pulseWidth: number;
-	readonly gain: number;
-	readonly attackSeconds: number;
-	readonly decaySeconds: number;
-	readonly sustainLevel: number;
-	readonly releaseSeconds: number;
-}
-
-const subticksPerTick = 16;
-const maxTick = 30000;
-const maxVoices = 4;
-
-type Fields<Key extends string> = Partial<Record<Key, unknown>>;
-
-/** Reads a program, collecting everything that is wrong with it. */
-class Reader {
-	readonly errors: ValidationError[] = [];
-
-	fail(path: string, message: string): void {
-		this.errors.push({ path, message });
-	}
-
-	/** An object with no fields but `keys`; empty if it is missing or invalid. */
-	object<Key extends string>(value: unknown, path: string, keys: readonly Key[]): Fields<Key> {
-		if (value === undefined) return {};
-		if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-			this.fail(path, 'must be an object');
-			return {};
-		}
-		for (const key of Object.keys(value)) {
-			if (!(keys as readonly string[]).includes(key)) this.fail(join(path, key), 'is not a supported field');
-		}
-		return value as Fields<Key>;
-	}
-
-	number(value: unknown, path: string, fallback: number, min: number, max: number): number {
-		if (value === undefined) return fallback;
-		// The comparisons are false for NaN.
-		if (typeof value === 'number' && value >= min && value <= max) return value;
-		this.fail(path, `must be from ${min} to ${max}`);
-		return fallback;
-	}
-
-	integer(value: unknown, path: string, fallback: number, min: number, max: number): number {
-		if (value === undefined) return fallback;
-		if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) return value;
-		this.fail(path, `must be an integer from ${min} to ${max}`);
-		return fallback;
-	}
-
-	/** Returns the release time in subticks, or 0 for a held sound. */
-	gate(value: unknown): number {
-		if (value === 'held') return 0;
-		if (value === undefined) {
-			this.fail('gate', 'is required');
-			return 0;
-		}
-		if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-			this.fail('gate', "must be 'held' or { releaseTick }");
-			return 0;
-		}
-		const { releaseTick } = this.object(value, 'gate', ['releaseTick']);
-		const path = 'gate.releaseTick';
-		if (releaseTick === undefined) {
-			this.fail(path, 'is required');
-			return 0;
-		}
-		const subticks = this.number(releaseTick, path, 1, 1 / subticksPerTick, maxTick) * subticksPerTick;
-		if (!Number.isInteger(subticks)) this.fail(path, 'must be a multiple of 1/16');
-		return subticks;
-	}
-
-	voice(value: unknown, path: string): CheckedVoice {
-		if (value === undefined) this.fail(path, 'must be an object');
-		const voice = this.object(value, path, ['waveform', 'pulseWidth', 'gain', 'envelope']);
-		const { waveform = 'pulse' } = voice;
-		const waveformIndex = (waveforms as readonly unknown[]).indexOf(waveform);
-		if (waveformIndex < 0) this.fail(`${path}.waveform`, `must be one of ${waveforms.join(', ')}`);
-
-		const at = `${path}.envelope`;
-		const envelope = this.object(voice.envelope, at,
-			['attackSeconds', 'decaySeconds', 'sustainLevel', 'releaseSeconds']);
-		return {
-			waveform: waveformIndex,
-			pulseWidth: this.number(voice.pulseWidth, `${path}.pulseWidth`, 0.5, 0, 1),
-			gain: this.number(voice.gain, `${path}.gain`, 1, 0, 1),
-			attackSeconds: this.number(envelope.attackSeconds, `${at}.attackSeconds`, 0.002, 0.002, 8),
-			decaySeconds: this.number(envelope.decaySeconds, `${at}.decaySeconds`, 0.006, 0.006, 24),
-			sustainLevel: this.number(envelope.sustainLevel, `${at}.sustainLevel`, 1, 0, 1),
-			releaseSeconds: this.number(envelope.releaseSeconds, `${at}.releaseSeconds`, 0.006, 0.006, 24),
-		};
-	}
-
-	voices(value: unknown): CheckedVoice[] {
-		if (!Array.isArray(value) || value.length < 1 || value.length > maxVoices) {
-			this.fail('voices', `must be an array of 1 to ${maxVoices} voices`);
-			return [];
-		}
-		// `Array.from` visits the holes of a sparse array, which `map` skips.
-		return Array.from(value as unknown[], (voice, i) => this.voice(voice, `voices[${i}]`));
-	}
-}
-
-function join(path: string, key: string): string {
-	return path ? `${path}.${key}` : key;
-}
-
-/**
- * Checks a program and copies it. Throws a `ProgramError` naming everything
- * that is wrong, including fields it does not know.
- * @internal
- */
-export function checkProgram(input: unknown): CheckedProgram {
-	const reader = new Reader();
-	if (input === undefined) reader.fail('', 'must be an object');
-	const program = reader.object(input, '', ['formatVersion', 'basePitch', 'gate', 'outputGain', 'voices']);
-	// Without an object, the missing fields would only repeat the one error.
-	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
-
-	if (program.formatVersion !== undefined && program.formatVersion !== 1) {
-		reader.fail('formatVersion', 'must be 1');
-	}
-	const pitch = reader.object(program.basePitch, 'basePitch', ['semitone', 'cents']);
-	const checked: CheckedProgram = {
-		semitone: reader.integer(pitch.semitone, 'basePitch.semitone', 36, 0, 119),
-		cents: reader.integer(pitch.cents, 'basePitch.cents', 0, -1200, 1200),
-		releaseSubtick: reader.gate(program.gate),
-		outputGain: reader.number(program.outputGain, 'outputGain', 1, 0, 1),
-		voices: reader.voices(program.voices),
-	};
-	if (reader.errors.length > 0) throw new ProgramError(reader.errors);
-	return checked;
-}
-
-/**
- * The flat form the engine reads; `native/Layout.hpp` describes it.
- * @internal
- */
-export function encodeProgram(program: CheckedProgram): Float64Array {
-	return Float64Array.from([
-		program.voices.length, program.semitone, program.cents, program.releaseSubtick, program.outputGain,
-		...program.voices.flatMap((voice) => [
-			voice.waveform, voice.pulseWidth, voice.gain,
-			voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
-		]),
-	]);
 }

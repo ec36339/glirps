@@ -6,20 +6,51 @@ export const processorName = 'glirps';
 /** The engine's result for a program or sound that has no free slot. */
 export const engineFull = -2;
 
+/** The engine's bits for the live controls, as in `glirps::ControlFlag`. */
+export const controlFlags = { pitchCents: 1, cutoffHz: 2, gainMultiplier: 4 } as const;
+
+/** Live controls. A value counts only if its bit is in `flags`. */
+export interface ControlValues {
+	readonly flags: number;
+	readonly pitchCents: number;
+	readonly cutoffHz: number;
+	readonly gainMultiplier: number;
+}
+
+export interface Stats {
+	readonly peak: number;
+	readonly nonFinite: number;
+	readonly rejected: number;
+	readonly late: number;
+}
+
+/**
+ * A call about one sound. With `at`, a time of the audio context in seconds, it
+ * is made then.
+ */
+export type SoundCommand = { readonly sound: number; readonly at?: number } & (
+	| { readonly type: 'start'; readonly program: number; readonly seedLow: number; readonly seedHigh: number;
+		readonly controls: ControlValues }
+	| { readonly type: 'updateControls'; readonly controls: ControlValues }
+	| { readonly type: 'resetControls'; readonly flags: number }
+	| { readonly type: 'setGate'; readonly on: boolean }
+	| { readonly type: 'stop' }
+);
+
 export type ToWorklet =
 	| { readonly type: 'init'; readonly request: number; readonly wasmBinary: ArrayBuffer;
 		readonly oversampling: number }
 	| { readonly type: 'load'; readonly request: number; readonly program: Float64Array }
 	| { readonly type: 'dispose'; readonly program: number }
-	| { readonly type: 'start'; readonly sound: number; readonly program: number; readonly seedLow: number;
-		readonly seedHigh: number }
-	| { readonly type: 'setGate'; readonly sound: number; readonly on: boolean }
-	| { readonly type: 'stop'; readonly sound: number }
+	| SoundCommand
+	| { readonly type: 'gritScale'; readonly scale: number }
+	| { readonly type: 'stats'; readonly request: number }
 	| { readonly type: 'close' };
 
 export type FromWorklet =
 	/** `error` is set if the request failed outright. */
 	| { readonly type: 'reply'; readonly request: number; readonly result: number; readonly error?: string }
+	| { readonly type: 'stats'; readonly request: number; readonly stats: Stats }
 	| { readonly type: 'ended'; readonly sound: number; readonly reason: 'completed' | 'stopped' | 'rejected';
 		readonly message?: string }
 	| { readonly type: 'warning'; readonly message: string }

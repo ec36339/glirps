@@ -1,11 +1,21 @@
 // The page's side of the binding. The engine runs in the audio worklet.
 
 import { wasmSha256 } from './build-info.js';
-import { checkProgram, encodeProgram, type SoundProgram } from './program.js';
-import { engineFull, processorName, type FromWorklet, type ToWorklet } from './protocol.js';
+import { encodeProgram } from './encode.js';
+import { limits, type LimitName, type ValueRange } from './limits.js';
+import type { SoundProgram } from './program.js';
+import {
+	controlFlags,
+	engineFull,
+	processorName,
+	type ControlValues,
+	type FromWorklet,
+	type SoundCommand,
+	type ToWorklet,
+} from './protocol.js';
+import { checkProgram } from './validate.js';
 
 const defaultOversampling = 4;
-const maxOversampling = 16;
 const initialOutputGain = 0.5;
 
 /** Why a synth could not be created. */
@@ -56,13 +66,51 @@ export interface Program {
 	dispose(): void;
 }
 
+/** Options of the calls that can be scheduled. */
+export interface ScheduleOptions {
+	/**
+	 * When to make the call: a time of the audio context in seconds. Omitted or
+	 * past means as soon as possible. A start or a stop is made at the engine's
+	 * nearest block of 64 samples; a change to a playing sound's gate or
+	 * controls is then heard from its next base tick.
+	 */
+	readonly at?: number;
+}
+
 /** Options of `Synth.start`. */
-export interface StartOptions {
+export interface StartOptions extends ScheduleOptions {
 	/**
 	 * Seeds everything random in the sound: an unsigned 64-bit integer. A
 	 * number must be a safe integer. Default 0.
 	 */
 	readonly seed?: number | bigint;
+	/** Live controls that apply from the start. */
+	readonly controls?: Controls;
+}
+
+/** Live controls of one sound. An omitted control keeps its value. */
+export interface Controls {
+	/** Added to the pitch, -4800 to 4800 cents. */
+	readonly pitchCents?: number;
+	/** Replaces the filter's cutoff, 20 to 20000 Hz. */
+	readonly cutoffHz?: number;
+	/** Multiplies the program's `outputGain`, 0 to 4. */
+	readonly gainMultiplier?: number;
+}
+
+/**
+ * What the engine did since the last call of `debugStats`. Unstable: may change
+ * or disappear.
+ */
+export interface DebugStats {
+	/** The highest level of a sample the engine rendered. */
+	readonly peak: number;
+	/** Rendered samples that were not finite numbers. */
+	readonly nonFinite: number;
+	/** Sounds that could not start. */
+	readonly rejected: number;
+	/** Calls that reached the engine after their time `at`. */
+	readonly late: number;
 }
 
 /** How a sound ended. */
@@ -85,13 +133,28 @@ export interface SoundInstance {
 	readonly done: Promise<EndResult>;
 	/** Undefined until the sound has ended. */
 	readonly result: EndResult | undefined;
+	// After the sound has ended, valid calls do nothing.
+
 	/**
-	 * Opens or closes the gate of a held sound. Once the sound has ended, its
-	 * gate cannot be opened again. Throws unless the program is held.
+	 * Changes live controls. The change is heard from the sound's next base
+	 * tick, up to 20 ms later.
 	 */
-	setGate(on: boolean): void;
-	/** Cuts the sound off at once, which may click. */
-	stop(): void;
+	updateControls(controls: Controls, options?: ScheduleOptions): void;
+	/**
+	 * Returns the named controls, or all of them, to the program's own values,
+	 * from the sound's next base tick.
+	 */
+	resetControls(names?: readonly (keyof Controls)[], options?: ScheduleOptions): void;
+	/**
+	 * Opens or closes the gate of a held sound, from its next base tick. A sound
+	 * that has ended cannot be opened again. Throws unless the program is held.
+	 */
+	setGate(on: boolean, options?: ScheduleOptions): void;
+	/**
+	 * Cuts the sound off, which may click. Without `at`, it also cancels the
+	 * calls still waiting for their time.
+	 */
+	stop(options?: ScheduleOptions): void;
 }
 
 class LoadedProgram implements Program {
@@ -125,9 +188,9 @@ class Sound implements SoundInstance {
 	#resolve!: (result: EndResult) => void;
 	readonly #id: number;
 	readonly #held: boolean;
-	readonly #send: (message: ToWorklet) => void;
+	readonly #send: (message: SoundCommand) => void;
 
-	constructor(id: number, held: boolean, send: (message: ToWorklet) => void) {
+	constructor(id: number, held: boolean, send: (message: SoundCommand) => void) {
 		this.#id = id;
 		this.#held = held;
 		this.#send = send;
@@ -140,14 +203,30 @@ class Sound implements SoundInstance {
 		return this.#result;
 	}
 
-	setGate(on: boolean): void {
-		if (typeof on !== 'boolean') throw new TypeError('on must be a boolean');
-		if (!this.#held) throw new Error("setGate needs a program whose gate is 'held'");
-		if (!this.#result) this.#send({ type: 'setGate', sound: this.#id, on });
+	updateControls(controls: Controls, options: ScheduleOptions = {}): void {
+		const values = readControls(controls, 'controls');
+		const when = readSchedule(options);
+		if (!this.#result && values.flags !== 0) {
+			this.#send({ type: 'updateControls', sound: this.#id, controls: values, ...when });
+		}
 	}
 
-	stop(): void {
-		if (!this.#result) this.#send({ type: 'stop', sound: this.#id });
+	resetControls(names?: readonly (keyof Controls)[], options: ScheduleOptions = {}): void {
+		const flags = readControlNames(names);
+		const when = readSchedule(options);
+		if (!this.#result && flags !== 0) this.#send({ type: 'resetControls', sound: this.#id, flags, ...when });
+	}
+
+	setGate(on: boolean, options: ScheduleOptions = {}): void {
+		if (typeof on !== 'boolean') throw new TypeError('on must be a boolean');
+		if (!this.#held) throw new Error("setGate needs a program whose gate is 'held'");
+		const when = readSchedule(options);
+		if (!this.#result) this.#send({ type: 'setGate', sound: this.#id, on, ...when });
+	}
+
+	stop(options: ScheduleOptions = {}): void {
+		const when = readSchedule(options);
+		if (!this.#result) this.#send({ type: 'stop', sound: this.#id, ...when });
 	}
 
 	end(result: EndResult): void {
@@ -158,9 +237,12 @@ class Sound implements SoundInstance {
 }
 
 interface Request {
-	readonly resolve: (result: number) => void;
+	/** Takes the reply, whose type fits what was requested. */
+	readonly resolve: (reply: Reply) => void;
 	readonly reject: (error: Error) => void;
 }
+
+type Reply = Extract<FromWorklet, { type: 'reply' | 'stats' }>;
 
 /** Rejects a field that is not supported, so that none is silently ignored. */
 function checkOptions(options: object, name: string, keys: readonly string[]): void {
@@ -168,6 +250,61 @@ function checkOptions(options: object, name: string, keys: readonly string[]): v
 	for (const key of Object.keys(options)) {
 		if (!keys.includes(key)) throw new TypeError(`${name}.${key} is not a supported option`);
 	}
+}
+
+/** A number within the limits of `limit`. */
+function checkNumber(value: unknown, name: string, limit: LimitName): number {
+	const { min, max }: ValueRange = limits[limit];
+	if (typeof value !== 'number') throw new TypeError(`${name} must be a number`);
+	// The comparisons are false for NaN.
+	if (!(value >= min && value <= max)) throw new RangeError(`${name} must be from ${min} to ${max}`);
+	return value;
+}
+
+const controlLimits: Readonly<Record<keyof Controls, LimitName>> = {
+	pitchCents: 'pitchCentsControl',
+	cutoffHz: 'cutoffHz',
+	gainMultiplier: 'gainMultiplier',
+};
+const controlNames = Object.keys(controlLimits) as readonly (keyof Controls)[];
+
+function readControls(controls: Controls, name: string): ControlValues {
+	checkOptions(controls, name, controlNames);
+	let flags = 0;
+	const values = { pitchCents: 0, cutoffHz: 0, gainMultiplier: 1 };
+	for (const control of controlNames) {
+		const value: unknown = controls[control];
+		if (value === undefined) continue;
+		values[control] = checkNumber(value, `${name}.${control}`, controlLimits[control]);
+		flags |= controlFlags[control];
+	}
+	return { flags, ...values };
+}
+
+/** The bits of the named controls, or of all of them. */
+function readControlNames(names: readonly (keyof Controls)[] = controlNames): number {
+	if (!Array.isArray(names)) throw new TypeError('names must be an array');
+	let flags = 0;
+	for (const name of names as readonly unknown[]) {
+		if (!(controlNames as readonly unknown[]).includes(name)) {
+			throw new TypeError(`names must hold only ${controlNames.join(', ')}`);
+		}
+		flags |= controlFlags[name as keyof Controls];
+	}
+	return flags;
+}
+
+/** The checked `at`, as the field of a command. */
+function checkTime(at: unknown): { at?: number } {
+	if (at === undefined) return {};
+	if (typeof at !== 'number') throw new TypeError('options.at must be a number');
+	if (!(at >= 0 && at < Infinity)) throw new RangeError('options.at must be a time of 0 seconds or later');
+	return { at };
+}
+
+function readSchedule(options: ScheduleOptions): { at?: number } {
+	checkOptions(options, 'options', ['at']);
+	return checkTime(options.at);
 }
 
 function splitSeed(seed: unknown): { seedLow: number; seedHigh: number } {
@@ -185,9 +322,8 @@ function splitSeed(seed: unknown): { seedLow: number; seedHigh: number } {
 function readCreateOptions(options: CreateOptions): { oversampling: number; wasm: URL | ArrayBuffer } {
 	checkOptions(options, 'options', ['oversampling', 'wasm']);
 	const { oversampling = defaultOversampling, wasm = new URL('./glirps-engine.wasm', import.meta.url) } = options;
-	if (typeof oversampling !== 'number') throw new TypeError('oversampling must be a number');
-	if (!Number.isInteger(oversampling) || oversampling < 1 || oversampling > maxOversampling) {
-		throw new RangeError(`oversampling must be an integer from 1 to ${maxOversampling}`);
+	if (!Number.isInteger(checkNumber(oversampling, 'oversampling', 'oversampling'))) {
+		throw new RangeError('oversampling must be an integer');
 	}
 	if (!(wasm instanceof URL) && !(wasm instanceof ArrayBuffer)) {
 		throw new TypeError('wasm must be a URL or an ArrayBuffer');
@@ -252,7 +388,7 @@ export class Synth {
 			throw new SynthError('workletLoad', 'could not load the audio worklet', error);
 		}
 		try {
-			await synth.#request((request) => ({ type: 'init', request, wasmBinary, oversampling }), [wasmBinary]);
+			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling }), [wasmBinary]);
 		} catch (error) {
 			synth.close();
 			throw new SynthError('engineStart', 'could not start the engine', error);
@@ -278,7 +414,7 @@ export class Synth {
 	async loadProgram(definition: SoundProgram): Promise<Program> {
 		const checked = checkProgram(definition);
 		const encoded = encodeProgram(checked);
-		const id = await this.#request((request) => ({ type: 'load', request, program: encoded }));
+		const id = await this.#result((request) => ({ type: 'load', request, program: encoded }));
 		if (id === engineFull) throw new Error('no free program slot');
 		if (id < 0) throw new Error('the engine rejected the program');
 		return new LoadedProgram(this, id, checked.releaseSubtick === 0, () => {
@@ -296,20 +432,42 @@ export class Synth {
 			throw new TypeError('program must be a program that this synth loaded');
 		}
 		if (program.disposed) throw new TypeError('the program is disposed');
-		checkOptions(options, 'options', ['seed']);
-		const { seed = 0 } = options;
+		checkOptions(options, 'options', ['seed', 'controls', 'at']);
+		const { seed = 0, controls = {} } = options;
 		const { seedLow, seedHigh } = splitSeed(seed);
+		const values = readControls(controls, 'options.controls');
+		const when = checkTime(options.at);
 
 		const id = this.#nextSound++;
 		const sound = new Sound(id, program.held, (message) => this.#send(message));
 		this.#sounds.set(id, sound);
-		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh });
+		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, controls: values, ...when });
 		return sound;
+	}
+
+	/**
+	 * Scales the quantization of every sound, 0 to 1: at 0, parameters have
+	 * their full resolution; at 1, the default, the steps of each program's grit
+	 * profile. Playing sounds follow from their next base tick. It does not
+	 * change how often parameters are updated.
+	 */
+	setGritScale(scale: number): void {
+		this.#send({ type: 'gritScale', scale: checkNumber(scale, 'scale', 'gritScale') });
 	}
 
 	/** Stops every sound. */
 	stopAll(): void {
 		for (const sound of this.#sounds.values()) sound.stop();
+	}
+
+	/**
+	 * Returns what the engine did since the last call. Unstable: may change or
+	 * disappear.
+	 */
+	async debugStats(): Promise<DebugStats> {
+		const reply = await this.#request((request) => ({ type: 'stats', request }));
+		if (reply.type !== 'stats') throw new Error('the engine sent an unexpected reply');
+		return reply.stats;
 	}
 
 	/** Frees the engine. The `AudioContext` stays open. */
@@ -321,7 +479,15 @@ export class Synth {
 		if (!this.#closed) this.#node.port.postMessage(message, transfer);
 	}
 
-	#request(message: (request: number) => ToWorklet, transfer?: Transferable[]): Promise<number> {
+	/** A request whose reply is a number. */
+	async #result(message: (request: number) => ToWorklet, transfer?: Transferable[]): Promise<number> {
+		const reply = await this.#request(message, transfer);
+		if (reply.type !== 'reply') throw new Error('the engine sent an unexpected reply');
+		if (reply.error !== undefined) throw new Error(reply.error);
+		return reply.result;
+	}
+
+	#request(message: (request: number) => ToWorklet, transfer?: Transferable[]): Promise<Reply> {
 		if (this.#closed) return Promise.reject(new Error(this.#closed));
 		const request = this.#nextRequest++;
 		return new Promise((resolve, reject) => {
@@ -332,13 +498,11 @@ export class Synth {
 
 	#receive(message: FromWorklet): void {
 		switch (message.type) {
-			case 'reply': {
-				const request = this.#requests.get(message.request);
+			case 'reply':
+			case 'stats':
+				this.#requests.get(message.request)?.resolve(message);
 				this.#requests.delete(message.request);
-				if (message.error === undefined) request?.resolve(message.result);
-				else request?.reject(new Error(message.error));
 				break;
-			}
 			case 'ended': {
 				const { reason, message: detail } = message;
 				this.#sounds.get(message.sound)?.end(detail === undefined ? { reason } : { reason, message: detail });
