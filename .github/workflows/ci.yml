@@ -229,6 +229,59 @@ jobs:
         with:
           path: out/build/linux-package/docs/html
 
+  # The JavaScript binding in `extras/js`: its wasm build, type checks, and
+  # tests, in Node and in a headless browser.
+  javascript:
+    name: Build and Test JavaScript
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # The version that `extras/js/CMakeLists.txt` asks for. The commit pins
+      # which files emsdk downloads for it. It brings its own Node.
+      - name: Install Emscripten
+        env:
+          EMSDK_VERSION: 7.0.1
+          EMSDK_COMMIT: a7c808831a666cc903fedb906c171a718cd97341
+        run: |
+          dir="$RUNNER_TEMP/emsdk"
+          git init --quiet "$dir"
+          git -C "$dir" fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
+          git -C "$dir" checkout --quiet FETCH_HEAD
+          "$dir/emsdk" install "$EMSDK_VERSION"
+          "$dir/emsdk" activate "$EMSDK_VERSION"
+          source "$dir/emsdk_env.sh"
+          echo "EMSDK=$EMSDK" >>"$GITHUB_ENV"
+          echo "EMSDK_NODE=$EMSDK_NODE" >>"$GITHUB_ENV"
+          dirname "$EMSDK_NODE" >>"$GITHUB_PATH"
+
+      - name: Install the npm packages
+        working-directory: extras/js
+        run: npm ci --ignore-scripts
+
+      # The browser is the one that comes with the runner image.
+      - name: Configure
+        working-directory: extras/js
+        run: cmake --preset wasm -DGLIRPS_JS_BROWSER_TEST=ON
+
+      # Checks the types and compiles the TypeScript too.
+      - name: Build
+        working-directory: extras/js
+        run: cmake --build --preset wasm
+
+      # Each test by name, so that a missing one fails the job.
+      - name: Test in Node
+        working-directory: extras/js
+        run: ctest --preset wasm -R '^unit$' --no-tests=error
+
+      - name: Test in a headless browser
+        working-directory: extras/js
+        run: ctest --preset wasm -R '^browser$' --no-tests=error --verbose
+
   # Text-only runs: the builds of this commit must have succeeded.
   earlier-builds:
     name: Earlier build results
@@ -253,7 +306,7 @@ jobs:
   repository:
     name: Repository hygiene
     if: ${{ !cancelled() }}
-    needs: [debug, release, tsan, core, consumers, examples, docs, earlier-builds]
+    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, earlier-builds]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -323,7 +376,7 @@ jobs:
   ci-result:
     name: CI Result
     if: always()
-    needs: [debug, release, tsan, core, consumers, examples, docs, earlier-builds, repository]
+    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, earlier-builds, repository]
     runs-on: ubuntu-24.04
     steps:
       - name: Check job results
@@ -336,6 +389,7 @@ jobs:
           CONSUMERS: ${{ needs.consumers.result }}
           EXAMPLES: ${{ needs.examples.result }}
           DOCS: ${{ needs.docs.result }}
+          JAVASCRIPT: ${{ needs.javascript.result }}
           EARLIER_BUILDS: ${{ needs.earlier-builds.result }}
           REPOSITORY: ${{ needs.repository.result }}
         run: |
@@ -351,7 +405,7 @@ jobs:
           for entry in "debug:$builds:$DEBUG" "release:$builds:$RELEASE" \
               "tsan:$builds:$TSAN" "core:$builds:$CORE" \
               "consumers:$builds:$CONSUMERS" "examples:$builds:$EXAMPLES" \
-              "docs:$builds:$DOCS" \
+              "docs:$builds:$DOCS" "javascript:$builds:$JAVASCRIPT" \
               "earlier-builds:$earlier:$EARLIER_BUILDS" "repository:success:$REPOSITORY"; do
             IFS=: read -r name expected result <<<"$entry"
             if [ "$result" != "$expected" ]; then

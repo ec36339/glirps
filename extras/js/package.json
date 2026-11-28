@@ -1,0 +1,11 @@
+{
+	"name": "glirps-js",
+	"private": true,
+	"description": "Tools that build and test the JavaScript binding of GLIRPS",
+	"license": "MIT",
+	"type": "module",
+	"devDependencies": {
+		"@types/node": "24.19.4",
+		"typescript": "6.0.3"
+	}
+}

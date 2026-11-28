@@ -1,5 +1,5 @@
-# Proposes updates for the pinned actions. The other pinned dependencies are
-# updated by hand.
+# Proposes updates for the pinned actions and npm packages. The other pinned
+# dependencies are updated by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -7,5 +7,9 @@ updates:
     directories:
       - "/"
       - "/.github/actions/*"
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directory: "/extras/js"
     schedule:
       interval: monthly

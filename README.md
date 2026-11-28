@@ -134,6 +134,10 @@ cmake --build --preset debug --target glirps_docs
 
 Then open `out/build/debug/docs/html/index.html`.
 
+## JavaScript
+
+GLIRPS also runs in the browser, as WebAssembly with a TypeScript API. See [`extras/js`](extras/js/README.md).
+
 ## Documentation
 
 Start with the [overview](docs/INDEX.md), which links all reference documents. The API reference and the guides of the `develop` branch are published at <https://ec36339.github.io/glirps/>.
