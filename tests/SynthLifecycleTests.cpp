@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
 // Headless integration tests for the synth lifecycle free functions in
 // `glirps/glirps.hpp` (create, configure, start, completion, release).
@@ -124,4 +125,71 @@ TEST(SynthLifecycleTests, Create_ZeroPoolSize_ReturnsFalsyWithInvalidArguments)
 	glirps::synthDestroy(valid.synth);
 	glirps::synthDestroy(zero_instances.synth);
 	glirps::synthDestroy(zero_voices.synth);
+}
+
+namespace
+{
+	struct ReleasedRender
+	{
+		std::vector<float> tick_peaks;
+		bool complete = false;
+	};
+
+	// Plays a sustained program with `sustain_level`, closes its gate after
+	// `gated_ticks` base ticks, and renders it for a second or until it
+	// completes. Returns the peak of every base tick.
+	ReleasedRender renderSustainedAndRelease(float sustain_level, std::uint32_t gated_ticks)
+	{
+		glirps::test_support::TestProgramStorage storage;
+		const glirps::SoundProgram program = makeSustainedProgram(storage);
+		storage.voice_storage.at(0).envelope = glirps::EnvelopeSpec{.attack_seconds = 0.25f,
+			.decay_seconds = 1.0f,
+			.sustain_level = sustain_level,
+			.release_seconds = 0.5f};
+
+		ReleasedRender render;
+		const glirps::CreateResult created = glirps::synthCreate(1, 4);
+		if (!created)
+			return render;
+		const glirps::SynthOwner synth_owner(created.synth);
+		const glirps::SynthHandle synth = synth_owner.get();
+		glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
+		const glirps::StartResult started = glirps::synthStart(synth, program, 0);
+		if (!started)
+			return render;
+
+		for (std::uint32_t tick = 0; tick < gated_ticks; ++tick)
+			render.tick_peaks.push_back(renderOneBaseTick(synth, started.instance));
+		glirps::synthSetGate(synth, started.instance, false);
+		for (std::uint32_t tick = 0; tick < glirps::control_grid_base_rate_hz && !render.complete; ++tick)
+		{
+			render.tick_peaks.push_back(renderOneBaseTick(synth, started.instance));
+			render.complete = glirps::synthIsComplete(synth, started.instance);
+		}
+		glirps::synthRelease(synth, started.instance);
+		return render;
+	}
+}
+
+// An instance with a sustain level at or below 0.001 sounds like one with a
+// sustain level of 0, however far its envelope is when released, and
+// completes.
+TEST(SynthLifecycleTests, Release_SilentSustainLevel_MatchesZeroSustainAndCompletes)
+{
+	// Base ticks that end during the attack, the decay, and the sustain.
+	for (const std::uint32_t gated_ticks : {5u, 20u, 100u})
+	{
+		const ReleasedRender zero_sustain = renderSustainedAndRelease(0.0f, gated_ticks);
+		for (const float sustain_level : {1.0e-45f, 1.0e-30f, 0.0005f, 0.001f})
+		{
+			SCOPED_TRACE(testing::Message() << "sustain " << sustain_level << ", gated ticks " << gated_ticks);
+
+			// ACT
+			const ReleasedRender render = renderSustainedAndRelease(sustain_level, gated_ticks);
+
+			// ASSERT
+			EXPECT_TRUE(render.complete);
+			EXPECT_EQ(render.tick_peaks, zero_sustain.tick_peaks);
+		}
+	}
 }

@@ -82,7 +82,7 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | --- | --- | --- | --- |
 | `attack_seconds` | seconds | `[0.002, 8.0]` | Attack time |
 | `decay_seconds` | seconds | `[0.006, 24.0]` | Decay time |
-| `sustain_level` | linear | `[0, 1]` | Sustain level |
+| `sustain_level` | linear | `[0, 1]` | Sustain level. A level of 0.001 or less [counts as 0](chip-instance.md#silent-sustain-levels) |
 | `release_seconds` | seconds | `[0.006, 24.0]` | Release time |
 
 See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
