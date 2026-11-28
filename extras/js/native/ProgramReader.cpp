@@ -1,75 +1,310 @@
 #include "ProgramReader.hpp"
 
-#include "Layout.hpp"
-
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 namespace glirps_js
 {
 	namespace
 	{
-		// Whether converting `value` to `Integer` is defined. False for NaN.
-		template<typename Integer>
-		bool fits(double value)
+		// Reads the array in order. After the first failure, `ok` stays false and
+		// every read returns zero.
+		class Reader
 		{
-			return value >= static_cast<double>(std::numeric_limits<Integer>::min())
-				&& value <= static_cast<double>(std::numeric_limits<Integer>::max());
+		public:
+			explicit Reader(std::span<const double> values)
+				: values_(values)
+			{
+			}
+
+			[[nodiscard]] bool ok() const { return ok_; }
+			[[nodiscard]] bool atEnd() const { return next_ == values_.size(); }
+			void fail() { ok_ = false; }
+
+			double number()
+			{
+				if (!ok_ || next_ >= values_.size())
+				{
+					fail();
+					return 0.0;
+				}
+				return values_[next_++];
+			}
+
+			// A value that converting to `float` is defined for.
+			float real()
+			{
+				const double value = number();
+				if (std::isfinite(value) && std::abs(value) > static_cast<double>(std::numeric_limits<float>::max()))
+				{
+					fail();
+					return 0.0f;
+				}
+				return static_cast<float>(value);
+			}
+
+			// A value that converting to `Integer` is defined for.
+			template<typename Integer>
+			Integer integer()
+			{
+				const double value = number();
+				// False for NaN.
+				if (!(value >= static_cast<double>(std::numeric_limits<Integer>::min())
+						&& value <= static_cast<double>(std::numeric_limits<Integer>::max())))
+				{
+					fail();
+					return Integer{};
+				}
+				return static_cast<Integer>(value);
+			}
+
+			// An integer from `low` to `high`, which fit in `std::uint32_t`.
+			std::uint32_t within(std::uint32_t low, std::uint32_t high)
+			{
+				const auto value = integer<std::uint32_t>();
+				if (value < low || value > high)
+				{
+					fail();
+					return low;
+				}
+				return value;
+			}
+
+			bool flag() { return within(0, 1) != 0; }
+
+			// For an enumeration whose enumerators are 0 to `last`. The core uses
+			// such values to select code, so they must be one of them.
+			template<typename Enum>
+			Enum choice(Enum last)
+			{
+				return static_cast<Enum>(within(0, static_cast<std::uint32_t>(last)));
+			}
+
+		private:
+			std::span<const double> values_;
+			std::size_t next_ = 0;
+			bool ok_ = true;
+		};
+
+		template<typename Row>
+		struct TableStorage
+		{
+			std::vector<glirps::Segment> segments;
+			// Not a vector, because `std::vector<bool>` has no contiguous bools.
+			std::unique_ptr<glirps::TableValue<Row>[]> values;
+		};
+
+		template<typename Row>
+		glirps::TableValue<Row> readValue(Reader& reader)
+		{
+			if constexpr (std::is_same_v<Row, glirps::Waveform>)
+			{
+				const auto value = reader.choice(glirps::Waveform::noise);
+				reader.number();
+				return value;
+			}
+			else if constexpr (std::is_same_v<Row, bool>)
+			{
+				const bool value = reader.flag();
+				reader.number();
+				return value;
+			}
+			else if constexpr (std::is_same_v<Row, float>)
+			{
+				const float min = reader.real();
+				const float max = reader.real();
+				return {min, max};
+			}
+			else
+			{
+				const auto min = reader.integer<Row>();
+				const auto max = reader.integer<Row>();
+				return {min, max};
+			}
 		}
 
-		bool readVoice(std::span<const double, program_voice_size> values, glirps::VoiceProgram& voice)
+		// Reads the rest of one table, after its target and voice.
+		template<typename Row>
+		void readTable(Reader& reader, ProgramData& data, bool& has_table, glirps::Table<Row>& table)
 		{
-			// The core uses the waveform to select code, so it must be one of
-			// the enumerators.
-			const double waveform = values[0];
-			if (!(waveform >= 0.0 && waveform <= static_cast<double>(glirps::Waveform::noise)))
-				return false;
-			voice.waveform = static_cast<glirps::Waveform>(static_cast<int>(waveform));
-			voice.pulse_width = static_cast<float>(values[1]);
-			voice.gain = static_cast<float>(values[2]);
-			voice.envelope = glirps::EnvelopeSpec{.attack_seconds = static_cast<float>(values[3]),
-				.decay_seconds = static_cast<float>(values[4]),
-				.sustain_level = static_cast<float>(values[5]),
-				.release_seconds = static_cast<float>(values[6])};
-			return true;
+			// Each target has at most one table.
+			if (has_table)
+				reader.fail();
+			const bool loops = reader.flag();
+			const auto loop_start = reader.integer<std::uint32_t>();
+			const std::uint32_t segment_count = reader.within(1, max_segments_per_table);
+			const std::uint32_t value_count = reader.within(1, max_values_per_table);
+			if (!reader.ok())
+				return;
+
+			auto storage = std::make_shared<TableStorage<Row>>();
+			storage->segments.resize(segment_count);
+			storage->values = std::make_unique<glirps::TableValue<Row>[]>(value_count);
+
+			std::uint32_t first_value = 0;
+			for (glirps::Segment& segment : storage->segments)
+			{
+				segment.start_subtick = reader.integer<std::uint32_t>();
+				segment.first_value = first_value;
+				segment.value_count = reader.integer<std::uint16_t>();
+				segment.interval_subticks = reader.integer<std::uint16_t>();
+				segment.interpolation_mode = reader.choice(glirps::InterpolationMode::catmull_rom);
+				first_value += segment.value_count;
+				// The segments' values must lie in the pool.
+				if (first_value > value_count)
+					reader.fail();
+				if (!reader.ok())
+					return;
+			}
+			for (std::uint32_t i = 0; i < value_count; ++i)
+				storage->values[i] = readValue<Row>(reader);
+			if (!reader.ok())
+				return;
+
+			has_table = true;
+			table.segments = storage->segments.data();
+			table.segment_count = segment_count;
+			table.values = storage->values.get();
+			table.value_count = value_count;
+			table.loops = loops;
+			table.loop_start_subtick = loop_start;
+			data.tables.push_back(std::move(storage));
+		}
+
+		void readAnyTable(Reader& reader, ProgramData& data, std::uint32_t voice_count)
+		{
+			const auto target
+				= static_cast<TableTarget>(reader.within(0, static_cast<std::uint32_t>(TableTarget::count) - 1));
+			const bool is_filter_table = static_cast<std::uint32_t>(target) >= voice_table_target_count;
+			const std::uint32_t voice = reader.within(0, is_filter_table ? 0 : voice_count - 1);
+			if (!reader.ok())
+				return;
+
+			glirps::VoiceTables& tables = data.voices.at(voice).tables;
+			glirps::FilterTables& filter = data.program.filter.tables;
+			switch (target)
+			{
+			case TableTarget::waveform:
+				readTable(reader, data, tables.has_waveform, tables.waveform);
+				break;
+			case TableTarget::arpeggio:
+				readTable(reader, data, tables.has_arpeggio, tables.arpeggio);
+				break;
+			case TableTarget::pitch_slide:
+				readTable(reader, data, tables.has_pitch_slide, tables.pitch_slide);
+				break;
+			case TableTarget::pitch_offset:
+				readTable(reader, data, tables.has_pitch_offset, tables.pitch_offset);
+				break;
+			case TableTarget::pulse_width_delta:
+				readTable(reader, data, tables.has_pulse_width_delta, tables.pulse_width_delta);
+				break;
+			case TableTarget::pulse_width:
+				readTable(reader, data, tables.has_pulse_width, tables.pulse_width);
+				break;
+			case TableTarget::gain:
+				readTable(reader, data, tables.has_gain, tables.gain);
+				break;
+			case TableTarget::gate:
+				readTable(reader, data, tables.has_gate, tables.gate);
+				break;
+			case TableTarget::cutoff:
+				readTable(reader, data, filter.has_cutoff, filter.cutoff);
+				break;
+			case TableTarget::resonance:
+				readTable(reader, data, filter.has_resonance, filter.resonance);
+				break;
+			case TableTarget::count:
+				reader.fail();
+				break;
+			}
+		}
+
+		void readBounds(Reader& reader, glirps::AccumulateBounds& bounds)
+		{
+			bounds.has_min = reader.flag();
+			bounds.min = reader.real();
+			bounds.has_max = reader.flag();
+			bounds.max = reader.real();
+		}
+
+		void readVoice(Reader& reader, glirps::VoiceProgram& voice, std::uint32_t voice_count)
+		{
+			voice.waveform = reader.choice(glirps::Waveform::noise);
+			voice.pulse_width = reader.real();
+			voice.gain = reader.real();
+			voice.envelope.attack_seconds = reader.real();
+			voice.envelope.decay_seconds = reader.real();
+			voice.envelope.sustain_level = reader.real();
+			voice.envelope.release_seconds = reader.real();
+			voice.start_subtick = reader.integer<std::uint32_t>();
+
+			// A source must be a voice of the program.
+			const auto read_source = [&](bool& has_source, std::uint32_t& source)
+			{
+				const auto value = reader.integer<std::int32_t>();
+				has_source = value >= 0;
+				source = has_source ? static_cast<std::uint32_t>(value) : 0;
+				if (has_source && source >= voice_count)
+					reader.fail();
+			};
+			read_source(voice.has_ring_mod_source, voice.ring_mod_source);
+			read_source(voice.has_hard_sync_source, voice.hard_sync_source);
+
+			readBounds(reader, voice.tables.pitch_slide_bounds);
+			readBounds(reader, voice.tables.pulse_width_delta_bounds);
 		}
 	}
 
 	bool readProgram(std::span<const double> values, ProgramData& data)
 	{
-		if (values.size() < program_header_size)
-			return false;
-		const double voice_count_value = values[0];
-		if (!(voice_count_value >= 1.0 && voice_count_value <= glirps::max_voices_per_instance))
-			return false;
-		const auto voice_count = static_cast<std::uint32_t>(voice_count_value);
-		if (values.size() != program_header_size + std::size_t{voice_count} * program_voice_size)
-			return false;
-
-		const double semitone = values[1];
-		const double cents = values[2];
-		const double release_subtick = values[3];
-		if (!fits<std::int32_t>(semitone) || !fits<std::int32_t>(cents) || !fits<std::uint32_t>(release_subtick))
-			return false;
-
+		Reader reader(values);
 		data = ProgramData{};
-		for (std::uint32_t v = 0; v < voice_count; ++v)
-		{
-			const auto record
-				= values.subspan(program_header_size + std::size_t{v} * program_voice_size).first<program_voice_size>();
-			if (!readVoice(record, data.voices.at(v)))
-				return false;
-		}
-
 		glirps::SoundProgram& program = data.program;
-		program.base_pitch
-			= glirps::Pitch{.semitone = static_cast<std::int32_t>(semitone), .cents = static_cast<std::int32_t>(cents)};
-		const auto release = static_cast<std::uint32_t>(release_subtick);
+
+		const std::uint32_t voice_count = reader.within(1, glirps::max_voices_per_instance);
+		program.base_pitch.semitone = reader.integer<std::int32_t>();
+		program.base_pitch.cents = reader.integer<std::int32_t>();
+		const auto release = reader.integer<std::uint32_t>();
 		program.gate = glirps::GateProgram{.has_release_subtick = release != 0, .release_subtick = release};
-		program.output_gain = static_cast<float>(values[4]);
+		program.output_gain = reader.real();
+
+		program.grit.tick_multiplier = reader.integer<std::uint32_t>();
+		program.grit.stepping_mode = reader.choice(glirps::SteppingMode::round);
+		program.grit.bit_depths.pitch = reader.integer<std::uint32_t>();
+		program.grit.bit_depths.pulse_width = reader.integer<std::uint32_t>();
+		program.grit.bit_depths.cutoff = reader.integer<std::uint32_t>();
+		program.grit.bit_depths.resonance = reader.integer<std::uint32_t>();
+		program.grit.bit_depths.gain = reader.integer<std::uint32_t>();
+
+		const std::uint32_t modes = reader.within(0, 15);
+		program.filter.modes = glirps::FilterModeSet{.lowpass = (modes & 1U) != 0,
+			.bandpass = (modes & 2U) != 0,
+			.highpass = (modes & 4U) != 0,
+			.notch = (modes & 8U) != 0};
+		program.filter.cutoff_hz = reader.real();
+		program.filter.resonance_q = reader.real();
+		program.filter.saturation = reader.real();
+
+		const std::uint32_t scale_count = reader.within(0, program_max_scale_size);
+		for (std::uint32_t i = 0; i < scale_count; ++i)
+			data.scale.at(i) = reader.integer<std::int32_t>();
+		program.scale = scale_count != 0 ? data.scale.data() : nullptr;
+		program.scale_count = scale_count;
+
+		for (std::uint32_t v = 0; v < voice_count && reader.ok(); ++v)
+			readVoice(reader, data.voices.at(v), voice_count);
+
+		const std::uint32_t table_count = reader.within(0, max_tables);
+		for (std::uint32_t i = 0; i < table_count && reader.ok(); ++i)
+			readAnyTable(reader, data, voice_count);
+
 		program.voices = data.voices.data();
 		program.voice_count = voice_count;
-		return true;
+		return reader.ok() && reader.atEnd();
 	}
 }

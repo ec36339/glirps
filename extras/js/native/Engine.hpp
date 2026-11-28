@@ -36,8 +36,15 @@ namespace glirps_js
 		// once they have ended.
 		[[nodiscard]] bool disposeProgram(std::uint32_t id);
 
-		// Returns the new sound's token, or a negative result.
-		[[nodiscard]] int start(std::uint32_t program_id, std::uint64_t seed);
+		// Returns the new sound's token, or a negative result. `controls` apply
+		// from the start.
+		[[nodiscard]] int start(std::uint32_t program_id, std::uint64_t seed, const glirps::ControlParams& controls);
+
+		// Sets and restores live controls, as `synthUpdateControlParams` does.
+		[[nodiscard]] bool updateControls(int token, const glirps::ControlParams& controls);
+
+		// From 0, no quantization, to 1, each program's grit profile.
+		void setGritScale(float scale);
 
 		// Fails unless the sound is playing and its program is held.
 		[[nodiscard]] bool setGate(int token, bool on);
@@ -60,6 +67,9 @@ namespace glirps_js
 			ProgramData data;
 		};
 
+		// The largest `GritProfile::tick_multiplier` the core accepts.
+		static constexpr std::uint32_t max_blocks_per_tick = 16;
+
 		enum class SoundState : std::uint8_t
 		{
 			free,
@@ -77,10 +87,18 @@ namespace glirps_js
 			bool started = false;
 			std::uint64_t seed = 0;
 			bool gate_on = true;
+			// The controls to start with, while the sound waits for a slot.
+			glirps::ControlParams waiting_controls;
 			glirps::ChipInstanceHandle instance;
-			// Frames rendered and ticks evaluated since the sound started.
+			// Frames rendered and base ticks evaluated since the sound started.
 			std::uint64_t frames = 0;
 			std::uint64_t ticks = 0;
+			// The blocks of the base tick evaluated last, one per effective
+			// tick. Those from `next_block` on are still to be applied.
+			std::array<glirps::ParameterBlock, max_blocks_per_tick> blocks{};
+			std::array<glirps::TickSubBlockSpan, max_blocks_per_tick> spans{};
+			std::uint32_t block_count = 0;
+			std::uint32_t next_block = 0;
 		};
 
 		// A released instance slot is free again only after a render. With
@@ -91,7 +109,9 @@ namespace glirps_js
 		[[nodiscard]] Sound* findPlaying(int token);
 		[[nodiscard]] bool tryStart(Sound& sound, glirps::StartError& error);
 		void finish(Sound& sound, SoundState next);
+		static void freeProgram(ProgramSlot& slot);
 		void advanceControl();
+		void advanceSound(Sound& sound);
 
 		glirps::SynthHandle synth_ = nullptr;
 		std::uint32_t sample_rate_hz_ = 0;

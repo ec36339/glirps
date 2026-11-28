@@ -83,6 +83,8 @@ export class FakeContext {
 	readonly nodes: FakeWorkletNode[] = [];
 	readonly sampleRate: number;
 	readonly quantumFrames: number;
+	/** The frames rendered so far. */
+	frame = 0;
 	/** Set to make loading the worklet fail. */
 	moduleError: Error | undefined;
 
@@ -90,6 +92,11 @@ export class FakeContext {
 		this.sampleRate = sampleRate;
 		this.quantumFrames = quantumFrames;
 		globals['sampleRate'] = sampleRate;
+		globals['currentFrame'] = 0;
+	}
+
+	get currentTime(): number {
+		return this.frame / this.sampleRate;
 	}
 
 	readonly audioWorklet = {
@@ -112,12 +119,16 @@ export class FakeContext {
 		const node = this.nodes.at(-1);
 		if (!node) throw new Error('there is no synth');
 		globals['sampleRate'] = this.sampleRate;
+		globals['currentFrame'] = this.frame;
 		const quanta = Math.ceil((seconds * this.sampleRate) / this.quantumFrames);
 		const output = new Float32Array(quanta * this.quantumFrames);
 		await settle();
 		for (let i = 0; i < quanta; ++i) {
 			const block = output.subarray(i * this.quantumFrames, (i + 1) * this.quantumFrames);
+			globals['currentFrame'] = this.frame;
 			node.processor.process([], [[block]]);
+			this.frame += this.quantumFrames;
+			globals['currentFrame'] = this.frame;
 			// Ends of sounds reach the page between render quanta.
 			await settle();
 		}

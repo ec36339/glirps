@@ -1,0 +1,94 @@
+// The numeric ranges and the defaults of the API.
+
+import type { BitDepths, Envelope, Filter, GritProfile, Pitch, Voice } from './program.js';
+
+/** Both ends are included. */
+export interface ValueRange {
+	readonly min: number;
+	readonly max: number;
+}
+
+/** The names in `limits`. */
+export type LimitName =
+	| 'voices' | 'semitone' | 'cents' | 'outputGain' | 'tickMultiplier' | 'bitDepth'
+	| 'pulseWidth' | 'voiceGain' | 'attackSeconds' | 'decaySeconds' | 'sustainLevel'
+	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation'
+	| 'arpeggio' | 'pitchOffset' | 'pitchSlide' | 'pulseWidthDelta'
+	| 'tick' | 'releaseTick' | 'intervalTicks' | 'segmentsPerTable' | 'valuesPerTable'
+	| 'scaleDegree' | 'scaleLength'
+	| 'oversampling' | 'pitchCentsControl' | 'gainMultiplier' | 'gritScale';
+
+function frozen<T extends object>(object: T): T {
+	for (const value of Object.values(object)) {
+		if (value !== null && typeof value === 'object') frozen(value as object);
+	}
+	return Object.freeze(object);
+}
+
+const range = (min: number, max: number): ValueRange => ({ min, max });
+
+/** Every numeric range, for validation and for the controls of editors. */
+export const limits: Readonly<Record<LimitName, ValueRange>> = frozen({
+	/** The number of voices. */
+	voices: range(1, 4),
+	semitone: range(0, 119),
+	cents: range(-1200, 1200),
+	outputGain: range(0, 1),
+	tickMultiplier: range(1, 16),
+	/** Each of the `BitDepths`. */
+	bitDepth: range(1, 24),
+	/** Also the values of a pulse width table, and its delta's bounds. */
+	pulseWidth: range(0, 1),
+	/** Also the values of a gain table. */
+	voiceGain: range(0, 1),
+	attackSeconds: range(0.002, 8),
+	decaySeconds: range(0.006, 24),
+	sustainLevel: range(0, 1),
+	releaseSeconds: range(0.006, 24),
+	/** Also the values of a cutoff table and the live cutoff. */
+	cutoffHz: range(20, 20000),
+	/** Also the values of a resonance table. */
+	resonanceQ: range(0.5, 20),
+	saturation: range(0, 1),
+	/** The values of the table of the same name. */
+	arpeggio: range(-120, 120),
+	pitchOffset: range(-120, 120),
+	pitchSlide: range(-4800, 4800),
+	pulseWidthDelta: range(-1, 1),
+	/** A voice's, a segment's, or a loop's time. */
+	tick: range(0, 30000),
+	releaseTick: range(1 / 16, 30000),
+	intervalTicks: range(1 / 16, 4095.9375),
+	segmentsPerTable: range(1, 256),
+	/** Counted over all segments of a table. */
+	valuesPerTable: range(1, 1024),
+	scaleDegree: range(0, 11),
+	/** The number of degrees in `scale`. */
+	scaleLength: range(0, 12),
+	oversampling: range(1, 16),
+	/** The live controls. */
+	pitchCentsControl: range(-4800, 4800),
+	gainMultiplier: range(0, 4),
+	gritScale: range(0, 1),
+});
+
+/** The default of every optional program field that has one. */
+export const defaults: {
+	readonly basePitch: Required<Pitch>;
+	readonly grit: Required<Omit<GritProfile, 'bitDepths'>> & { readonly bitDepths: Required<BitDepths> };
+	readonly filter: Required<Omit<Filter, 'tables'>>;
+	readonly outputGain: number;
+	readonly voice: Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startTick'>>;
+	readonly envelope: Required<Envelope>;
+} = frozen({
+	basePitch: { semitone: 36, cents: 0 },
+	grit: {
+		tickMultiplier: 1,
+		steppingMode: 'truncate' as const,
+		bitDepths: { pitch: 16, pulseWidth: 12, cutoff: 11, resonance: 4, gain: 4 },
+	},
+	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
+	outputGain: 1,
+	voice: { waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0 },
+	envelope: { attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1, releaseSeconds: 0.006 },
+});

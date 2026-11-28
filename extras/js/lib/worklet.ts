@@ -2,10 +2,29 @@
 // control and rendering never overlap.
 
 import createEngineModule, { type EngineModule } from './glirps-engine.mjs';
-import { engineFull, processorName, type FromWorklet, type ToWorklet } from './protocol.js';
+import {
+	engineFull,
+	processorName,
+	type FromWorklet,
+	type SoundCommand,
+	type Stats,
+	type ToWorklet,
+} from './protocol.js';
 
 /** The frames the engine renders at a time. */
 const subBlockFrames = 64;
+
+/** A command waiting for its time. */
+interface Scheduled {
+	/** The context time in frames. */
+	readonly frame: number;
+	readonly command: SoundCommand;
+}
+
+/** Counted in place, so that rendering does not allocate for it. */
+type Counts = { -readonly [Key in keyof Stats]: Stats[Key] };
+
+const noStats = (): Counts => ({ peak: 0, nonFinite: 0, rejected: 0, late: 0 });
 
 class GlirpsProcessor extends AudioWorkletProcessor {
 	#engine: EngineModule | undefined;
@@ -16,6 +35,11 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	/** The last sub-block, and how much of it has been output. */
 	readonly #block = new Float32Array(subBlockFrames);
 	#blockOffset = subBlockFrames;
+	/** Ordered by frame, and then by arrival. */
+	#queue: Scheduled[] = [];
+	/** Disposed programs that a waiting start still needs. */
+	readonly #disposing = new Set<number>();
+	#stats = noStats();
 
 	constructor() {
 		super();
@@ -36,7 +60,12 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 			// what is left of one is kept for the next call.
 			let written = 0;
 			while (written < first.length) {
-				if (this.#blockOffset === subBlockFrames) this.#renderSubBlock(engine);
+				if (this.#blockOffset === subBlockFrames) {
+					// The sub-block rendered now is heard from here on, so
+					// commands run at the nearest boundary to their time.
+					this.#runQueue(engine, currentFrame + written + subBlockFrames / 2);
+					this.#renderSubBlock(engine);
+				}
 				const count = Math.min(first.length - written, subBlockFrames - this.#blockOffset);
 				const samples = this.#block.subarray(this.#blockOffset, this.#blockOffset + count);
 				for (const channel of channels) channel.set(samples, written);
@@ -54,6 +83,10 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		// The heap views are read anew, as memory growth replaces them.
 		this.#block.set(engine.HEAPF32.subarray(start, start + subBlockFrames));
 		this.#blockOffset = 0;
+		for (const sample of this.#block) {
+			if (Number.isFinite(sample)) this.#stats.peak = Math.max(this.#stats.peak, Math.abs(sample));
+			else ++this.#stats.nonFinite;
+		}
 		for (let token = engine._gjs_take_ended(); token !== 0; token = engine._gjs_take_ended()) {
 			this.#end(token, 'completed');
 		}
@@ -80,33 +113,119 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 				break;
 			}
 			case 'dispose':
-				this.#expect(engine._gjs_dispose_program(message.program), 'dispose');
+				this.#disposing.add(message.program);
+				this.#disposeUnused(engine);
 				break;
-			case 'start': {
-				const token = engine._gjs_start(message.program, message.seedLow, message.seedHigh);
-				if (token > 0) {
-					this.#tokens.set(message.sound, token);
-					this.#sounds.set(token, message.sound);
-				} else {
-					this.#post({ type: 'ended', sound: message.sound, reason: 'rejected',
-						message: token === engineFull ? 'too many sounds are playing' : 'the engine refused the sound' });
-				}
+			case 'gritScale':
+				engine._gjs_set_grit_scale(message.scale);
 				break;
-			}
-			case 'setGate':
-			case 'stop': {
-				// The sound may have ended while the message was on its way.
-				const token = this.#tokens.get(message.sound);
-				if (token === undefined) break;
-				if (message.type === 'setGate') {
-					this.#expect(engine._gjs_set_gate(token, message.on ? 1 : 0), 'setGate');
-				} else {
-					this.#expect(engine._gjs_stop(token), 'stop');
-					this.#end(token, 'stopped');
-				}
+			case 'stats':
+				this.#post({ type: 'stats', request: message.request, stats: this.#stats });
+				this.#stats = noStats();
 				break;
+			default:
+				if (!this.#schedule(engine, message)) this.#run(engine, message);
+		}
+	}
+
+	/**
+	 * Holds back a command that is for later, or whose sound has yet to start.
+	 * Returns true if it dealt with the command.
+	 */
+	#schedule(engine: EngineModule, command: SoundCommand): boolean {
+		const isStartOfSound = (entry: Scheduled) =>
+			entry.command.type === 'start' && entry.command.sound === command.sound;
+		// An immediate stop cancels whatever is still to come.
+		if (command.type === 'stop' && command.at === undefined) {
+			const cancelsStart = this.#queue.some(isStartOfSound);
+			this.#cancel(command.sound);
+			if (!cancelsStart) return false;
+			this.#post({ type: 'ended', sound: command.sound, reason: 'stopped' });
+			this.#disposeUnused(engine);
+			return true;
+		}
+		const start = command.type === 'start' ? undefined : this.#queue.find(isStartOfSound);
+		let frame: number;
+		if (command.at !== undefined) {
+			frame = Math.round(command.at * sampleRate);
+			if (frame < currentFrame) ++this.#stats.late;
+			// Nothing can happen to a sound before it starts.
+			if (start) frame = Math.max(frame, start.frame);
+		} else if (start) {
+			frame = start.frame;
+		} else {
+			return false;
+		}
+		let i = this.#queue.length;
+		while (i > 0 && (this.#queue[i - 1] as Scheduled).frame > frame) --i;
+		this.#queue.splice(i, 0, { frame, command });
+		return true;
+	}
+
+	/** Runs the commands that are due before `frame`. */
+	#runQueue(engine: EngineModule, frame: number): void {
+		for (let next = this.#queue[0]; next && next.frame < frame; next = this.#queue[0]) {
+			this.#queue.shift();
+			this.#run(engine, next.command);
+			if (next.command.type === 'start') this.#disposeUnused(engine);
+		}
+	}
+
+	#cancel(sound: number): void {
+		this.#queue = this.#queue.filter((entry) => entry.command.sound !== sound);
+	}
+
+	#disposeUnused(engine: EngineModule): void {
+		for (const program of this.#disposing) {
+			const needed = this.#queue.some(({ command }) => command.type === 'start' && command.program === program);
+			if (!needed) {
+				this.#disposing.delete(program);
+				this.#expect(engine._gjs_dispose_program(program), 'dispose');
 			}
 		}
+	}
+
+	#run(engine: EngineModule, command: SoundCommand): void {
+		if (command.type === 'start') {
+			this.#start(engine, command);
+			return;
+		}
+		// The sound may have ended while the command was on its way.
+		const token = this.#tokens.get(command.sound);
+		if (token === undefined) return;
+		switch (command.type) {
+			case 'updateControls': {
+				const { flags, pitchCents, cutoffHz, gainMultiplier } = command.controls;
+				this.#expect(engine._gjs_update_controls(token, flags, 0, pitchCents, cutoffHz, gainMultiplier),
+					'updateControls');
+				break;
+			}
+			case 'resetControls':
+				this.#expect(engine._gjs_update_controls(token, 0, command.flags, 0, 0, 0), 'resetControls');
+				break;
+			case 'setGate':
+				this.#expect(engine._gjs_set_gate(token, command.on ? 1 : 0), 'setGate');
+				break;
+			case 'stop':
+				this.#expect(engine._gjs_stop(token), 'stop');
+				this.#end(token, 'stopped');
+				break;
+		}
+	}
+
+	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>): void {
+		const { flags, pitchCents, cutoffHz, gainMultiplier } = command.controls;
+		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh,
+			flags, pitchCents, cutoffHz, gainMultiplier);
+		if (token > 0) {
+			this.#tokens.set(command.sound, token);
+			this.#sounds.set(token, command.sound);
+			return;
+		}
+		this.#cancel(command.sound);
+		++this.#stats.rejected;
+		this.#post({ type: 'ended', sound: command.sound, reason: 'rejected',
+			message: token === engineFull ? 'too many sounds are playing' : 'the engine refused the sound' });
 	}
 
 	async #init(message: Extract<ToWorklet, { type: 'init' }>): Promise<void> {
@@ -132,6 +251,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		if (sound === undefined) return;
 		this.#sounds.delete(token);
 		this.#tokens.delete(sound);
+		this.#cancel(sound);
 		this.#post({ type: 'ended', sound, reason });
 	}
 

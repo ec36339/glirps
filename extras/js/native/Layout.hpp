@@ -1,20 +1,69 @@
 #pragma once
 
+#include <glirps/glirps.hpp>
+
+#include <cstddef>
 #include <cstdint>
 
 // What the C++ and the TypeScript sides of the binding agree on.
-// `lib/protocol.ts` holds the TypeScript side. The two are built and shipped
-// together.
+// `lib/encode.ts` and `lib/protocol.ts` hold the TypeScript side. The two are
+// built and shipped together.
 namespace glirps_js
 {
-	// A sound program arrives as a flat array of numbers: the header, then one
-	// record per voice.
+	// A sound program arrives as a flat array of numbers: the header, the scale
+	// degrees, one record per voice, the number of tables, and each table.
 	//
 	// Header: voice count, base semitone, base cents, release subtick (0 for a
-	// held sound), output gain.
-	inline constexpr std::uint32_t program_header_size = 5;
-	// Voice: waveform, pulse width, gain, attack, decay, sustain, release.
-	inline constexpr std::uint32_t program_voice_size = 7;
+	// held sound), output gain; tick multiplier, stepping mode, and the bit
+	// depths of pitch, pulse width, cutoff, resonance, and gain; filter mode
+	// bits, cutoff, resonance, saturation; scale degree count.
+	inline constexpr std::uint32_t program_header_size = 17;
+	inline constexpr std::uint32_t program_max_scale_size = 12;
+	// Voice: waveform, pulse width, gain, attack, decay, sustain, release,
+	// start subtick, ring mod source and hard sync source (-1 for none), then
+	// for the pitch slide and for the pulse width delta: has minimum, minimum,
+	// has maximum, maximum.
+	inline constexpr std::uint32_t program_voice_size = 18;
+	// Table: target, voice (0 for a filter table), loops, loop start subtick,
+	// segment count, value count; then per segment: start subtick, value count,
+	// interval in subticks, interpolation mode; then per value: minimum,
+	// maximum.
+	inline constexpr std::uint32_t program_table_header_size = 6;
+	inline constexpr std::uint32_t program_segment_size = 4;
+	inline constexpr std::uint32_t program_value_size = 2;
+
+	// What a table drives: the tables of `VoiceTables` in their order, then
+	// those of `FilterTables`.
+	enum class TableTarget : std::uint8_t
+	{
+		waveform,
+		arpeggio,
+		pitch_slide,
+		pitch_offset,
+		pulse_width_delta,
+		pulse_width,
+		gain,
+		gate,
+		cutoff,
+		resonance,
+		count,
+	};
+
+	inline constexpr std::uint32_t voice_table_target_count = static_cast<std::uint32_t>(TableTarget::cutoff);
+	inline constexpr std::uint32_t filter_table_target_count
+		= static_cast<std::uint32_t>(TableTarget::count) - voice_table_target_count;
+
+	inline constexpr std::uint32_t max_segments_per_table = 256;
+	inline constexpr std::uint32_t max_values_per_table = 1024;
+	inline constexpr std::uint32_t max_tables
+		= glirps::max_voices_per_instance * voice_table_target_count + filter_table_target_count;
+
+	// No program is larger than this.
+	inline constexpr std::size_t program_max_size = program_header_size + program_max_scale_size
+		+ std::size_t{glirps::max_voices_per_instance} * program_voice_size + 1
+		+ std::size_t{max_tables}
+			* (program_table_header_size + max_segments_per_table * program_segment_size
+				+ max_values_per_table * program_value_size);
 
 	// Results of the engine's functions that can fail. Success is never
 	// negative.

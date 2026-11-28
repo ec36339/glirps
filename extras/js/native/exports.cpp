@@ -13,8 +13,7 @@ namespace
 {
 	glirps_js::Engine engine;
 	// JavaScript writes a program here before loading it.
-	std::array<double, glirps_js::program_header_size + glirps::max_voices_per_instance * glirps_js::program_voice_size>
-		scratch{};
+	std::array<double, glirps_js::program_max_size> scratch{};
 	std::array<float, glirps::sub_block_frame_count> output{};
 }
 
@@ -40,10 +39,41 @@ extern "C"
 		return engine.disposeProgram(id) ? 0 : glirps_js::result_invalid;
 	}
 
-	EMSCRIPTEN_KEEPALIVE int gjs_start(std::uint32_t program_id, std::uint32_t seed_low, std::uint32_t seed_high)
+	// `flags` and `reset_flags` are `glirps::ControlFlag` bits.
+	EMSCRIPTEN_KEEPALIVE int gjs_start(std::uint32_t program_id,
+		std::uint32_t seed_low,
+		std::uint32_t seed_high,
+		std::uint32_t flags,
+		float pitch_cents,
+		float cutoff_hz,
+		float gain_multiplier)
 	{
-		return engine.start(program_id, (static_cast<std::uint64_t>(seed_high) << 32U) | seed_low);
+		return engine.start(program_id,
+			(static_cast<std::uint64_t>(seed_high) << 32U) | seed_low,
+			glirps::ControlParams{.flags = flags,
+				.pitch_cents = pitch_cents,
+				.cutoff_hz = cutoff_hz,
+				.gain_multiplier = gain_multiplier});
 	}
+
+	EMSCRIPTEN_KEEPALIVE int gjs_update_controls(int token,
+		std::uint32_t flags,
+		std::uint32_t reset_flags,
+		float pitch_cents,
+		float cutoff_hz,
+		float gain_multiplier)
+	{
+		return engine.updateControls(token,
+				   glirps::ControlParams{.flags = flags,
+					   .reset_flags = reset_flags,
+					   .pitch_cents = pitch_cents,
+					   .cutoff_hz = cutoff_hz,
+					   .gain_multiplier = gain_multiplier})
+			? 0
+			: glirps_js::result_invalid;
+	}
+
+	EMSCRIPTEN_KEEPALIVE void gjs_set_grit_scale(float scale) { engine.setGritScale(scale); }
 
 	EMSCRIPTEN_KEEPALIVE int gjs_set_gate(int token, int on)
 	{
