@@ -102,19 +102,30 @@ A voice's level is its envelope multiplied by its gain. The envelope is the prim
 
 The envelope has five phases:
 
-| Phase | Behavior |
-| --- | --- |
-| `idle` | Before the first gate on. Silent and stationary, and distinct from an attack that has only just started |
-| `attack` | **Linear** rise from the current level to full. `EnvelopeSpec::attack_seconds` is the time to reach 99% of full |
-| `decay` | **Exponential** fall from full to the sustain level. `EnvelopeSpec::decay_seconds` is the time to come within 1% of `EnvelopeSpec::sustain_level`, or to reach 0.001 of full level when the sustain level is 0 or [counts as 0](#silent-sustain-levels) |
-| `sustain` | Held at `EnvelopeSpec::sustain_level` for as long as the gate is on |
-| `release` | **Exponential** fall to zero from wherever the level was. `EnvelopeSpec::release_seconds` is the time to fall from the sustain level to 0.001 of full level (-60 dB), where the voice counts as silent. With a sustain level that is or counts as 0, release is immediate |
-
-<a id="silent-sustain-levels"></a>A sustain level of 0.001 or less is silent and **counts as 0**: the decay falls to silence, and releasing the note cuts it off, even during the attack or the decay.
+- **`idle`:** before the first gate on.
+  - Silent and stationary.
+  - Distinct from an attack that has only just started.
+- **`attack`:** **linear** rise from the current level to full.
+  - `EnvelopeSpec::attack_seconds` is the time to reach 99% of full.
+- **`decay`:** **exponential** fall from full to the sustain level.
+  - `EnvelopeSpec::decay_seconds` is the time to come within 1% of `EnvelopeSpec::sustain_level`.
+  - With a [silent sustain level](#silent-sustain-levels), it is the time to reach 0.001 of full level.
+- **`sustain`:** held at `EnvelopeSpec::sustain_level` for as long as the gate is on.
+- **`release`:** **exponential** fall to zero from wherever the level was.
+  - `EnvelopeSpec::release_seconds` is the time to fall from the sustain level to 0.001 of full level (-60 dB), where the voice counts as silent.
+  - With a [silent sustain level](#silent-sustain-levels), release is immediate.
 
 The gate is **edge-triggered**: repeating the same gate value does nothing. Closing a gate that never opened leaves the voice idle rather than starting a release from silence.
 
 Voice gain, cutoff, resonance, and output gain changes [ramp over one sub-block](parameter-blocks.md#applying-a-block).
+
+#### Silent sustain levels
+
+A sustain level of 0.001 or less, including 0, is silent. Every such level **counts as 0**:
+
+- The decay falls to silence.
+- A held note stays silent after the decay.
+- Releasing the note cuts it off, even during the attack or the decay.
 
 ## Ring modulation
 
