@@ -1,0 +1,102 @@
+#pragma once
+
+#include "ProgramReader.hpp"
+
+#include <glirps/glirps.hpp>
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+namespace glirps_js
+{
+	inline constexpr std::uint32_t max_programs = 128;
+	inline constexpr std::uint32_t max_sounds = 16;
+
+	// Owns the synth, the loaded programs, and the playing sounds, and drives
+	// each sound's ticks while rendering. Every call, control and render, comes
+	// from one thread.
+	//
+	// A program is named by its id, and a playing sound by its token, which is
+	// positive and not reused. The engine lives as long as the wasm module.
+	class Engine
+	{
+	public:
+		Engine() = default;
+		Engine(const Engine&) = delete;
+		Engine& operator=(const Engine&) = delete;
+
+		// Creates and configures the synth. Call once, before anything else.
+		[[nodiscard]] bool create(std::uint32_t sample_rate_hz, std::uint32_t oversampling);
+
+		// Returns the new program's id, or a negative result from `Layout.hpp`.
+		[[nodiscard]] int loadProgram(std::span<const double> values);
+
+		// Sounds already playing the program carry on. Its slot is free again
+		// once they have ended.
+		[[nodiscard]] bool disposeProgram(std::uint32_t id);
+
+		// Returns the new sound's token, or a negative result.
+		[[nodiscard]] int start(std::uint32_t program_id, std::uint64_t seed);
+
+		// Fails unless the sound is playing and its program is held.
+		[[nodiscard]] bool setGate(int token, bool on);
+
+		// Cuts the sound off at once. `takeEnded` does not report it.
+		[[nodiscard]] bool stop(int token);
+
+		// Returns the token of a sound that completed, once for each, or 0.
+		[[nodiscard]] int takeEnded();
+
+		// Renders one sub-block of mono samples.
+		void render(std::span<float, glirps::sub_block_frame_count> output);
+
+	private:
+		struct ProgramSlot
+		{
+			bool used = false;
+			bool disposed = false;
+			std::uint32_t playing = 0;
+			ProgramData data;
+		};
+
+		enum class SoundState : std::uint8_t
+		{
+			free,
+			playing,
+			// Completed and released, waiting for `takeEnded`.
+			ended,
+		};
+
+		struct Sound
+		{
+			SoundState state = SoundState::free;
+			int token = 0;
+			std::uint32_t program = 0;
+			// False while the sound waits for a free instance slot.
+			bool started = false;
+			std::uint64_t seed = 0;
+			bool gate_on = true;
+			glirps::ChipInstanceHandle instance;
+			// Frames rendered and ticks evaluated since the sound started.
+			std::uint64_t frames = 0;
+			std::uint64_t ticks = 0;
+		};
+
+		// A released instance slot is free again only after a render. With
+		// twice as many slots as sounds, a replacement can usually start at
+		// once.
+		static constexpr std::uint32_t max_instances = 2 * max_sounds;
+
+		[[nodiscard]] Sound* findPlaying(int token);
+		[[nodiscard]] bool tryStart(Sound& sound, glirps::StartError& error);
+		void finish(Sound& sound, SoundState next);
+		void advanceControl();
+
+		glirps::SynthHandle synth_ = nullptr;
+		std::uint32_t sample_rate_hz_ = 0;
+		std::array<ProgramSlot, max_programs> programs_{};
+		std::array<Sound, max_sounds> sounds_{};
+		int next_token_ = 1;
+	};
+}

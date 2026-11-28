@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLIRPS listening page</title>
+<link rel="icon" href="data:,">
+<style>
+	body { font-family: system-ui, sans-serif; margin: 16px; }
+	button, select { font: inherit; padding: 0.5em 0.8em; margin: 0 0.3em 0.5em 0; }
+</style>
+<h1>GLIRPS listening page</h1>
+<p>
+	<label>Oversampling, applied on the first sound:
+		<select id="oversampling">
+			<option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option>
+		</select>
+	</label>
+</p>
+<div id="sounds"></div>
+<p><button id="stop" type="button">Stop all</button></p>
+<pre id="log"></pre>
+<script type="module" src="listen.js"></script>

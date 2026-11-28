@@ -1,6 +1,9 @@
 # Build trees and installed packages
 /out/
 
+# npm packages of the JavaScript binding
+node_modules/
+
 # Local AI assistant settings
 CLAUDE.local.md
 .claude/settings.local.json

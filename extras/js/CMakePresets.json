@@ -1,0 +1,36 @@
+{
+	"version": 6,
+	"cmakeMinimumRequired": {
+		"major": 3,
+		"minor": 25,
+		"patch": 0
+	},
+	"configurePresets": [
+		{
+			"name": "wasm",
+			"displayName": "WebAssembly",
+			"description": "The JavaScript binding, with Emscripten and Ninja. EMSDK names the emsdk folder.",
+			"generator": "Ninja",
+			"toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+			"binaryDir": "${sourceDir}/../../out/build/wasm",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release"
+			}
+		}
+	],
+	"buildPresets": [
+		{
+			"name": "wasm",
+			"configurePreset": "wasm"
+		}
+	],
+	"testPresets": [
+		{
+			"name": "wasm",
+			"configurePreset": "wasm",
+			"output": {
+				"outputOnFailure": true
+			}
+		}
+	]
+}

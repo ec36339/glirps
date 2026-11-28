@@ -1,0 +1,10 @@
+{
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["es2022", "dom"],
+		"types": [],
+		"declaration": true,
+		"stripInternal": true
+	},
+	"include": ["lib/glirps.ts"]
+}
