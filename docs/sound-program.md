@@ -85,6 +85,8 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `sustain_level` | linear | `[0, 1]` | Sustain level |
 | `release_seconds` | seconds | `[0.006, 24.0]` | Release time |
 
+A `sustain_level` of 0.001 or less [counts as 0](chip-instance.md#silent-sustain-levels).
+
 See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 
 ### `FilterProgram`

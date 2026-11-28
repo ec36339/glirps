@@ -145,7 +145,7 @@ namespace glirps
 	/// @param attack_index Attack rate index, 0 to 15.
 	/// @param decay_index Decay rate index, 0 to 15.
 	/// @param release_index Release rate index, 0 to 15.
-	/// @param sustain_level Sustain level as a linear multiplier.
+	/// @param sustain_level Sustain level as a linear multiplier. A level of 0.001 or less counts as 0.
 	/// @ingroup blockRenderer
 	void blockRendererSetVoiceEnvelope(BlockRendererHandle renderer,
 		std::uint32_t voice_index,
@@ -161,7 +161,7 @@ namespace glirps
 	/// @param attack_seconds Attack duration, in seconds.
 	/// @param decay_seconds Decay duration, in seconds.
 	/// @param release_seconds Release duration, in seconds.
-	/// @param sustain_level Sustain level as a linear multiplier.
+	/// @param sustain_level Sustain level as a linear multiplier. A level of 0.001 or less counts as 0.
 	/// @ingroup blockRenderer
 	void blockRendererSetVoiceEnvelopeSeconds(BlockRendererHandle renderer,
 		std::uint32_t voice_index,

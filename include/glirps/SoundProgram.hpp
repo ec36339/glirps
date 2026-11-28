@@ -33,7 +33,8 @@ namespace glirps
 		/// Exponential fall from full level to `sustain_level`. The time to come
 		/// within 1% of it.
 		float decay_seconds = 0.006f;
-		/// Level held while the gate stays on, as a linear multiplier.
+		/// Level held while the gate stays on, as a linear multiplier. A level of
+		/// 0.001 (-60 dB) or less is silent and counts as 0.
 		float sustain_level = 1.0f;
 		/// Exponential fall after gate off. The time to fall from `sustain_level`
 		/// to 0.001 of full level (-60 dB), where the voice counts as silent.

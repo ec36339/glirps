@@ -130,6 +130,7 @@ namespace glirps::impl
 			const EnvelopeRateEntry& attack = envelope_rate_presets.at(attack_index);
 			const EnvelopeRateEntry& decay = envelope_rate_presets.at(decay_index);
 			const EnvelopeRateEntry& release = envelope_rate_presets.at(release_index);
+			sustain_level = audibleSustainLevel(sustain_level);
 			// Linear attack reaching `attack_crossing_level` at
 			// `attack_seconds`, so the attack duration matches the table
 			// directly.
@@ -151,6 +152,7 @@ namespace glirps::impl
 			float release_seconds,
 			float sustain_level) noexcept
 		{
+			sustain_level = audibleSustainLevel(sustain_level);
 			attack_increment_ = attack_crossing_level / (attack_seconds * sample_rate_hz_);
 			decay_coefficient_ = decayCoefficient(decay_seconds, sustain_level, sample_rate_hz_);
 			release_coefficient_
@@ -254,6 +256,14 @@ namespace glirps::impl
 			sustain,
 			release,
 		};
+
+		// A sustain level at or below the release silence level is silent, so
+		// it counts as 0. A release rate computed from such a level would hold
+		// or raise the level instead of lowering it.
+		static float audibleSustainLevel(float sustain_level) noexcept
+		{
+			return sustain_level <= release_silence_level ? 0.0f : sustain_level;
+		}
 
 		// Exponential per-sample coefficient for the decay segment. Reaches
 		// within `decay_proximity` of a positive sustain level in

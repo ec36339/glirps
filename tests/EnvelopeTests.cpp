@@ -2,11 +2,29 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace
 {
 	constexpr std::uint32_t test_sample_rate_hz_envelope = 48000;
+
+	// Sustain levels at or below the release silence level, which count as 0.
+	constexpr std::array<float, 5> silent_sustain_levels{0.0f,
+		std::numeric_limits<float>::denorm_min(),
+		1.0e-30f,
+		0.0005f,
+		0.001f};
+
+	// Samples after the gate on that lie within each segment of an envelope
+	// with a 10 ms attack and a 100 ms decay.
+	constexpr std::array<std::uint32_t, 3> samples_before_release{
+		240,  // attack
+		2400,  // decay
+		9600,  // sustain
+	};
 
 	// Advances the envelope until `predicate` is true and returns the number
 	// of samples taken.
@@ -145,4 +163,100 @@ TEST(EnvelopeTests, SetGate_RepeatedGateOn_DoesNotRestartTheAttack)
 	// ASSERT: the level continued rising from where it was, rather than
 	// falling back toward zero.
 	EXPECT_GE(level_after, level_before);
+}
+
+// Releasing a note with a sustain level at or below the release silence level
+// never raises the level, in any segment, and the envelope completes.
+TEST(EnvelopeTests, Release_SilentSustainLevel_NeverRisesAndCompletes)
+{
+	for (const float sustain_level : silent_sustain_levels)
+		for (const float release_seconds : {0.006f, 0.5f, 24.0f})
+			for (const std::uint32_t samples : samples_before_release)
+			{
+				SCOPED_TRACE(testing::Message() << "sustain " << sustain_level << ", release " << release_seconds
+												<< " s, released after " << samples << " samples");
+				// ARRANGE
+				glirps::impl::Envelope envelope(test_sample_rate_hz_envelope);
+				envelope.setRatesInSeconds(0.01f, 0.1f, release_seconds, sustain_level);
+				envelope.setGate(true);
+				float level_at_release = 0.0f;
+				for (std::uint32_t sample = 0; sample < samples; ++sample)
+					level_at_release = envelope.advance();
+
+				// ACT
+				envelope.setGate(false);
+				const float level = envelope.advance();
+
+				// ASSERT: as with a sustain level of 0, release is immediate.
+				EXPECT_LE(level, level_at_release);
+				EXPECT_EQ(level, 0.0f);
+				EXPECT_TRUE(envelope.isComplete());
+			}
+}
+
+// The same holds for rates selected by preset index.
+TEST(EnvelopeTests, Release_SilentSustainLevelWithRatePresets_Completes)
+{
+	for (const float sustain_level : silent_sustain_levels)
+	{
+		SCOPED_TRACE(testing::Message() << "sustain " << sustain_level);
+		// ARRANGE: released during the decay.
+		glirps::impl::Envelope envelope(test_sample_rate_hz_envelope);
+		ASSERT_TRUE(envelope.setRates(0, 8, 10, sustain_level));
+		envelope.setGate(true);
+		for (std::uint32_t sample = 0; sample < 2400; ++sample)
+			envelope.advance();
+
+		// ACT
+		envelope.setGate(false);
+		const float level = envelope.advance();
+
+		// ASSERT
+		EXPECT_EQ(level, 0.0f);
+		EXPECT_TRUE(envelope.isComplete());
+	}
+}
+
+// While the gate is on, such a sustain level gives the same envelope as 0: the
+// decay takes the same shape and ends in silence.
+TEST(EnvelopeTests, Advance_SilentSustainLevel_MatchesZeroSustain)
+{
+	for (const float sustain_level : silent_sustain_levels)
+	{
+		SCOPED_TRACE(testing::Message() << "sustain " << sustain_level);
+		// ARRANGE
+		glirps::impl::Envelope envelope(test_sample_rate_hz_envelope);
+		envelope.setRatesInSeconds(0.01f, 0.1f, 0.5f, sustain_level);
+		glirps::impl::Envelope zero_sustain(test_sample_rate_hz_envelope);
+		zero_sustain.setRatesInSeconds(0.01f, 0.1f, 0.5f, 0.0f);
+
+		// ACT
+		envelope.setGate(true);
+		zero_sustain.setGate(true);
+
+		// ASSERT
+		for (std::uint32_t sample = 0; sample < 9600; ++sample)
+			ASSERT_EQ(envelope.advance(), zero_sustain.advance()) << "sample " << sample;
+	}
+}
+
+// A sustain level above the release silence level is held as given.
+TEST(EnvelopeTests, Advance_SustainLevelAboveSilence_IsHeld)
+{
+	for (const float sustain_level : {std::nextafter(0.001f, 1.0f), 0.002f, 0.5f})
+	{
+		SCOPED_TRACE(testing::Message() << "sustain " << sustain_level);
+		// ARRANGE
+		glirps::impl::Envelope envelope(test_sample_rate_hz_envelope);
+		envelope.setRatesInSeconds(0.01f, 0.1f, 0.5f, sustain_level);
+
+		// ACT
+		envelope.setGate(true);
+		float level = 0.0f;
+		for (std::uint32_t sample = 0; sample < 9600; ++sample)
+			level = envelope.advance();
+
+		// ASSERT
+		EXPECT_EQ(level, sustain_level);
+	}
 }
