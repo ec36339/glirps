@@ -238,26 +238,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-
-      # The version that `extras/js/CMakeLists.txt` asks for. The commit pins
-      # which files emsdk downloads for it. It brings its own Node.
-      - name: Install Emscripten
-        env:
-          EMSDK_VERSION: 7.0.1
-          EMSDK_COMMIT: a7c808831a666cc903fedb906c171a718cd97341
-        run: |
-          dir="$RUNNER_TEMP/emsdk"
-          git init --quiet "$dir"
-          git -C "$dir" fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
-          git -C "$dir" checkout --quiet FETCH_HEAD
-          "$dir/emsdk" install "$EMSDK_VERSION"
-          "$dir/emsdk" activate "$EMSDK_VERSION"
-          source "$dir/emsdk_env.sh"
-          echo "EMSDK=$EMSDK" >>"$GITHUB_ENV"
-          echo "EMSDK_NODE=$EMSDK_NODE" >>"$GITHUB_ENV"
-          dirname "$EMSDK_NODE" >>"$GITHUB_PATH"
+      - uses: ./.github/actions/setup-emscripten
 
       - name: Install the npm packages
         working-directory: extras/js
@@ -281,6 +262,14 @@ jobs:
       - name: Test in a headless browser
         working-directory: extras/js
         run: ctest --preset wasm -R '^browser$' --no-tests=error --verbose
+
+      - name: Test the release package in Node
+        working-directory: extras/js
+        run: ctest --preset wasm -R '^package$' --no-tests=error
+
+      - name: Test the release package in a headless browser
+        working-directory: extras/js
+        run: ctest --preset wasm -R '^package-browser$' --no-tests=error --verbose
 
   # Text-only runs: the builds of this commit must have succeeded.
   earlier-builds:

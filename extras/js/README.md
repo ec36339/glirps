@@ -6,7 +6,12 @@ The API is for TypeScript. It may still change, and no compatibility is promised
 
 ## Using it
 
-Import from `glirps.js` in the `lib` folder of a build. Serve that folder as it is, as the JavaScript finds the worklet script and the wasm file next to itself. Browsers offer audio worklets only in [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts), such as HTTPS or `localhost`.
+Import from `glirps.js`, in a release package or in the `lib` folder of a build. Keep the files together in one folder and serve them as they are:
+
+- The JavaScript finds the worklet script and the wasm file next to itself.
+- The `.js` and `.mjs` files need the content type `text/javascript`.
+- The wasm file must come from the same build as the JavaScript. `Synth.create` checks this.
+- Browsers offer audio worklets only in [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts), such as HTTPS or `localhost`.
 
 ```ts
 import { Synth } from './glirps.js';
@@ -69,6 +74,18 @@ Two things give a sound its lo-fi character:
 
 For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Where updates come faster than blocks of 64 samples, the last one in a block wins.
 
+## Release package
+
+A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It has the same version as the C++ library.
+
+| Files | Content |
+| --- | --- |
+| `*.js`, `glirps-engine.mjs`, `glirps-engine.wasm` | What a web page needs |
+| `*.d.ts` | The type declarations of the API, with its doc comments |
+| `README.md` | How to use the package |
+| `LICENSE`, `THIRD-PARTY-NOTICES.txt` | The license of GLIRPS, and the notices for the third-party code in the engine |
+| `build.json` | The version, the commit, the Emscripten version, and the SHA-256 of the wasm file |
+
 ## Building
 
 You need:
@@ -102,12 +119,11 @@ ctest --preset wasm
 | `lib` | What a web page needs: the JavaScript, its type declarations, and the wasm file |
 | `test` | The compiled tests |
 | `listen` | The listening page |
-
-The JavaScript works only with the wasm file of the same build. `Synth.create` checks this.
+| `package` | The [release package](#release-package) and a file with its SHA-256 |
 
 ## Testing
 
-`ctest` runs the tests in Node, which uses the real worklet script and wasm file with stand-ins for the browser's audio objects.
+`ctest` runs the tests in Node, which uses the real worklet script and wasm file with stand-ins for the browser's audio objects. It runs them on the build, and again on the unpacked release package.
 
 To also test in a headless browser, which must be Chrome, Chromium, or Edge:
 
