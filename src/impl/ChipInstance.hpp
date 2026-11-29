@@ -48,6 +48,7 @@ namespace glirps::impl
 		float gain_current = 1.0f;
 		float gain_increment = 0.0f;
 		bool active = false;
+		bool bypass_filter = false;
 		std::uint32_t ring_mod_source = invalid_voice;
 		std::uint32_t hard_sync_source = invalid_voice;
 
@@ -55,8 +56,8 @@ namespace glirps::impl
 	};
 
 	// A chip instance: up to `max_voices_per_instance` voices, one shared
-	// filter, and one shared output gain. The voice count is fixed at
-	// construction.
+	// filter that each voice goes through or around, and one shared output
+	// gain. The voice count is fixed at construction.
 	// Voices generate at `sample_rate_hz * oversampling_factor` and are
 	// decimated back to the output rate.
 	class ChipInstance
@@ -234,6 +235,12 @@ namespace glirps::impl
 			voices_.at(voice_index).hard_sync_source = source_index;
 		}
 
+		// Routes one voice through the shared filter or around it.
+		void setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept
+		{
+			voices_.at(voice_index).bypass_filter = bypass_filter;
+		}
+
 		// Configures the shared filter. Snaps cutoff and resonance directly
 		// with no ramp: this is direct configuration, for a caller that steps
 		// every sample itself and does not want the block-driven ramp. `advance`
@@ -339,6 +346,10 @@ namespace glirps::impl
 				stepRamp(voice.gain_current, voice.gain_target, voice.gain_increment);
 			}
 			filter_.setParameters(cutoff_current_, resonance_current_, modes_, saturation_);
+			// With no response selected the filter passes its input through, so
+			// every voice then goes into one sum: two sums would round
+			// differently.
+			const bool bypass_possible = hasFilterResponse(modes_);
 
 			float output = 0.0f;
 			for (std::uint32_t sub = 0; sub < oversampling_factor_; ++sub)
@@ -362,7 +373,8 @@ namespace glirps::impl
 						voice.oscillator.resetPhase();
 				}
 
-				float sum = 0.0f;
+				float filter_input = 0.0f;
+				float bypass_sum = 0.0f;
 				for (std::uint32_t i = 0; i < voice_count_; ++i)
 				{
 					ChipVoice& voice = voices_.at(i);
@@ -372,11 +384,12 @@ namespace glirps::impl
 					if (voice.ring_mod_source != ChipVoice::invalid_voice)
 						sample *= oscillatorOutput(voices_.at(voice.ring_mod_source));
 					const float envelope_level = voice.envelope.advance();
+					float& sum = bypass_possible && voice.bypass_filter ? bypass_sum : filter_input;
 					sum += sample * envelope_level * voice.gain_current;
 				}
 
-				const float filtered = filter_.process(sum);
-				const auto decimated = decimator_.process(filtered);
+				const float mixed = filter_.process(filter_input) + bypass_sum;
+				const auto decimated = decimator_.process(mixed);
 				if (decimated.has_value())
 					output = *decimated;
 			}
@@ -398,6 +411,7 @@ namespace glirps::impl
 				voice.gain_current = 1.0f;
 				voice.gain_increment = 0.0f;
 				voice.active = false;
+				voice.bypass_filter = false;
 				voice.ring_mod_source = ChipVoice::invalid_voice;
 				voice.hard_sync_source = ChipVoice::invalid_voice;
 			}

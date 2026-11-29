@@ -24,6 +24,7 @@ As a result:
 | Voice pulse width | normalized duty | 0 to 1 | Duty cycle. See [pulse width](chip-instance.md#pulse-width) |
 | Voice gain | linear multiplier | 0 to `gain_ceiling` | Mix gain applied after the envelope, on the same scale as the output gain. Authored values lie in 0 to 1 |
 | Voice gate | none | on or off | On starts or holds attack, decay, and sustain. Off starts release |
+| Voice filter bypass | none | on or off | On: the voice [bypasses the shared filter](chip-instance.md#filter-routing). Off: it goes through it. A block the consumer builds starts out off |
 
 The ranges are what the library guarantees for every block it emits. For a block the consumer builds itself, for the block renderer or `synthApplyBlock`, they are preconditions: applying a block does not clamp, and a voice count above 4 reads past the voice array.
 
@@ -64,7 +65,7 @@ A block replaces the instance's parameters wholesale. What happens to each value
 
 | Value | On arrival |
 | --- | --- |
-| Waveform, frequency, pulse width, filter modes, gate | Immediate step, no smoothing |
+| Waveform, frequency, pulse width, filter modes, filter routing, gate | Immediate step, no smoothing |
 | Voice gain, cutoff, resonance, output gain | Ramped to the new value over exactly one sub-block, about 1.3 ms |
 
 A block is applied at a sub-block boundary, and by the next boundary the ramp is done.

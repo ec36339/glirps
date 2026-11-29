@@ -78,7 +78,7 @@ export const defaults: {
 	readonly grit: Required<Omit<GritProfile, 'bitDepths'>> & { readonly bitDepths: Required<BitDepths> };
 	readonly filter: Required<Omit<Filter, 'tables'>>;
 	readonly outputGain: number;
-	readonly voice: Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startTick'>>;
+	readonly voice: Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startTick' | 'bypassFilter'>>;
 	readonly envelope: Required<Envelope>;
 } = frozen({
 	basePitch: { semitone: 36, cents: 0 },
@@ -89,6 +89,6 @@ export const defaults: {
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 	outputGain: 1,
-	voice: { waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0 },
+	voice: { waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false },
 	envelope: { attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1, releaseSeconds: 0.006 },
 });

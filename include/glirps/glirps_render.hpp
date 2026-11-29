@@ -101,8 +101,9 @@ namespace glirps
 		std::uint32_t sample_rate_hz,
 		std::uint32_t oversampling_factor) noexcept;
 
-	/// Deactivates every voice, turns every gate off, and clears routing and
-	/// signal history. The filter responses and saturation are kept. Set up
+	/// Deactivates every voice, turns every gate off, clears ring modulation and
+	/// hard sync, routes every voice through the filter again, and clears signal
+	/// history. The filter responses and saturation are kept. Set up
 	/// voices, envelopes, cutoff, resonance, and output gain again before reuse.
 	/// @param renderer The renderer to reset.
 	/// @ingroup blockRenderer
@@ -204,6 +205,16 @@ namespace glirps
 		std::uint32_t voice_index,
 		std::uint32_t source_index) noexcept;
 
+	/// Sets whether one voice bypasses the shared filter. No voice of a new renderer does, and
+	/// @ref blockRendererResetState restores that. The change is immediate, with no smoothing. Applying a block sets
+	/// this for each of its voices from `VoiceParameters::bypass_filter`.
+	/// @param renderer The renderer owning the voice.
+	/// @param voice_index The voice to route.
+	/// @param bypass_filter True to route the voice around the filter, false to send it through.
+	/// @ingroup blockRenderer
+	void blockRendererSetVoiceFilterBypass(BlockRendererHandle renderer,
+		std::uint32_t voice_index,
+		bool bypass_filter) noexcept;
 	/// Configures the shared filter.
 	/// @param renderer The renderer to configure.
 	/// @param cutoff_hz Filter cutoff, in hertz.
@@ -244,7 +255,7 @@ namespace glirps
 	[[nodiscard]] std::uint32_t blockRendererGetDecimatorGroupDelayInFrames(BlockRendererHandle renderer) noexcept;
 
 	/// Installs `block`'s parameters on the instance: waveform, frequency,
-	/// pulse width, filter modes, and gate change immediately; cutoff,
+	/// pulse width, filter modes, filter routing, and gate change immediately; cutoff,
 	/// resonance, per-voice gain, and output gain ramp to their new values
 	/// over one sub-block.
 	/// @param renderer The renderer to update.

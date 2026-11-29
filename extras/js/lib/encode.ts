@@ -11,7 +11,7 @@ function encodeVoice(voice: CheckedVoice): number[] {
 	return [
 		voice.waveform, voice.pulseWidth, voice.gain,
 		voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
-		voice.startSubtick, voice.ringModSource, voice.hardSyncSource,
+		voice.startSubtick, voice.ringModSource, voice.hardSyncSource, Number(voice.bypassFilter),
 		...encodeBounds(voice.pitchSlideBounds), ...encodeBounds(voice.pulseWidthDeltaBounds),
 	];
 }

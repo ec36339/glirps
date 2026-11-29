@@ -98,6 +98,11 @@ namespace glirps::impl
 		impl_->chip.setHardSyncSource(voice_index, source_index);
 	}
 
+	void BlockRenderer::setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept
+	{
+		impl_->chip.setVoiceFilterBypass(voice_index, bypass_filter);
+	}
+
 	void BlockRenderer::setFilter(float cutoff_hz, float resonance_q, FilterMode mode, float saturation) noexcept
 	{
 		// Build the set with every boolean explicit: the `FilterModeSet`
@@ -146,6 +151,7 @@ namespace glirps::impl
 		for (const VoiceParameters& voice : std::span<const VoiceParameters>(block.voices.data(), block.voice_count))
 		{
 			impl_->chip.setVoiceParameters(i, voice.waveform, voice.frequency_hz, voice.pulse_width, voice.gain);
+			impl_->chip.setVoiceFilterBypass(i, voice.bypass_filter);
 			impl_->chip.setGate(i, voice.gate_on);
 			++i;
 		}
@@ -159,6 +165,7 @@ namespace glirps::impl
 		for (const VoiceParameters& voice : std::span<const VoiceParameters>(block.voices.data(), block.voice_count))
 		{
 			impl_->chip.resetVoiceParameters(i, voice.waveform, voice.frequency_hz, voice.pulse_width, voice.gain);
+			impl_->chip.setVoiceFilterBypass(i, voice.bypass_filter);
 			impl_->chip.setGate(i, voice.gate_on);
 			++i;
 		}

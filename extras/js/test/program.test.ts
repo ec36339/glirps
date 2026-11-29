@@ -62,6 +62,7 @@ describe('checkProgram', () => {
 				startSubtick: 0,
 				ringModSource: -1,
 				hardSyncSource: -1,
+				bypassFilter: false,
 				pitchSlideBounds: { min: undefined, max: undefined },
 				pulseWidthDeltaBounds: { min: undefined, max: undefined },
 			}],
@@ -192,6 +193,14 @@ describe('checkProgram', () => {
 				assert.deepEqual(errorsOf({ gate: 'held', voices: [{ [name]: bad }, {}] }),
 					[`voices[0].${name}: must be the index of another voice`]);
 			}
+		}
+	});
+
+	test('takes a voice out of the filter', () => {
+		assert.equal(checkProgram(withVoice({ bypassFilter: true })).voices[0]?.bypassFilter, true);
+		for (const bad of [0, 1, 'true', null]) {
+			assert.deepEqual(errorsOf(withVoice({ bypassFilter: bad })),
+				['voices[0].bypassFilter: must be true or false']);
 		}
 	});
 

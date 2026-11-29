@@ -117,6 +117,9 @@ namespace glirps
 		/// hard-syncs to. Meaningful only when `has_hard_sync_source` is
 		/// true.
 		std::uint32_t hard_sync_source = 0;
+		/// Whether this voice bypasses the shared filter. If true, it is added
+		/// to the filter's output. If false, it goes through the filter.
+		bool bypass_filter = false;
 	};
 
 	/// Per-chip filter tables. `has_` flags work as in `VoiceTables`.
@@ -132,7 +135,8 @@ namespace glirps
 		Table<float> resonance;
 	};
 
-	/// The filter shared by every voice of one chip instance.
+	/// The one filter of a chip instance, shared by the voices that do not bypass it.
+	/// See `VoiceProgram::bypass_filter`.
 	struct FilterProgram
 	{
 		/// The responses summed into the filter's output.
@@ -180,7 +184,7 @@ namespace glirps
 		std::uint32_t scale_count = 0;
 		/// When and how the sound's gate releases.
 		GateProgram gate;
-		/// The filter shared by every voice.
+		/// The filter shared by the voices that do not bypass it.
 		FilterProgram filter;
 		/// Chip-wide output gain, as a linear multiplier.
 		float output_gain = 1.0f;

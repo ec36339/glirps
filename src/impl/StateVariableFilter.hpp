@@ -12,6 +12,13 @@ namespace glirps::impl
 	// zero-delay-feedback structure of the topology-preserving filter.
 	inline constexpr float integrator_reflection = 2.0f;
 
+	// Whether `modes` selects any response. With none, the filter passes its
+	// input through.
+	[[nodiscard]] constexpr bool hasFilterResponse(FilterModeSet modes) noexcept
+	{
+		return modes.lowpass || modes.bandpass || modes.highpass || modes.notch;
+	}
+
 	// Topology-preserving (zero-delay-feedback) state variable filter exposing
 	// lowpass, bandpass, highpass, and notch outputs simultaneously, matching
 	// the reference chip's mode combination behavior. The four responses are
@@ -74,7 +81,7 @@ namespace glirps::impl
 			float high = 0.0f;
 			float notch = 0.0f;
 
-			if (modes_.lowpass || modes_.bandpass || modes_.highpass || modes_.notch)
+			if (hasFilterResponse(modes_))
 			{
 				// Soft saturation in the feedback path: saturates the signal
 				// feeding the integrators when the amount is non-zero.
@@ -107,8 +114,7 @@ namespace glirps::impl
 			if (modes_.notch)
 				output += notch;
 
-			const bool any_response = modes_.lowpass || modes_.bandpass || modes_.highpass || modes_.notch;
-			return any_response ? output : input;
+			return hasFilterResponse(modes_) ? output : input;
 		}
 
 	private:
