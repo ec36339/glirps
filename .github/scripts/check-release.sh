@@ -46,6 +46,9 @@ if [[ $mode == source ]]; then
 	if ! grep -qF "find_package(glirps ${version%.*} CONFIG" README.md; then
 		fail "README.md does not ask for version ${version%.*} of the package."
 	fi
+	if ! grep -qF "FIND_PACKAGE_ARGS ${version%.*} CONFIG" README.md; then
+		fail "README.md does not ask for version ${version%.*} in FIND_PACKAGE_ARGS."
+	fi
 
 	passed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
 		-f head_sha="$GITHUB_SHA" -f branch=develop -f event=push -f status=success --jq .total_count)
