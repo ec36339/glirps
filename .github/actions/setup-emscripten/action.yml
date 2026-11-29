@@ -1,0 +1,32 @@
+name: Set up Emscripten
+description: Installs Emscripten, its Node, and Ninja on a GitHub-hosted Ubuntu runner.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Ninja
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+    # The version that `extras/js/CMakeLists.txt` asks for. The commit pins
+    # which files emsdk downloads for it. It brings its own Node.
+    - name: Install Emscripten
+      shell: bash
+      env:
+        EMSDK_VERSION: 7.0.1
+        EMSDK_COMMIT: a7c808831a666cc903fedb906c171a718cd97341
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/emsdk"
+        git init --quiet "$dir"
+        git -C "$dir" fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
+        git -C "$dir" checkout --quiet FETCH_HEAD
+        "$dir/emsdk" install "$EMSDK_VERSION"
+        "$dir/emsdk" activate "$EMSDK_VERSION"
+        # The script reads variables that may not be set.
+        set +u
+        source "$dir/emsdk_env.sh"
+        set -u
+        echo "EMSDK=$EMSDK" >>"$GITHUB_ENV"
+        echo "EMSDK_NODE=$EMSDK_NODE" >>"$GITHUB_ENV"
+        dirname "$EMSDK_NODE" >>"$GITHUB_PATH"
