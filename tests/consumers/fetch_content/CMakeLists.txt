@@ -14,7 +14,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(glirps
 	GIT_REPOSITORY https://github.com/ec36339/glirps.git
-	GIT_TAG v0.1.0)
+	GIT_TAG v0.1.1)
 FetchContent_MakeAvailable(glirps)
 
 foreach(unwanted IN ITEMS glirps_tests glirps_tests_tsan hello-wav gtest glirps_docs)
