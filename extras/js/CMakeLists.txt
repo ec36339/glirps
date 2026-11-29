@@ -7,8 +7,9 @@ project(glirps_js LANGUAGES CXX)
 # The one Emscripten version the binding is built and tested with. The CI
 # workflow installs the same one.
 set(glirps_js_emscripten_version 7.0.1)
-# The oldest Node the generated module and the tests run on.
-set(glirps_js_node_minimum 24.15)
+# The one major version of Node, for Emscripten, TypeScript, the tests, and the
+# tools. The CI workflows install one release of it.
+set(glirps_js_node_major 26)
 
 if(NOT EMSCRIPTEN)
 	message(FATAL_ERROR "The JavaScript binding needs Emscripten. Use the `wasm` preset; see README.md.")
@@ -18,25 +19,22 @@ if(NOT EMSCRIPTEN_VERSION VERSION_EQUAL glirps_js_emscripten_version)
 		"The JavaScript binding needs Emscripten ${glirps_js_emscripten_version}, not ${EMSCRIPTEN_VERSION}.")
 endif()
 
-# The Node that comes with Emscripten, which `emsdk_env` names in EMSDK_NODE.
-set(glirps_js_node_hint "")
-if(DEFINED ENV{EMSDK_NODE})
-	cmake_path(CONVERT "$ENV{EMSDK_NODE}" TO_CMAKE_PATH_LIST glirps_js_emsdk_node)
-	cmake_path(GET glirps_js_emsdk_node PARENT_PATH glirps_js_node_hint)
-endif()
 find_program(GLIRPS_JS_NODE NAMES node
-	HINTS ${glirps_js_node_hint}
 	NO_CMAKE_FIND_ROOT_PATH
 	REQUIRED)
 execute_process(COMMAND ${GLIRPS_JS_NODE} --version
 	OUTPUT_VARIABLE glirps_js_node_version
 	OUTPUT_STRIP_TRAILING_WHITESPACE
 	COMMAND_ERROR_IS_FATAL ANY)
-string(REGEX REPLACE "^v" "" glirps_js_node_version "${glirps_js_node_version}")
-if(glirps_js_node_version VERSION_LESS glirps_js_node_minimum)
-	message(FATAL_ERROR "The JavaScript binding needs Node ${glirps_js_node_minimum} or newer, but "
+if(NOT glirps_js_node_version MATCHES "^v${glirps_js_node_major}\\.")
+	message(FATAL_ERROR "The JavaScript binding needs Node ${glirps_js_node_major}, but "
 		"${GLIRPS_JS_NODE} is ${glirps_js_node_version}. Set GLIRPS_JS_NODE to another one.")
 endif()
+# Emscripten would use the Node that comes with it. `EM_NODE_JS` replaces that.
+# The launchers set it for every compile and link, whatever the shell has.
+set(glirps_js_emscripten_launcher ${CMAKE_COMMAND} -E env "EM_NODE_JS=${GLIRPS_JS_NODE}")
+set(CMAKE_CXX_COMPILER_LAUNCHER ${glirps_js_emscripten_launcher})
+set(CMAKE_CXX_LINKER_LAUNCHER ${glirps_js_emscripten_launcher})
 
 set(glirps_js_tsc ${CMAKE_CURRENT_SOURCE_DIR}/node_modules/typescript/bin/tsc)
 if(NOT EXISTS ${glirps_js_tsc})

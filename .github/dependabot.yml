@@ -13,3 +13,8 @@ updates:
     directory: "/extras/js"
     schedule:
       interval: monthly
+    # The types follow the major version of Node that the binding is built
+    # with, which is updated by hand.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
