@@ -243,7 +243,7 @@ describe('what reaches the engine', () => {
 		const renders: Float32Array[] = [];
 		for (const waveform of waveforms) renders.push((await play(held({ waveform }))).samples);
 		for (const [i, samples] of renders.entries()) {
-			assert.ok(rms(samples) > 0.01, waveforms[i]);
+			assert.ok(rms(samples) > 0.01, String(waveforms[i]));
 			for (const other of renders.slice(i + 1)) assert.notDeepEqual(samples, other);
 		}
 	});

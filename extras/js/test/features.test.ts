@@ -135,7 +135,7 @@ describe('voice tables', () => {
 			renders.push(await render(tabled({ gain: { values: [0, 0.25, 1, 0.25], intervalTicks: 5, mode } })));
 		}
 		for (const [i, samples] of renders.entries()) {
-			for (const other of renders.slice(i + 1)) assert.notDeepEqual(samples, other, interpolationModes[i]);
+			for (const other of renders.slice(i + 1)) assert.notDeepEqual(samples, other, String(interpolationModes[i]));
 		}
 	});
 

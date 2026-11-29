@@ -34,7 +34,7 @@ export async function play(program: SoundProgram, options: PlayOptions = {}) {
 	const sound = synth.start(await synth.loadProgram(program), { seed, controls });
 	const samples = await context.render(seconds);
 	assert.deepEqual(warnings, []);
-	assert.notEqual(sound.result?.reason, 'rejected', sound.result?.message);
+	assert.notEqual(sound.result?.reason, 'rejected', String(sound.result?.message));
 	synth.close();
 	return { samples, sound };
 }
