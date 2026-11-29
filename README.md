@@ -32,7 +32,7 @@ With `FetchContent` (CMake 3.24 or later):
 include(FetchContent)
 FetchContent_Declare(glirps
 	GIT_REPOSITORY https://github.com/ec36339/glirps.git
-	GIT_TAG v0.1.0
+	GIT_TAG v0.1.1
 	FIND_PACKAGE_ARGS 0.1 CONFIG)
 FetchContent_MakeAvailable(glirps)
 
@@ -137,6 +137,8 @@ Then open `out/build/debug/docs/html/index.html`.
 ## JavaScript
 
 GLIRPS also runs in the browser, as WebAssembly with a TypeScript API. See [`extras/js`](extras/js/README.md).
+
+A [release](../../releases) covers both: the C++ library and the JavaScript package have the same version.
 
 ## Documentation
 
