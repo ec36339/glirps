@@ -170,7 +170,7 @@ Three parameters drive it:
 
 ### Filter routing
 
-`VoiceProgram::bypass_filter` says whether a voice bypasses the filter. It is false unless the program says otherwise, so every voice goes through the filter by default. The voices that go through are summed and filtered together. The ones that bypass it are summed and added to the filter's output, ahead of the output gain. A filtered bass can so play under an unfiltered lead within one sound.
+By default, every voice goes through the filter. This is also so on a new or reset [block renderer](block-renderer.md). In a sound program, a voice bypasses the filter if its `VoiceProgram::bypass_filter` is true. The default is false. The voices that go through are summed and filtered together. The ones that bypass it are summed and added to the filter's output, ahead of the output gain. A filtered bass can so play under an unfiltered lead within one sound.
 
 - Routing changes what reaches the output, not what the voice does. A voice that bypasses the filter still serves as a [ring modulation](#ring-modulation) or [hard sync](#hard-sync) source, and the other way round.
 - With no filter response selected, every voice passes unfiltered, and routing makes no difference to the output.

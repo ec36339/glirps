@@ -194,47 +194,71 @@ TEST(SynthLifecycleTests, Release_SilentSustainLevel_MatchesZeroSustainAndComple
 	}
 }
 
-// A program's routing reaches every block, including the blocks of a voice that
-// has not started yet, and the synth renders it.
-TEST(SynthLifecycleTests, EvaluateTick_VoiceFilterBypass_BlocksCarryRoutingAndRenderIt)
+// Each voice's routing reaches its own part of the blocks.
+TEST(SynthLifecycleTests, EvaluateTick_VoiceFilterBypass_BlocksCarryEachVoicesValue)
 {
-	// ARRANGE: a nearly closed lowpass, which silences a high filtered voice.
-	const auto peak_of_program = [](bool bypass_filter)
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	makeSustainedProgram(storage);
+	const glirps::VoiceProgram filtered_voice = storage.voice_storage.front();
+	glirps::VoiceProgram bypassing_voice = filtered_voice;
+	bypassing_voice.bypass_filter = true;
+	glirps::test_support::setVoices(storage, {filtered_voice, bypassing_voice});
+
+	const glirps::CreateResult created = glirps::synthCreate(1, 2);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth(created.synth);
+	glirps::synthConfigure(created.synth, test_sample_rate_hz, test_oversampling_factor);
+	const glirps::StartResult started = glirps::synthStart(created.synth, storage.program, 0);
+	ASSERT_TRUE(started);
+	std::vector<glirps::ParameterBlock> blocks(glirps::synthGetBlocksPerBaseTick(created.synth, started.instance));
+
+	// ACT
+	const std::uint32_t written
+		= glirps::synthEvaluateTick(created.synth, started.instance, glirps::shims::toSpan(blocks));
+
+	// ASSERT
+	ASSERT_GT(written, 0u);
+	blocks.resize(written);
+	for (const glirps::ParameterBlock& block : blocks)
+	{
+		EXPECT_FALSE(block.voices[0].bypass_filter);
+		EXPECT_TRUE(block.voices[1].bypass_filter);
+	}
+}
+
+// The routing applies from the start, before any block is evaluated or applied.
+TEST(SynthLifecycleTests, Start_VoiceFilterBypass_RoutesBeforeFirstBlock)
+{
+	// ARRANGE
+	const auto render_after_start = [](bool bypass_filter, glirps::FilterModeSet modes)
 	{
 		glirps::test_support::TestProgramStorage storage;
-		glirps::test_support::makeSustainedProgram(storage);
-		glirps::VoiceProgram voice = storage.voice_storage.front();
-		voice.bypass_filter = bypass_filter;
-		glirps::VoiceProgram late_voice = voice;
-		late_voice.start_subtick = 100 * glirps::subticks_per_base_tick;
-		glirps::test_support::setVoices(storage, {voice, late_voice});
-		storage.program.base_pitch.semitone = 84;
-		storage.program.filter.cutoff_hz = 20.0f;
+		makeSustainedProgram(storage);
+		storage.voice_storage.front().bypass_filter = bypass_filter;
+		storage.program.filter.modes = modes;
+		storage.program.filter.cutoff_hz = 100.0f;
 
-		const glirps::CreateResult created = glirps::synthCreate(1, 2);
+		std::vector<float> samples(glirps::test_support::frames_per_base_tick);
+		const glirps::CreateResult created = glirps::synthCreate(1, 1);
 		EXPECT_TRUE(created);
+		if (!created)
+			return samples;
 		const glirps::SynthOwner synth(created.synth);
-		glirps::synthConfigure(created.synth,
-			glirps::test_support::test_sample_rate_hz,
-			glirps::test_support::test_oversampling_factor);
-		const glirps::StartResult started = glirps::synthStart(created.synth, storage.program, 0);
-		EXPECT_TRUE(started);
-
-		std::vector<glirps::ParameterBlock> blocks(1);
-		EXPECT_EQ(glirps::synthEvaluateTick(created.synth, started.instance, glirps::shims::toSpan(blocks)), 1u);
-		EXPECT_EQ(blocks.front().voices[0].bypass_filter, bypass_filter);
-		EXPECT_EQ(blocks.front().voices[1].bypass_filter, bypass_filter);
-
-		float peak = 0.0f;
-		for (int tick = 0; tick < 4; ++tick)
-			peak = std::max(peak, glirps::test_support::renderOneBaseTick(created.synth, started.instance));
-		return peak;
+		glirps::synthConfigure(created.synth, test_sample_rate_hz, test_oversampling_factor);
+		EXPECT_TRUE(glirps::synthStart(created.synth, storage.program, 0));
+		glirps::synthRender(created.synth, glirps::shims::toSpan(samples));
+		return samples;
 	};
 
 	// ACT
-	const float filtered_peak = peak_of_program(false);
-	const float bypassed_peak = peak_of_program(true);
+	const std::vector<float> bypassing = render_after_start(true, {.lowpass = true});
+	const std::vector<float> filtered = render_after_start(false, {.lowpass = true});
+	const std::vector<float> without_filter = render_after_start(false, {.lowpass = false});
 
-	// ASSERT
-	EXPECT_GT(bypassed_peak, 10.0f * filtered_peak);
+	// ASSERT: bypassing sounds exactly like having no filter. The filtered
+	// render shows that the filter would otherwise be heard.
+	EXPECT_GT(glirps::test_support::peakOf(without_filter), 0.0f);
+	EXPECT_NE(filtered, without_filter);
+	EXPECT_EQ(bypassing, without_filter);
 }

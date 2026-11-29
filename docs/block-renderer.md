@@ -28,17 +28,17 @@ There are two ways to change what the renderer sounds like, and they can be mixe
 
 | Function | What it sets |
 | --- | --- |
-| `blockRendererConfigureVoice` | Waveform, frequency, pulse width, gain, and noise seed of one voice. It also makes the voice take part in rendering |
-| `blockRendererSeedVoiceNoise` | The noise seed of one voice, leaving everything else alone |
-| `blockRendererSetVoiceFrequency` | The frequency of one voice, in hertz. Intended for sweeps |
-| `blockRendererSetGate` | The gate of one voice. The envelope starts attack on gate on and release on gate off |
-| `blockRendererSetVoiceEnvelopeSeconds` | Attack, decay, and release times in seconds, and the sustain level |
+| `blockRendererConfigureVoice` | [Waveform](chip-instance.md#waveform), [frequency](chip-instance.md#frequency), [pulse width](chip-instance.md#pulse-width), [gain](chip-instance.md#gain-and-the-envelope), and [noise seed](chip-instance.md#instance-determinism) of one voice. It also makes the voice take part in rendering |
+| `blockRendererSeedVoiceNoise` | The [noise seed](chip-instance.md#instance-determinism) of one voice, leaving everything else alone |
+| `blockRendererSetVoiceFrequency` | The [frequency](chip-instance.md#frequency) of one voice, in hertz. Intended for sweeps |
+| `blockRendererSetGate` | The gate of one voice. The [envelope](chip-instance.md#gain-and-the-envelope) starts attack on gate on and release on gate off |
+| `blockRendererSetVoiceEnvelopeSeconds` | [Attack, decay, and release times](chip-instance.md#gain-and-the-envelope) in seconds, and the sustain level |
 | `blockRendererSetVoiceEnvelope` | The same, chosen from a table of presets. See [envelope presets](#envelope-presets) |
 | `blockRendererSetRingModSource`, `blockRendererSetHardSyncSource` | [Ring modulation](chip-instance.md#ring-modulation) and [hard sync](chip-instance.md#hard-sync) routing for one voice |
-| `blockRendererSetVoiceFilterBypass` | Whether one voice [bypasses the filter](chip-instance.md#filter-routing). No voice of a new renderer does |
-| `blockRendererSetFilter` | Cutoff, resonance, saturation, and one filter response |
-| `blockRendererSetFilterCutoff`, `blockRendererSetFilterSaturation` | Only the cutoff, or only the saturation |
-| `blockRendererSetOutputGain` | The shared output gain |
+| `blockRendererSetVoiceFilterBypass` | Whether one voice [bypasses the filter](chip-instance.md#filter-routing) |
+| `blockRendererSetFilter` | Cutoff, resonance, saturation, and one response of the [filter](chip-instance.md#the-shared-filter) |
+| `blockRendererSetFilterCutoff`, `blockRendererSetFilterSaturation` | Only the [cutoff, or only the saturation](chip-instance.md#the-shared-filter) |
+| `blockRendererSetOutputGain` | The shared [output gain](chip-instance.md#output-gain-and-level) |
 
 Frequencies are in hertz. [`frequencyHertz`](../include/glirps/frequency.hpp) converts a note and cents to hertz. Ranges are the ones in [parameter blocks](parameter-blocks.md#contents); treat them as preconditions of the setters.
 
