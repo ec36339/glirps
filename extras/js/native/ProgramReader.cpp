@@ -254,6 +254,7 @@ namespace glirps_js
 			};
 			read_source(voice.has_ring_mod_source, voice.ring_mod_source);
 			read_source(voice.has_hard_sync_source, voice.hard_sync_source);
+			voice.bypass_filter = reader.flag();
 
 			readBounds(reader, voice.tables.pitch_slide_bounds);
 			readBounds(reader, voice.tables.pulse_width_delta_bounds);

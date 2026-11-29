@@ -32,6 +32,7 @@ namespace glirps::test_support
 		pitch_offset_catmull_rom,
 		pulse_width_delta,
 		resonance_table,
+		filter_routing,
 	};
 
 	struct GoldenCase
@@ -105,6 +106,11 @@ namespace glirps::test_support
 			.waveform = Waveform::sawtooth,
 			.feature = Feature::resonance_table,
 			.expected_hash = 0x7c5c465f862a86e6ULL},
+		// As `filter_lowpass`, with a second, higher voice around the filter.
+		GoldenCase{.name = "filter_routing",
+			.waveform = Waveform::sawtooth,
+			.feature = Feature::filter_routing,
+			.expected_hash = 0x4a6f83c84c5dde22ULL},
 	};
 
 	// Why a rendering stopped: the error of the call that failed.

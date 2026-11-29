@@ -190,6 +190,23 @@ describe('the filter', () => {
 		assert.deepEqual(renders[0], await render(filtered({ modes: [], cutoffHz: 20 })));
 	});
 
+	test('a voice can bypass it', async () => {
+		const filter: Filter = { cutoffHz: 60 };
+		const routed = (bypassFilter: boolean, modes?: Filter['modes']): SoundProgram =>
+			({ gate: 'held', filter: { ...filter, ...(modes && { modes }) },
+				voices: [{ waveform: 'sawtooth', bypassFilter }] });
+		const through = await render(routed(false));
+		const around = await render(routed(true));
+		assert.notDeepEqual(around, through);
+		assert.deepEqual(around, await render(routed(false, [])));
+		// One voice through the filter and one around it.
+		const both = await render({ gate: 'held', filter, voices: [
+			{ waveform: 'sawtooth', gain: 0.5 }, { waveform: 'sawtooth', gain: 0.5, bypassFilter: true },
+		] });
+		assert.notDeepEqual(both, through);
+		assert.notDeepEqual(both, around);
+	});
+
 	test('the resonance and the saturation', async () => {
 		const base: Filter = { cutoffHz: 500 };
 		const plain = await render(filtered(base));
@@ -437,6 +454,7 @@ describe('what the checks accept, the engine plays', () => {
 					startTick: next() < 0.7 ? 0 : sixteenths(0, 80),
 					ringModSource: voiceCount > 1 ? maybe(source) : undefined,
 					hardSyncSource: voiceCount > 1 ? maybe(source) : undefined,
+					bypassFilter: maybe(() => next() < 0.5),
 					tables: {
 						...tables,
 						pitchSlideBounds: tables.pitchSlide && maybe(() => ({ min: -(within(limits.pitchSlide) ** 2),

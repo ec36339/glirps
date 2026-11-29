@@ -97,6 +97,9 @@ namespace glirps::impl
 		// overflow.
 		void setHardSyncSource(std::uint32_t voice_index, std::uint32_t source_index) noexcept;
 
+		// Routes one voice through the shared filter or around it.
+		void setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept;
+
 		// Configures the shared filter.
 		void setFilter(float cutoff_hz, float resonance_q, FilterMode mode, float saturation) noexcept;
 

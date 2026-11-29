@@ -67,6 +67,7 @@ export interface CheckedVoice {
 	/** -1 for none. */
 	readonly ringModSource: number;
 	readonly hardSyncSource: number;
+	readonly bypassFilter: boolean;
 	readonly pitchSlideBounds: CheckedBounds;
 	readonly pulseWidthDeltaBounds: CheckedBounds;
 }
@@ -218,6 +219,13 @@ class Reader {
 		if (value === undefined) return fallback;
 		if (isWithin(value, bounds) && Number.isInteger(value)) return value;
 		this.fail(path, `must be an integer from ${bounds.min} to ${bounds.max}`);
+		return fallback;
+	}
+
+	boolean(value: unknown, path: string, fallback: boolean): boolean {
+		if (value === undefined) return fallback;
+		if (typeof value === 'boolean') return value;
+		this.fail(path, 'must be true or false');
 		return fallback;
 	}
 
@@ -439,7 +447,8 @@ class Reader {
 	voice(value: unknown, path: string, index: number, voiceCount: number): CheckedVoice {
 		if (value === undefined) this.fail(path, 'must be an object');
 		const voice = this.object(value, path,
-			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', 'startTick', 'ringModSource', 'hardSyncSource']);
+			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', 'startTick', 'ringModSource', 'hardSyncSource',
+				'bypassFilter']);
 
 		const at = `${path}.envelope`;
 		const envelope = this.object(voice.envelope, at,
@@ -478,6 +487,7 @@ class Reader {
 			startSubtick: this.time(voice.startTick, `${path}.startTick`, defaults.voice.startTick, limits.tick),
 			ringModSource: source('ringModSource'),
 			hardSyncSource: source('hardSyncSource'),
+			bypassFilter: this.boolean(voice.bypassFilter, `${path}.bypassFilter`, defaults.voice.bypassFilter),
 			pitchSlideBounds: this.bounds(tables['pitchSlideBounds'], `${tablesPath}.pitchSlideBounds`,
 				tables['pitchSlide'] !== undefined, 'pitchSlide', { min: -Number.MAX_VALUE, max: Number.MAX_VALUE }),
 			pulseWidthDeltaBounds: this.bounds(tables['pulseWidthDeltaBounds'], `${tablesPath}.pulseWidthDeltaBounds`,

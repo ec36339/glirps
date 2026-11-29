@@ -47,6 +47,8 @@ namespace glirps
 		float gain = 1.0f;
 		/// Whether this voice's envelope is gated on for this tick.
 		bool gate_on = false;
+		/// Whether this voice bypasses the shared filter on this tick.
+		bool bypass_filter = false;
 	};
 
 	/// The evaluated and quantized parameters of one chip instance at one
@@ -58,7 +60,9 @@ namespace glirps
 		/// The chip instance this block targets.
 		ChipInstanceHandle target;
 		/// Shared filter responses for this tick, summed. All four false passes
-		/// the input through unfiltered.
+		/// the input through unfiltered. A voice whose
+		/// `VoiceParameters::bypass_filter` is true bypasses the filter whatever
+		/// is selected here.
 		FilterModeSet filter_modes;
 		/// Shared filter cutoff in hertz. @ref synthEvaluateTick clamps it to 1 Hz up to
 		/// just under half the sample rate.

@@ -18,7 +18,7 @@ Creating, reconfiguring, and destroying can allocate, so a real-time consumer ca
 
 A block renderer always has `max_voices_per_instance` voices, which is 4, numbered from 0. Every `voice_index` argument must be below that. An out-of-range index terminates the program.
 
-Each voice is one oscillator, one envelope, and one gain, as described in [the chip instance manual](chip-instance.md#voices). All voices share one filter and one output gain.
+Each voice is one oscillator, one envelope, and one gain, as described in [the chip instance manual](chip-instance.md#voices). All voices share one output gain and one filter, which each voice goes through or [bypasses](chip-instance.md#filter-routing).
 
 ## Driving it
 
@@ -35,6 +35,7 @@ There are two ways to change what the renderer sounds like, and they can be mixe
 | `blockRendererSetVoiceEnvelopeSeconds` | Attack, decay, and release times in seconds, and the sustain level |
 | `blockRendererSetVoiceEnvelope` | The same, chosen from a table of presets. See [envelope presets](#envelope-presets) |
 | `blockRendererSetRingModSource`, `blockRendererSetHardSyncSource` | [Ring modulation](chip-instance.md#ring-modulation) and [hard sync](chip-instance.md#hard-sync) routing for one voice |
+| `blockRendererSetVoiceFilterBypass` | Whether one voice [bypasses the filter](chip-instance.md#filter-routing). No voice of a new renderer does |
 | `blockRendererSetFilter` | Cutoff, resonance, saturation, and one filter response |
 | `blockRendererSetFilterCutoff`, `blockRendererSetFilterSaturation` | Only the cutoff, or only the saturation |
 | `blockRendererSetOutputGain` | The shared output gain |
@@ -71,7 +72,7 @@ An index of 16 or more is ignored, and the envelope keeps its previous settings.
 
 `blockRendererRender` fills a mono buffer. Its size must be a whole number of [sub-blocks](glossary.md#sub-block), that is a multiple of `sub_block_frame_count`. It allocates nothing, takes no lock, and makes no system call. `blockRendererRenderOne` advances a single sample and returns it, for a caller that changes a parameter every sample.
 
-`blockRendererIsComplete` is true once every voice has finished. Only configured voices count, so a new renderer reports complete. On a new renderer every gate is already on, so configuring a voice starts its attack. After a reset or reconfiguration, gate it on with `blockRendererSetGate`. `blockRendererResetState` deactivates every voice, turns every gate off, and clears routing and signal history. The filter responses and saturation are kept. Set up voices, envelopes, cutoff, resonance, and output gain again before reuse. `blockRendererGetDecimatorGroupDelayInFrames` reports the decimator's group delay in output frames, so that renders at different oversampling factors can be aligned for measurement.
+`blockRendererIsComplete` is true once every voice has finished. Only configured voices count, so a new renderer reports complete. On a new renderer every gate is already on, so configuring a voice starts its attack. After a reset or reconfiguration, gate it on with `blockRendererSetGate`. `blockRendererResetState` deactivates every voice, turns every gate off, clears ring modulation and hard sync, routes every voice through the filter again, and clears signal history. The filter responses and saturation are kept. Set up voices, envelopes, cutoff, resonance, and output gain again before reuse. `blockRendererGetDecimatorGroupDelayInFrames` reports the decimator's group delay in output frames, so that renders at different oversampling factors can be aligned for measurement.
 
 The output follows the same level convention as the synth: with every gain at 1.0, a voice at full waveform amplitude peaks at the [nominal source level](glossary.md#nominal-source-level). Nothing limits the result.
 

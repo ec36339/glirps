@@ -1020,6 +1020,7 @@ namespace glirps::impl
 			base_voice.frequency_hz = base_frequency;
 			base_voice.pulse_width = voice.pulse_width;
 			base_voice.gain = voice.gain;
+			base_voice.bypass_filter = voice.bypass_filter;
 			// Every voice gates on at start and renders from its program base
 			// values until a block replaces them, except a voice whose
 			// `start_subtick` is nonzero, which instead holds inactive (gated
@@ -1274,7 +1275,9 @@ namespace glirps::impl
 					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents);
 				const bool gate_on = voice_active && chip_gate_on && state.gate_on;
 
-				writeVoiceBlock(block_voices.subspan(v, 1).front(), state, frequency, nyquist, gate_on);
+				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
+				writeVoiceBlock(block_voice, state, frequency, nyquist, gate_on);
+				block_voice.bypass_filter = voice.bypass_filter;
 			}
 
 			// Grit stage: quantizes every numeric field to the playing
