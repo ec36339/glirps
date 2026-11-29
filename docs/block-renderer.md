@@ -18,7 +18,7 @@ Creating, reconfiguring, and destroying can allocate, so a real-time consumer ca
 
 A block renderer always has `max_voices_per_instance` voices, which is 4, numbered from 0. Every `voice_index` argument must be below that. An out-of-range index terminates the program.
 
-Each voice is one oscillator, one envelope, and one gain, as described in [the chip instance manual](chip-instance.md#voices). All voices share one filter and one output gain.
+Each voice is one oscillator, one envelope, and one gain, as described in [the chip instance manual](chip-instance.md#voices). All voices share one output gain and one filter, which each voice goes through or [bypasses](chip-instance.md#filter-routing).
 
 ## Driving it
 
@@ -28,16 +28,17 @@ There are two ways to change what the renderer sounds like, and they can be mixe
 
 | Function | What it sets |
 | --- | --- |
-| `blockRendererConfigureVoice` | Waveform, frequency, pulse width, gain, and noise seed of one voice. It also makes the voice take part in rendering |
-| `blockRendererSeedVoiceNoise` | The noise seed of one voice, leaving everything else alone |
-| `blockRendererSetVoiceFrequency` | The frequency of one voice, in hertz. Intended for sweeps |
-| `blockRendererSetGate` | The gate of one voice. The envelope starts attack on gate on and release on gate off |
-| `blockRendererSetVoiceEnvelopeSeconds` | Attack, decay, and release times in seconds, and the sustain level |
+| `blockRendererConfigureVoice` | [Waveform](chip-instance.md#waveform), [frequency](chip-instance.md#frequency), [pulse width](chip-instance.md#pulse-width), [gain](chip-instance.md#gain-and-the-envelope), and [noise seed](chip-instance.md#instance-determinism) of one voice. It also makes the voice take part in rendering |
+| `blockRendererSeedVoiceNoise` | The [noise seed](chip-instance.md#instance-determinism) of one voice, leaving everything else alone |
+| `blockRendererSetVoiceFrequency` | The [frequency](chip-instance.md#frequency) of one voice, in hertz. Intended for sweeps |
+| `blockRendererSetGate` | The gate of one voice. The [envelope](chip-instance.md#gain-and-the-envelope) starts attack on gate on and release on gate off |
+| `blockRendererSetVoiceEnvelopeSeconds` | [Attack, decay, and release times](chip-instance.md#gain-and-the-envelope) in seconds, and the sustain level |
 | `blockRendererSetVoiceEnvelope` | The same, chosen from a table of presets. See [envelope presets](#envelope-presets) |
 | `blockRendererSetRingModSource`, `blockRendererSetHardSyncSource` | [Ring modulation](chip-instance.md#ring-modulation) and [hard sync](chip-instance.md#hard-sync) routing for one voice |
-| `blockRendererSetFilter` | Cutoff, resonance, saturation, and one filter response |
-| `blockRendererSetFilterCutoff`, `blockRendererSetFilterSaturation` | Only the cutoff, or only the saturation |
-| `blockRendererSetOutputGain` | The shared output gain |
+| `blockRendererSetVoiceFilterBypass` | Whether one voice [bypasses the filter](chip-instance.md#filter-routing) |
+| `blockRendererSetFilter` | Cutoff, resonance, saturation, and one response of the [filter](chip-instance.md#the-shared-filter) |
+| `blockRendererSetFilterCutoff`, `blockRendererSetFilterSaturation` | Only the [cutoff, or only the saturation](chip-instance.md#the-shared-filter) |
+| `blockRendererSetOutputGain` | The shared [output gain](chip-instance.md#output-gain-and-level) |
 
 Frequencies are in hertz. [`frequencyHertz`](../include/glirps/frequency.hpp) converts a note and cents to hertz. Ranges are the ones in [parameter blocks](parameter-blocks.md#contents); treat them as preconditions of the setters.
 
@@ -71,7 +72,7 @@ An index of 16 or more is ignored, and the envelope keeps its previous settings.
 
 `blockRendererRender` fills a mono buffer. Its size must be a whole number of [sub-blocks](glossary.md#sub-block), that is a multiple of `sub_block_frame_count`. It allocates nothing, takes no lock, and makes no system call. `blockRendererRenderOne` advances a single sample and returns it, for a caller that changes a parameter every sample.
 
-`blockRendererIsComplete` is true once every voice has finished. Only configured voices count, so a new renderer reports complete. On a new renderer every gate is already on, so configuring a voice starts its attack. After a reset or reconfiguration, gate it on with `blockRendererSetGate`. `blockRendererResetState` deactivates every voice, turns every gate off, and clears routing and signal history. The filter responses and saturation are kept. Set up voices, envelopes, cutoff, resonance, and output gain again before reuse. `blockRendererGetDecimatorGroupDelayInFrames` reports the decimator's group delay in output frames, so that renders at different oversampling factors can be aligned for measurement.
+`blockRendererIsComplete` is true once every voice has finished. Only configured voices count, so a new renderer reports complete. On a new renderer every gate is already on, so configuring a voice starts its attack. After a reset or reconfiguration, gate it on with `blockRendererSetGate`. `blockRendererResetState` deactivates every voice, turns every gate off, clears ring modulation and hard sync, routes every voice through the filter again, and clears signal history. The filter responses and saturation are kept. Set up voices, envelopes, cutoff, resonance, and output gain again before reuse. `blockRendererGetDecimatorGroupDelayInFrames` reports the decimator's group delay in output frames, so that renders at different oversampling factors can be aligned for measurement.
 
 The output follows the same level convention as the synth: with every gain at 1.0, a voice at full waveform amplitude peaks at the [nominal source level](glossary.md#nominal-source-level). Nothing limits the result.
 

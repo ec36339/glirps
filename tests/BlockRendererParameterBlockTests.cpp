@@ -75,3 +75,40 @@ TEST(BlockRendererParameterBlockTests, ApplyBaseBlockThenApplyBlock_GateRelease_
 
 	glirps::blockRendererDestroy(renderer);
 }
+
+// A block routes its voices: `VoiceParameters::bypass_filter` takes the place of
+// whatever the setter chose, in both ways of applying a block.
+TEST(BlockRendererParameterBlockTests, ApplyBlock_VoiceFilterBypass_SetsRouting)
+{
+	// ARRANGE
+	const auto render = [](bool setter_bypass, bool block_bypass, bool base)
+	{
+		const glirps::BlockRendererCreateResult created
+			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
+		EXPECT_TRUE(created);
+		std::vector<float> samples(glirps::sub_block_frame_count * 20);
+		if (!created)
+			return samples;
+		glirps::blockRendererSetVoiceFilterBypass(created.renderer, 0, setter_bypass);
+		glirps::ParameterBlock block = makeOneVoiceBlock(glirps::Waveform::sawtooth, test_frequency_hz, true);
+		block.cutoff_hz = 100.0f;
+		block.voices.front().bypass_filter = block_bypass;
+		if (base)
+			glirps::blockRendererApplyBaseBlock(created.renderer, block);
+		else
+			glirps::blockRendererApplyBlock(created.renderer, block);
+		glirps::blockRendererRender(created.renderer, glirps::shims::toSpan(samples));
+		glirps::blockRendererDestroy(created.renderer);
+		return samples;
+	};
+
+	// ACT / ASSERT
+	for (const bool base : {false, true})
+	{
+		const std::vector<float> filtered = render(false, false, base);
+		const std::vector<float> bypassed = render(true, true, base);
+		EXPECT_NE(filtered, bypassed);
+		EXPECT_EQ(render(true, false, base), filtered);
+		EXPECT_EQ(render(false, true, base), bypassed);
+	}
+}

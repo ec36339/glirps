@@ -1,6 +1,6 @@
 # Chip Instance Manual
 
-A *chip instance* is one playing sound. It is a small fixed group of voices sharing one filter and one output gain, named after the hardware it models, where the filter and master volume are per chip rather than per voice.
+A *chip instance* is one playing sound. It is a small fixed group of voices with one filter and one output gain between them, named after the hardware it models, where the filter and master volume are per chip rather than per voice.
 
 One sound effect playing is one chip instance. Playing the same effect three times at once is three instances, each with its own oscillator phases, envelope levels, filter state, and seed. Polyphony never comes from adding voices to an instance: the voice count is fixed for the instance's lifetime, taken from the sound it plays, and is at most four.
 
@@ -12,11 +12,11 @@ Every parameter named here is a field of a [sound program](sound-program.md), wh
 chip instance
 ├── each voice: oscillator (optional hard sync) ──► waveform ──► optional ring mod ──► envelope ──► voice gain
 │        │
-│        ▼   sum of this instance's voices
-├── shared filter: lowpass + bandpass + highpass + notch, summed over the
-│                  selected set, with optional soft saturation
+│        ▼   two sums: the filtered voices, and the voices that bypass the filter
+├── shared filter, fed by the first sum: lowpass + bandpass + highpass + notch,
+│                  summed over the selected set, with optional soft saturation
 │        │
-│        ▼
+│        ▼   filter output + second sum
 └── shared output gain ──► mono samples
 ```
 
@@ -152,7 +152,7 @@ Sweeping the synced voice's frequency upward while the source holds a fixed pitc
 
 ## The shared filter
 
-One filter serves every voice. It sits after the voices are summed and before the output gain, so it colors the whole instance and cannot be applied to one voice alone.
+An instance has one filter. It sits after the voices are summed and before the output gain. Every voice goes through it unless the program [routes the voice around it](#filter-routing).
 
 It is a state variable filter with four responses: lowpass, bandpass, highpass, and notch. The selected set is **summed**, not switched:
 
@@ -167,6 +167,15 @@ Three parameters drive it:
 - **Cutoff**, `FilterProgram::cutoff_hz` and the `FilterTables::cutoff` values that replace it, clamped at run time to just under half the sample rate.
 - **Resonance**, `FilterProgram::resonance_q` and the `FilterTables::resonance` values that replace it. Self-oscillation is approached at the top of its range. High Q on a noise source turns noise into a pitch.
 - **Saturation**, `FilterProgram::saturation`, soft saturation in the feedback path. **Fixed for the instance's whole life**: no parameter block carries it, so it cannot be automated by a table.
+
+### Filter routing
+
+By default, every voice goes through the filter. This is also so on a new or reset [block renderer](block-renderer.md). In a sound program, a voice bypasses the filter if its `VoiceProgram::bypass_filter` is true. The default is false. The voices that go through are summed and filtered together. The ones that bypass it are summed and added to the filter's output, ahead of the output gain. A filtered bass can so play under an unfiltered lead within one sound.
+
+- Routing changes what reaches the output, not what the voice does. A voice that bypasses the filter still serves as a [ring modulation](#ring-modulation) or [hard sync](#hard-sync) source, and the other way round.
+- With no filter response selected, every voice passes unfiltered, and routing makes no difference to the output.
+- The filter's cutoff, resonance, saturation, and modes affect only the voices that go through it. If every voice bypasses it, they have no audible effect.
+- A program cannot automate routing: it has no table, and every block of an instance carries the program's value. Changing a block's value takes effect [immediately](parameter-blocks.md#applying-a-block), with no smoothing, so switching a sounding voice can click.
 
 ## Output gain and level
 

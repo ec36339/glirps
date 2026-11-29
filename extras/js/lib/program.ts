@@ -37,7 +37,7 @@ export interface SoundProgram {
 	readonly gate: Gate;
 	/** How coarsely and how often the parameters are updated. */
 	readonly grit?: GritProfile;
-	/** The filter that all voices share. */
+	/** The filter that the voices share. A voice can bypass it, see `Voice.bypassFilter`. */
 	readonly filter?: Filter;
 	/** The level of the whole sound, 0 to 1. Default 1. */
 	readonly outputGain?: number;
@@ -115,6 +115,11 @@ export interface Voice {
 	readonly ringModSource?: number;
 	/** Hard sync: the index of another voice. */
 	readonly hardSyncSource?: number;
+	/**
+	 * Whether the voice bypasses the filter. If true, it is added to the
+	 * filter's output. Default false.
+	 */
+	readonly bypassFilter?: boolean;
 }
 
 /** An amplitude envelope. */
@@ -132,7 +137,7 @@ export interface Envelope {
 	readonly releaseSeconds?: number;
 }
 
-/** The filter that all voices of a sound share. */
+/** The filter that the voices of a sound share, except those that bypass it. */
 export interface Filter {
 	/** The responses added to the output. Empty: unfiltered. Default `['lowpass']`. */
 	readonly modes?: readonly FilterMode[];

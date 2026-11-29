@@ -38,7 +38,7 @@ Every time in a sound program is in *subticks*: one subtick is `1 / subticks_per
 | `base_pitch` | `Pitch` | see below | Pitch every `arpeggio` offset, `pitch_offset` value, and `pitch_slide` accumulation is relative to |
 | `scale` | semitone degrees | each `[0, 11]`, ascending, at most 12 entries | Degrees for [seeded pitch variation](chip-instance.md#frequency). Empty (`scale_count` 0) applies none |
 | `gate` | `GateProgram` | see below | Gate behavior |
-| `filter` | `FilterProgram` | see below | The filter shared by every voice |
+| `filter` | `FilterProgram` | see below | The filter shared by the voices that do not bypass it |
 | `output_gain` | linear multiplier | `[0, 1]` | Base shared output gain, relative to `nominal_source_level_db` |
 | `voices` | list | 1 to `max_voices_per_instance` entries | The voices this sound plays |
 
@@ -75,6 +75,7 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `start_subtick` | subticks of instance time | `>= 0` | Time this voice becomes active at, and the time origin of its tables. `0` is immediate |
 | `ring_mod_source` | voice index | absent (`has_ring_mod_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice ring-modulates against |
 | `hard_sync_source` | voice index | absent (`has_hard_sync_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice hard-syncs to |
+| `bypass_filter` | boolean | none | `false` (the default): the voice goes through the shared filter. `true`: it bypasses it. See [filter routing](chip-instance.md#filter-routing) |
 
 ### `EnvelopeSpec`
 

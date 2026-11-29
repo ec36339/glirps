@@ -20,10 +20,10 @@ namespace glirps_js
 	inline constexpr std::uint32_t program_header_size = 17;
 	inline constexpr std::uint32_t program_max_scale_size = 12;
 	// Voice: waveform, pulse width, gain, attack, decay, sustain, release,
-	// start subtick, ring mod source and hard sync source (-1 for none), then
-	// for the pitch slide and for the pulse width delta: has minimum, minimum,
-	// has maximum, maximum.
-	inline constexpr std::uint32_t program_voice_size = 18;
+	// start subtick, ring mod source and hard sync source (-1 for none),
+	// bypass filter, then for the pitch slide and for the pulse width delta: has
+	// minimum, minimum, has maximum, maximum.
+	inline constexpr std::uint32_t program_voice_size = 19;
 	// Table: target, voice (0 for a filter table), loops, loop start subtick,
 	// segment count, value count; then per segment: start subtick, value count,
 	// interval in subticks, interpolation mode; then per value: minimum,

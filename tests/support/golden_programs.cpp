@@ -143,6 +143,17 @@ namespace glirps::test_support
 				program.filter.tables.has_resonance = true;
 				program.filter.tables.resonance = makeFloatTable(storage, {0.7f, 12.0f, 3.0f}, 0, 4);
 				break;
+			case Feature::filter_routing:
+			{
+				addFilter(program, {.lowpass = true});
+				VoiceProgram dry = voice;
+				dry.waveform = Waveform::pulse;
+				dry.bypass_filter = true;
+				dry.tables.has_arpeggio = true;
+				dry.tables.arpeggio = makeIntTable(storage, {24});
+				voices.push_back(dry);
+				break;
+			}
 			}
 
 			setVoices(storage, std::move(voices));

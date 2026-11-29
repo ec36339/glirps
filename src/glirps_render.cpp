@@ -158,6 +158,13 @@ namespace glirps
 		renderer->backend.setHardSyncSource(voice_index, source_index);
 	}
 
+	void blockRendererSetVoiceFilterBypass(BlockRendererHandle renderer,
+		std::uint32_t voice_index,
+		bool bypass_filter) noexcept
+	{
+		renderer->backend.setVoiceFilterBypass(voice_index, bypass_filter);
+	}
+
 	void blockRendererSetFilter(BlockRendererHandle renderer,
 		float cutoff_hz,
 		float resonance_q,
