@@ -91,7 +91,7 @@ A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It 
 You need:
 
 - [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) **7.0.1**, installed with emsdk. Other versions are refused.
-- Node 24.15 or newer. The one that comes with emsdk will do.
+- Node **26**. Other major versions are refused, including the older Node that comes with emsdk. CMake takes a `node` that it finds, such as the one on `PATH`; name another with `-DGLIRPS_JS_NODE=<path>`. The build also has Emscripten use it. Emscripten run by hand uses its own.
 - CMake 3.25 or later and Ninja.
 
 Install and activate Emscripten once, in your emsdk folder:

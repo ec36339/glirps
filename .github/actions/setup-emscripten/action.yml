@@ -1,5 +1,5 @@
 name: Set up Emscripten
-description: Installs Emscripten, its Node, and Ninja on a GitHub-hosted Ubuntu runner.
+description: Installs Emscripten, Node, and Ninja on a GitHub-hosted Ubuntu runner.
 
 runs:
   using: composite
@@ -9,7 +9,8 @@ runs:
       run: sudo apt-get update && sudo apt-get install -y ninja-build
 
     # The version that `extras/js/CMakeLists.txt` asks for. The commit pins
-    # which files emsdk downloads for it. It brings its own Node.
+    # which files emsdk downloads for it. The Node among them is deleted, so
+    # nothing can use it in place of the one installed below.
     - name: Install Emscripten
       shell: bash
       env:
@@ -28,5 +29,13 @@ runs:
         source "$dir/emsdk_env.sh"
         set -u
         echo "EMSDK=$EMSDK" >>"$GITHUB_ENV"
-        echo "EMSDK_NODE=$EMSDK_NODE" >>"$GITHUB_ENV"
-        dirname "$EMSDK_NODE" >>"$GITHUB_PATH"
+        # Fails if emsdk no longer keeps its Node there.
+        test -d "$dir/node"
+        rm -rf "$dir/node"
+
+    # The major version that `extras/js/CMakeLists.txt` asks for.
+    - name: Install Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 26.13.1
+        package-manager-cache: false
