@@ -31,6 +31,18 @@ namespace glirps::impl
 		// finite; it is not an audibility limit.
 		constexpr float cutoff_hz_nyquist_margin = 0.49f;
 
+		// The envelope and filter ranges of a sound program that no parameter
+		// block carries, so `start` clamps to them itself.
+		constexpr float attack_seconds_floor = 0.002f;
+		constexpr float attack_seconds_ceiling = 8.0f;
+		// Decay and release share one range.
+		constexpr float fall_seconds_floor = 0.006f;
+		constexpr float fall_seconds_ceiling = 24.0f;
+		constexpr float sustain_level_floor = 0.0f;
+		constexpr float sustain_level_ceiling = 1.0f;
+		constexpr float saturation_floor = 0.0f;
+		constexpr float saturation_ceiling = 1.0f;
+
 		// Range the summed semitones are clamped to.
 		constexpr std::int64_t min_semitone = 0;
 		constexpr std::int64_t max_semitone = 119;
@@ -62,13 +74,51 @@ namespace glirps::impl
 		constexpr std::uint64_t variation_step_count = 3;
 		constexpr std::int32_t variation_step_bias = 1;
 
+		// Clamps `value` to `[floor, ceiling]`, taking NaN to `floor`, which
+		// `std::clamp` would return unchanged. Every clamp of a value that can
+		// come from a sound program goes through here.
+		[[nodiscard]] float clampToRange(float value, float floor, float ceiling) noexcept
+		{
+			return std::isnan(value) ? floor : std::clamp(value, floor, ceiling);
+		}
+
+		// The highest cutoff a block may carry at `sample_rate_hz`. `std::max`
+		// keeps it from falling below `cutoff_hz_floor`, which would be an
+		// invalid bounds pair for a clamp. The Nyquist frequency needs no
+		// equivalent: its own floor, `frequency_hz_floor`, is 0.
+		[[nodiscard]] float cutoffCeiling(std::uint32_t sample_rate_hz) noexcept
+		{
+			return std::max(static_cast<float>(sample_rate_hz) * cutoff_hz_nyquist_margin, cutoff_hz_floor);
+		}
+
+		// Half of `sample_rate_hz`, the highest frequency a block may carry.
+		[[nodiscard]] float nyquistFrequency(std::uint32_t sample_rate_hz) noexcept
+		{
+			return static_cast<float>(sample_rate_hz) * 0.5f;
+		}
+
+		// Returns `waveform`, or `Waveform::pulse` if it is not an enumerator.
+		[[nodiscard]] Waveform sanitizeWaveform(Waveform waveform) noexcept
+		{
+			switch (waveform)
+			{
+			case Waveform::triangle:
+			case Waveform::sawtooth:
+			case Waveform::pulse:
+			case Waveform::noise:
+				return waveform;
+			}
+			return Waveform::pulse;
+		}
+
 		// The per-instance seeded pitch variation offset in semitones,
 		// snapped to the program's `scale` rather than applied as free
 		// detuning. Draws one step from the variation RNG and snaps it to a
 		// declared `scale` degree, as a delta from the degree at 0 so a
 		// step of zero always reproduces the unvaried base pitch.
-		// Zero when `scale` is empty: no variation is applied.
-		[[nodiscard]] std::int32_t seededPitchVariationSemitones(std::span<const std::int32_t> scale,
+		// Zero when `scale` is empty: no variation is applied. 64 bits, so the
+		// difference of two degrees cannot overflow.
+		[[nodiscard]] std::int64_t seededPitchVariationSemitones(std::span<const std::int32_t> scale,
 			std::uint64_t instance_seed) noexcept
 		{
 			if (scale.empty())
@@ -94,7 +144,8 @@ namespace glirps::impl
 			const std::int64_t size = static_cast<std::int64_t>(scale.size());
 			const std::int64_t raw_index = static_cast<std::int64_t>(zero_index) + step;
 			const auto chosen_index = static_cast<std::size_t>(((raw_index % size) + size) % size);
-			return scale.subspan(chosen_index, 1).front() - scale.subspan(zero_index, 1).front();
+			return static_cast<std::int64_t>(scale.subspan(chosen_index, 1).front())
+				- scale.subspan(zero_index, 1).front();
 		}
 
 		// A time scaled by the tick multiplier: subticks times `tick_multiplier`. The
@@ -265,8 +316,7 @@ namespace glirps::impl
 		// floating-point `Row` interpolates; `start` rejects interpolation on
 		// any other table. An interpolated value that is not finite, which
 		// only values near the float range can produce, is also
-		// `std::nullopt`, so a NaN never reaches a clamp that would pass it
-		// through.
+		// `std::nullopt`, so the parameter takes its base value.
 		template<typename Row>
 		[[nodiscard]] std::optional<Row> evaluateTable(const Table<Row>& table,
 			ScaledTime time,
@@ -458,13 +508,14 @@ namespace glirps::impl
 			return false;
 		}
 
-		// Returns true when `program`'s `voices` list is empty or longer than
-		// `max_voices_per_instance`, which `start` rejects with
+		// Returns true when `program`'s `voices` list is empty, as a null one is,
+		// or longer than `max_voices_per_instance`, which `start` rejects with
 		// `StartError::invalid_program`, since the count would exceed the
 		// per-instance voice slots or leave nothing to render.
 		[[nodiscard]] bool hasInvalidVoiceCount(const SoundProgram& program) noexcept
 		{
-			return program.voice_count == 0 || program.voice_count > max_voices_per_instance;
+			return program.voices == nullptr || program.voice_count == 0
+				|| program.voice_count > max_voices_per_instance;
 		}
 
 		// Returns true when a voice's `pitch_slide_bounds`/`pulse_width_delta_bounds`
@@ -570,9 +621,9 @@ namespace glirps::impl
 													 .value_or(filter.resonance_q);
 			}
 			block.filter_modes = filter.modes;
-			block.cutoff_hz = std::clamp(filter_state.cutoff_current, cutoff_hz_floor, cutoff_ceiling);
-			block.resonance_q = std::clamp(filter_state.resonance_current, resonance_q_floor, resonance_q_ceiling);
-			block.output_gain = std::clamp(output_gain, gain_floor, gain_ceiling);
+			block.cutoff_hz = clampToRange(filter_state.cutoff_current, cutoff_hz_floor, cutoff_ceiling);
+			block.resonance_q = clampToRange(filter_state.resonance_current, resonance_q_floor, resonance_q_ceiling);
+			block.output_gain = clampToRange(output_gain, gain_floor, gain_ceiling);
 		}
 
 		// Clamps `value` to `bounds`, falling back to `default_floor`/
@@ -583,7 +634,7 @@ namespace glirps::impl
 			float default_floor,
 			float default_ceiling) noexcept
 		{
-			return std::clamp(value,
+			return clampToRange(value,
 				bounds.has_min ? bounds.min : default_floor,
 				bounds.has_max ? bounds.max : default_ceiling);
 		}
@@ -692,10 +743,11 @@ namespace glirps::impl
 		// `offset_cents`: the accumulated pitch slide, the `pitch_offset`
 		// table, and any external pitch. The arpeggio offset is in semitones
 		// from the base pitch, and the variation is already snapped to a
-		// `scale` degree. Summed in 64 bits so a huge `arpeggio` cannot
-		// overflow. The result is clamped to Nyquist by the caller.
+		// `scale` degree. Summed in 64 bits so a huge base note, variation, or
+		// `arpeggio` cannot overflow. The result is clamped to Nyquist by the
+		// caller.
 		[[nodiscard]] float assembleVoiceFrequency(std::int32_t base_semitone,
-			std::int32_t pitch_variation_semitones,
+			std::int64_t pitch_variation_semitones,
 			std::int32_t arpeggio_offset,
 			std::int32_t base_cents,
 			float offset_cents) noexcept
@@ -728,23 +780,25 @@ namespace glirps::impl
 			bool gate_on) noexcept
 		{
 			voice_block.waveform = state.waveform_current;
-			voice_block.frequency_hz = std::clamp(frequency, frequency_hz_floor, nyquist);
-			voice_block.pulse_width = std::clamp(state.pulse_width_current, pulse_width_floor, pulse_width_ceiling);
-			voice_block.gain = std::clamp(state.gain_current, gain_floor, gain_ceiling);
+			voice_block.frequency_hz = clampToRange(frequency, frequency_hz_floor, nyquist);
+			voice_block.pulse_width = clampToRange(state.pulse_width_current, pulse_width_floor, pulse_width_ceiling);
+			voice_block.gain = clampToRange(state.gain_current, gain_floor, gain_ceiling);
 			voice_block.gate_on = gate_on;
 		}
 
-		// Applied after the grit stage.
+		// Applied to every emitted block, after the grit stage, and to the base
+		// block `start` applies.
 		void clampParameterBlock(ParameterBlock& block, float nyquist, float cutoff_ceiling) noexcept
 		{
-			block.cutoff_hz = std::clamp(block.cutoff_hz, cutoff_hz_floor, cutoff_ceiling);
-			block.resonance_q = std::clamp(block.resonance_q, resonance_q_floor, resonance_q_ceiling);
-			block.output_gain = std::clamp(block.output_gain, gain_floor, gain_ceiling);
+			block.cutoff_hz = clampToRange(block.cutoff_hz, cutoff_hz_floor, cutoff_ceiling);
+			block.resonance_q = clampToRange(block.resonance_q, resonance_q_floor, resonance_q_ceiling);
+			block.output_gain = clampToRange(block.output_gain, gain_floor, gain_ceiling);
 			for (VoiceParameters& voice_block : std::span<VoiceParameters>(block.voices.data(), block.voice_count))
 			{
-				voice_block.frequency_hz = std::clamp(voice_block.frequency_hz, frequency_hz_floor, nyquist);
-				voice_block.pulse_width = std::clamp(voice_block.pulse_width, pulse_width_floor, pulse_width_ceiling);
-				voice_block.gain = std::clamp(voice_block.gain, gain_floor, gain_ceiling);
+				voice_block.waveform = sanitizeWaveform(voice_block.waveform);
+				voice_block.frequency_hz = clampToRange(voice_block.frequency_hz, frequency_hz_floor, nyquist);
+				voice_block.pulse_width = clampToRange(voice_block.pulse_width, pulse_width_floor, pulse_width_ceiling);
+				voice_block.gain = clampToRange(voice_block.gain, gain_floor, gain_ceiling);
 			}
 		}
 	}
@@ -772,7 +826,7 @@ namespace glirps::impl
 			bool gate_held = true;
 			// Seeded per-instance pitch variation, fixed for the instance's
 			// whole life.
-			std::int32_t pitch_variation_semitones = 0;
+			std::int64_t pitch_variation_semitones = 0;
 			// Table and accumulator state, owned by the evaluator
 			// rather than the chip instance, which owns no table state.
 			std::array<VoiceTableState, max_voices_per_instance> voice_table_state;
@@ -784,8 +838,8 @@ namespace glirps::impl
 			// pass, so no generator state persists between blocks.
 			std::uint64_t table_seed = 0;
 			// Authored chip gain times the latest `gain_multiplier`,
-			// unclamped. `evaluateTick` clamps its blocks; `start`'s base
-			// block is not clamped.
+			// unclamped. Every block is clamped, `start`'s base block
+			// included.
 			float chip_output_gain = 1.0f;
 			// External per-tick pitch offset in cents, set through `start`
 			// or `Synth::updateControlParams` and added to the authored base
@@ -975,9 +1029,9 @@ namespace glirps::impl
 		state.chip_gate_open.store(true);
 		state.gate_emitted.store(false);
 		state.gate_opened.store(false);
-		control.pitch_variation_semitones
-			= seededPitchVariationSemitones(std::span<const std::int32_t>(program.scale, program.scale_count),
-				instance_seed);
+		// A null `scale` is empty whatever `scale_count` says.
+		const std::span<const std::int32_t> scale(program.scale, program.scale == nullptr ? 0 : program.scale_count);
+		control.pitch_variation_semitones = seededPitchVariationSemitones(scale, instance_seed);
 		// Every random table value draw of this instance's whole life is
 		// seeded from this, so a given seed always reproduces the same sound.
 		control.table_seed = instance_seed ^ table_random_seed_salt;
@@ -1000,8 +1054,11 @@ namespace glirps::impl
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
 
-		const float base_frequency = frequencyHertz(program.base_pitch.semitone + control.pitch_variation_semitones,
-			static_cast<float>(program.base_pitch.cents));
+		const float base_frequency = assembleVoiceFrequency(program.base_pitch.semitone,
+			control.pitch_variation_semitones,
+			0,
+			program.base_pitch.cents,
+			0.0f);
 		ParameterBlock base_block;
 		base_block.filter_modes = program.filter.modes;
 		base_block.cutoff_hz = program.filter.cutoff_hz;
@@ -1028,11 +1085,12 @@ namespace glirps::impl
 			// holds inactive until `evaluateTick` reaches the delayed tick, so
 			// onset lands on the base control grid.
 			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0;
+			// No block carries the envelope, so it is clamped here.
 			render_slot.renderer->setVoiceEnvelopeSeconds(i,
-				voice.envelope.attack_seconds,
-				voice.envelope.decay_seconds,
-				voice.envelope.release_seconds,
-				voice.envelope.sustain_level);
+				clampToRange(voice.envelope.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
+				clampToRange(voice.envelope.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
+				clampToRange(voice.envelope.release_seconds, fall_seconds_floor, fall_seconds_ceiling),
+				clampToRange(voice.envelope.sustain_level, sustain_level_floor, sustain_level_ceiling));
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
 			render_slot.renderer->seedVoiceNoise(i, static_cast<std::uint32_t>(instance_seed));
@@ -1057,9 +1115,16 @@ namespace glirps::impl
 		control.filter_table_state.cutoff_current = program.filter.cutoff_hz;
 		control.filter_table_state.resonance_current = program.filter.resonance_q;
 
+		// Before the first `configure` there is no sample rate, and the
+		// renderer runs at its default one.
+		const std::uint32_t block_rate_hz
+			= impl_->sample_rate_hz != 0 ? impl_->sample_rate_hz : default_render_sample_rate_hz;
+		clampParameterBlock(base_block, nyquistFrequency(block_rate_hz), cutoffCeiling(block_rate_hz));
+
 		render_slot.current_block = base_block;
 		render_slot.renderer->applyBaseBlock(base_block);
-		render_slot.renderer->setFilterSaturation(program.filter.saturation);
+		render_slot.renderer->setFilterSaturation(
+			clampToRange(program.filter.saturation, saturation_floor, saturation_ceiling));
 
 		// A base block that gates a voice on both emits and delivers that
 		// gate in one step, since `applyBaseBlock` above is the delivery.
@@ -1124,8 +1189,7 @@ namespace glirps::impl
 		if (!impl_->isLive(instance))
 			return;
 		Impl::ControlSlotState& control = impl_->control_slots.at(instance.getSlot().get());
-		// Non-finite values are ignored because the downstream `std::clamp`
-		// calls pass NaN through.
+		// A non-finite value is ignored rather than stored.
 		if ((params.reset_flags & ControlFlag::pitch_cents) != 0)
 			control.external_pitch_cents = 0.0f;
 		else if ((params.flags & ControlFlag::pitch_cents) != 0 && std::isfinite(params.pitch_cents))
@@ -1175,15 +1239,8 @@ namespace glirps::impl
 		const SoundProgram& program = *slot.program;
 		const std::uint32_t multiplier = program.grit.tick_multiplier;
 		const std::uint32_t count = std::min(multiplier, static_cast<std::uint32_t>(blocks.size()));
-		const float nyquist = static_cast<float>(impl_->sample_rate_hz) * 0.5f;
-		// `std::max` against `cutoff_hz_floor` keeps the ceiling from falling
-		// below the fixed positive floor, which would be an invalid bounds
-		// pair for the `std::clamp` calls below.
-		// `nyquist` needs no equivalent: its own floor, `frequency_hz_floor`,
-		// is 0, so `[0, nyquist]` stays a valid (possibly empty-range,
-		// never inverted) pair at any sample rate.
-		const float cutoff_ceiling
-			= std::max(static_cast<float>(impl_->sample_rate_hz) * cutoff_hz_nyquist_margin, cutoff_hz_floor);
+		const float nyquist = nyquistFrequency(impl_->sample_rate_hz);
+		const float cutoff_ceiling = cutoffCeiling(impl_->sample_rate_hz);
 
 		// Every block of this call is evaluated at its own time: block `n`,
 		// counting every block emitted for the instance, sits at scaled time

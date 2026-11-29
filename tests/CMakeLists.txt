@@ -53,7 +53,8 @@ set(glirps_test_sources
 	SynthLifecycleTests.cpp
 	SynthMixerTests.cpp
 	SynthTests.cpp
-	SynthSegmentTableTests.cpp)
+	SynthSegmentTableTests.cpp
+	SynthInvalidValueTests.cpp)
 
 set(glirps_test_support_sources
 	support/golden_programs.cpp
