@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(glirps
-	VERSION 0.1.0
+	VERSION 0.1.1
 	LANGUAGES CXX)
 
 # Tests are built by default only when this is the top-level project.
