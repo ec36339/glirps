@@ -68,6 +68,13 @@ add_compile_options(-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
 add_link_options(-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
 
 add_subdirectory(../.. glirps)
+# The binding and its release package have the library's version.
+get_directory_property(glirps_js_version
+	DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..
+	DEFINITION glirps_VERSION)
+if(NOT glirps_js_version)
+	message(FATAL_ERROR "The version of the library was not found.")
+endif()
 
 # The page and the worklet script go here, and are what a web server serves.
 set(glirps_js_lib_dir ${CMAKE_CURRENT_BINARY_DIR}/lib)
@@ -96,7 +103,9 @@ target_link_options(glirps_engine PRIVATE
 	-sALLOW_MEMORY_GROWTH=1
 	# What the caller may pass in. The worklet supplies the wasm as bytes.
 	-sINCOMING_MODULE_JS_API=wasmBinary,print,printErr
-	-sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPF64)
+	-sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPF64
+	# Names the libraries in the wasm file, for the package's notices.
+	-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/glirps-engine.map)
 
 # The TypeScript, compiled into the build tree. The projects are the library,
 # its worklet script, which runs without the DOM, and the tests.
@@ -143,13 +152,46 @@ configure_file(cmake/build-package.json package.json COPYONLY)
 configure_file(listen/index.html listen/index.html COPYONLY)
 configure_file(test/browser.html test/browser.html COPYONLY)
 
+# The release package, in `package` in the build folder. It is made again by
+# every build, as it names the commit that was built.
+add_custom_target(glirps_js_package ALL
+	COMMAND ${CMAKE_COMMAND}
+		-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+		-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
+		-DVERSION=${glirps_js_version}
+		-DEMSCRIPTEN_DIR=${EMSCRIPTEN_ROOT_PATH}
+		-DEMSCRIPTEN_VERSION=${EMSCRIPTEN_VERSION}
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/make-package.cmake
+	COMMENT "Making the release package"
+	VERBATIM)
+add_dependencies(glirps_js_package glirps_js)
+
 enable_testing()
 add_test(NAME unit
-	COMMAND ${GLIRPS_JS_NODE} --test test/program.test.js test/synth.test.js
+	COMMAND ${GLIRPS_JS_NODE} --test
+		test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+# The same tests, with the unpacked release package in place of the build.
+set(glirps_js_package_test
+	-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+	-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
+	-DVERSION=${glirps_js_version}
+	-DNODE=${GLIRPS_JS_NODE}
+	-DTSC=${glirps_js_tsc})
+add_test(NAME package
+	COMMAND ${CMAKE_COMMAND} ${glirps_js_package_test}
+		-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package-test
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-package.cmake)
+
 if(GLIRPS_JS_BROWSER_TEST)
 	add_test(NAME browser
 		COMMAND ${GLIRPS_JS_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/browser-test.mjs
 			${GLIRPS_JS_BROWSER} ${CMAKE_CURRENT_BINARY_DIR})
-	set_tests_properties(browser PROPERTIES TIMEOUT 180)
+	add_test(NAME package-browser
+		COMMAND ${CMAKE_COMMAND} ${glirps_js_package_test}
+			-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package-test-browser
+			-DBROWSER=${GLIRPS_JS_BROWSER}
+			-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-package.cmake)
+	set_tests_properties(browser package-browser PROPERTIES TIMEOUT 180)
 endif()

@@ -7,7 +7,11 @@ export interface EngineModule {
 	_gjs_scratch(): number;
 	_gjs_load_program(count: number): number;
 	_gjs_dispose_program(program: number): number;
-	_gjs_start(program: number, seedLow: number, seedHigh: number): number;
+	_gjs_start(program: number, seedLow: number, seedHigh: number, flags: number, pitchCents: number,
+		cutoffHz: number, gainMultiplier: number): number;
+	_gjs_update_controls(token: number, flags: number, resetFlags: number, pitchCents: number, cutoffHz: number,
+		gainMultiplier: number): number;
+	_gjs_set_grit_scale(scale: number): void;
 	_gjs_set_gate(token: number, on: number): number;
 	_gjs_stop(token: number): number;
 	_gjs_take_ended(): number;

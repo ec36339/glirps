@@ -32,6 +32,38 @@ async function peakDuring(analyser: AnalyserNode, ms: number): Promise<number> {
 	return peak;
 }
 
+/**
+ * Suspending one context pauses its synth, with the calls waiting for their
+ * time, and leaves the synth of another context playing.
+ */
+async function checkSuspend(other: AudioContext): Promise<void> {
+	const context = new AudioContext();
+	await context.resume();
+	const [synth, otherSynth] = await Promise.all([Synth.create(context), Synth.create(other)]);
+	const analyser = context.createAnalyser();
+	synth.output.connect(analyser);
+	analyser.connect(context.destination);
+	// A browser need not run a synth whose output leads nowhere.
+	otherSynth.output.connect(other.destination);
+	const program = await synth.loadProgram({ gate: { releaseTick: 10 }, voices: [{}] });
+	const sound = synth.start(program, { at: context.currentTime + 0.4 });
+	await wait(100);
+	await context.suspend();
+	const frozen = context.currentTime;
+	const elsewhere = otherSynth.start(await otherSynth.loadProgram({ gate: { releaseTick: 10 }, voices: [{}] }));
+	check(reasonOf(await ended(elsewhere)) === 'completed', 'another context plays while one is suspended');
+	await wait(600);
+	check(context.currentTime === frozen && sound.result === undefined,
+		'a suspended context keeps its time, and a waiting sound its place');
+	await context.resume();
+	check((await peakDuring(analyser, 150)) === 0, 'after resuming, the sound still waits for its time');
+	check((await peakDuring(analyser, 350)) > 0.02, 'and then it is audible');
+	check(reasonOf(await ended(sound)) === 'completed', 'and completes');
+	synth.close();
+	otherSynth.close();
+	await context.close();
+}
+
 async function run(): Promise<void> {
 	const context = new AudioContext();
 	await context.resume();
@@ -62,8 +94,37 @@ async function run(): Promise<void> {
 	const third = synth.start(held);
 	third.stop();
 	check(reasonOf(await ended(third)) === 'stopped', 'a sound can be stopped');
+	// A program that uses tables, the filter, and the fastest updates.
+	const swept = await synth.loadProgram({
+		gate: 'held',
+		grit: { tickMultiplier: 16 },
+		filter: {
+			resonanceQ: 4,
+			tables: { cutoff: { values: [300, 3000], intervalTicks: 10, mode: 'linear', loop: true } },
+		},
+		voices: [{ waveform: 'sawtooth', tables: { arpeggio: { values: [0, 7], intervalTicks: 0.5, loop: true } } }],
+	});
+	synth.setGritScale(0);
+	// Until the analyser holds no more of the sounds before.
+	await wait(150);
+	await synth.debugStats();
+	const at = context.currentTime + 0.5;
+	const fourth = synth.start(swept, { at, controls: { gainMultiplier: 0.8 } });
+	fourth.stop({ at: at + 0.4 });
+	check((await peakDuring(analyser, 300)) === 0, 'a scheduled sound waits for its time');
+	await wait(300);
+	check((await peakDuring(analyser, 100)) > 0.02, 'then it is audible');
+	fourth.updateControls({ pitchCents: 700 });
+	check(reasonOf(await ended(fourth)) === 'stopped', 'it stops at its time');
+	const late = context.currentTime - (at + 0.4);
+	check(late >= 0 && late < 0.2, `${(1000 * late).toFixed(0)} ms of audio time after it`);
+	const stats = await synth.debugStats();
+	check(stats.peak > 0.02 && stats.nonFinite === 0 && stats.rejected === 0 && stats.late === 0,
+		`the engine's statistics: ${JSON.stringify(stats)}`);
 	check(errors.length === 0, `no errors were reported ${errors.join('; ')}`);
 	synth.close();
+
+	await checkSuspend(context);
 
 	const wasm = await (await fetch(new URL('../lib/glirps-engine.wasm', import.meta.url))).arrayBuffer();
 	(await Synth.create(context, { wasm, oversampling: 16 })).close();

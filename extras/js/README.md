@@ -6,7 +6,12 @@ The API is for TypeScript. It may still change, and no compatibility is promised
 
 ## Using it
 
-Import from `glirps.js` in the `lib` folder of a build. Serve that folder as it is, as the JavaScript finds the worklet script and the wasm file next to itself. Browsers offer audio worklets only in [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts), such as HTTPS or `localhost`.
+Import from `glirps.js`, in a release package or in the `lib` folder of a build. Keep the files together in one folder and serve them as they are:
+
+- The JavaScript finds the worklet script and the wasm file next to itself.
+- The `.js` and `.mjs` files need the content type `text/javascript`.
+- The wasm file must come from the same build as the JavaScript. `Synth.create` checks this.
+- Browsers offer audio worklets only in [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts), such as HTTPS or `localhost`.
 
 ```ts
 import { Synth } from './glirps.js';
@@ -28,14 +33,58 @@ await sound.done;
 drone.dispose();
 ```
 
-The doc comments in [`lib/program.ts`](lib/program.ts) and [`lib/synth.ts`](lib/synth.ts) describe the API. How sounds behave is described for the whole library in the [chip instance manual](../../docs/chip-instance.md). A sound program here has these fields:
+## The API
 
-- `gate`, `basePitch`, and `outputGain`.
-- 1 to 4 `voices`, each with a `waveform`, `pulseWidth`, `gain`, and `envelope`.
+The doc comments describe it:
 
-Any other field is an error. The grit profile is the library's default.
+| File | Content |
+| --- | --- |
+| [`lib/program.ts`](lib/program.ts) | Sound programs |
+| [`lib/validate.ts`](lib/validate.ts) | `validateProgram`, which checks a program without audio |
+| [`lib/limits.ts`](lib/limits.ts) | `limits` and `defaults`, for example for the controls of an editor |
+| [`lib/synth.ts`](lib/synth.ts) | The synth and its sounds |
 
-`gate.releaseTick` counts base ticks of 20 ms, and envelope times are in seconds. Up to 16 sounds can play at once, and up to 128 programs can be loaded.
+How a synth plays a program is described for the whole library in the [sound program manual](../../docs/sound-program.md) and the pages it links to.
+
+Differences from the C++ library:
+
+- Names are in camel case, and no field needs a `has_` flag. Table, gate, and voice start times are in base ticks of 20 ms instead of subticks.
+- Programs are checked when they are loaded. Unknown fields are errors.
+- A sound that has finished is released at once, also a held one, so its gate cannot be opened again. `setGate` throws for a program with a timed gate.
+- Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
+- The seed is 0 unless a start names one, and the gain of the master output starts at 0.5.
+- There is no onset delay. `StartOptions.at` and `Voice.startTick` serve most of its uses.
+
+## Timing
+
+- Connect `Synth.output`. Until it leads to a destination, a browser need not run the synth, and its sounds may never end.
+- `at` is a time of the `AudioContext` in seconds.
+- A start or a stop happens at the engine's nearest block of 64 samples.
+- A change to a playing sound's gate or live controls, and a new grit scale, are heard from the sound's next base tick, up to 20 ms later, whatever its tick multiplier.
+- `context.suspend()` pauses everything the context plays, along with its clock, so waiting calls keep their places. To pause some sounds and not others, give them an `AudioContext` and a synth of their own.
+
+## Grit
+
+Two things give a sound its lo-fi character:
+
+| Setting | What it does |
+| --- | --- |
+| `Synth.setGritScale` | Scales the quantization of pitch, pulse width, gains, and filter settings, from 0 (none) to 1 (each program's `grit.bitDepths`) |
+| `grit.tickMultiplier` | How often a sound's parameters are updated: from 50 times a second at 1 to 800 times at 16 |
+
+For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Where updates come faster than blocks of 64 samples, the last one in a block wins.
+
+## Release package
+
+A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It has the same version as the C++ library.
+
+| Files | Content |
+| --- | --- |
+| `*.js`, `glirps-engine.mjs`, `glirps-engine.wasm` | What a web page needs |
+| `*.d.ts` | The type declarations of the API, with its doc comments |
+| `README.md` | How to use the package |
+| `LICENSE`, `THIRD-PARTY-NOTICES.txt` | The license of GLIRPS, and the notices for the third-party code in the engine |
+| `build.json` | The version, the commit, the Emscripten version, and the SHA-256 of the wasm file |
 
 ## Building
 
@@ -70,12 +119,11 @@ ctest --preset wasm
 | `lib` | What a web page needs: the JavaScript, its type declarations, and the wasm file |
 | `test` | The compiled tests |
 | `listen` | The listening page |
-
-The JavaScript works only with the wasm file of the same build. `Synth.create` checks this.
+| `package` | The [release package](#release-package) and a file with its SHA-256 |
 
 ## Testing
 
-`ctest` runs the tests in Node, which uses the real worklet script and wasm file with stand-ins for the browser's audio objects.
+`ctest` runs the tests in Node, which uses the real worklet script and wasm file with stand-ins for the browser's audio objects. It runs them on the build, and again on the unpacked release package.
 
 To also test in a headless browser, which must be Chrome, Chromium, or Edge:
 

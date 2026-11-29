@@ -4,8 +4,13 @@
 <title>GLIRPS listening page</title>
 <link rel="icon" href="data:,">
 <style>
-	body { font-family: system-ui, sans-serif; margin: 16px; }
-	button, select { font: inherit; padding: 0.5em 0.8em; margin: 0 0.3em 0.5em 0; }
+	body { font-family: system-ui, sans-serif; margin: 16px; max-width: 46em; }
+	button, select, input { font: inherit; }
+	button, select { padding: 0.5em 0.8em; margin: 0 0.3em 0.5em 0; }
+	button[aria-pressed="true"] { outline: 3px solid; }
+	label { display: block; margin: 0.4em 0; }
+	label span { display: inline-block; min-width: 9em; }
+	input[type="range"] { width: min(20em, 55vw); vertical-align: middle; }
 </style>
 <h1>GLIRPS listening page</h1>
 <p>
@@ -15,7 +20,41 @@
 		</select>
 	</label>
 </p>
+
+<h2>Grit</h2>
+<p>
+	<button id="gritty" type="button">Default grit</button>
+	<button id="clean" type="button">Clean</button>
+</p>
+<label><span>Grit scale <output id="gritScaleValue"></output></span>
+	<input id="gritScale" type="range" min="0" max="1" step="0.01" value="1">
+</label>
+<label><span>Tick multiplier</span>
+	<select id="tickMultiplier">
+		<option>1</option><option>2</option><option>4</option><option>8</option><option>16</option>
+	</select>
+</label>
+<p>The grit scale changes playing sounds. A new tick multiplier restarts the held ones.</p>
+
+<h2>Sounds</h2>
+<p>A held sound plays until it is clicked again.</p>
 <div id="sounds"></div>
-<p><button id="stop" type="button">Stop all</button></p>
+<p>
+	<button id="notes" type="button">Scheduled notes</button>
+	<button id="stop" type="button">Stop all</button>
+</p>
+
+<h2>Live controls of the held sounds</h2>
+<label><span>Pitch <output id="pitchCentsValue"></output></span>
+	<input id="pitchCents" type="range" min="-2400" max="2400" step="1" value="0">
+</label>
+<label><span>Cutoff <output id="cutoffHzValue">as is</output></span>
+	<input id="cutoffHz" type="range" min="20" max="8000" step="1" value="2000">
+</label>
+<label><span>Gain <output id="gainMultiplierValue"></output></span>
+	<input id="gainMultiplier" type="range" min="0" max="2" step="0.01" value="1">
+</label>
+<p><button id="reset" type="button">Reset controls</button></p>
+
 <pre id="log"></pre>
 <script type="module" src="listen.js"></script>
