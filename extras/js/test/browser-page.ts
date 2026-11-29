@@ -117,7 +117,9 @@ async function run(): Promise<void> {
 	fourth.updateControls({ pitchCents: 700 });
 	check(reasonOf(await ended(fourth)) === 'stopped', 'it stops at its time');
 	const late = context.currentTime - (at + 0.4);
-	check(late >= 0 && late < 0.2, `${(1000 * late).toFixed(0)} ms of audio time after it`);
+	// A stop runs at the nearest block of the engine, which can be before its time,
+	// and its end can arrive before the context's clock has moved on.
+	check(late >= -128 / context.sampleRate && late < 0.2, `${(1000 * late).toFixed(1)} ms of audio time after it`);
 	const stats = await synth.debugStats();
 	check(stats.peak > 0.02 && stats.nonFinite === 0 && stats.rejected === 0 && stats.late === 0,
 		`the engine's statistics: ${JSON.stringify(stats)}`);
