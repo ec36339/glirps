@@ -15,7 +15,7 @@ Terms as GLIRPS uses them. Each entry has a stable anchor of the form `glossary.
 - <a id="grit-scale"></a>*Grit scale*: a property of the synth, not of one sound, that interpolates the quantization step between full float resolution at 0 and the [grit profile](#grit-profile) bit depths at 1. See [grit](INDEX.md#the-grit-stage).
 - <a id="handle"></a>*Handle*: an opaque value naming a synth, a block renderer, or one chip instance. See [synth and block renderer](INDEX.md#synth-and-block-renderer).
 - <a id="instance-pool"></a>*Instance pool*: the fixed set of [chip instance](#chip-instance) slots, together with the *voice pool* of voice slots. Both sizes are given to `synthCreate`. Starting a sound takes one instance slot and one voice slot per voice, and fails if either is short. See [lifetime states](chip-instance.md#lifetime-states).
-- <a id="instance-time"></a>*Instance time*: time since a chip instance started, in [subticks](#subtick). Table times are measured from it. See [time](sound-program.md#time).
+- <a id="instance-time"></a>*Instance time*: time since a chip instance started, in [subticks](#subtick). The times of filter tables are measured from it; a voice table's time can start later. See [time](sound-program.md#time).
 - <a id="mixer"></a>*Mixer*: the stage that combines the mono samples of all live instances into the output buffer. Replaceable by the consumer. See [the mixer stage](mixer.md).
 - <a id="nominal-source-level"></a>*Nominal source level*: the reference level that gains are relative to. See [output gain and level](chip-instance.md#output-gain-and-level).
 - <a id="one-shot-sound"></a>*One-shot sound*: a sound whose [sound program](#sound-program) names a release time, so it closes its own [gate](#gate). See [gate program](sound-program.md#gateprogram).
@@ -26,7 +26,7 @@ Terms as GLIRPS uses them. Each entry has a stable anchor of the form `glossary.
 - <a id="render-side"></a>*Render side*: the entry points that produce samples: oscillators, envelopes, filter, gain, smoothing, and mixing. The counterpart of the [control side](#control-side). See [the two sides](INDEX.md#the-two-sides).
 - <a id="sound-program"></a>*Sound program*: one sound in the form the library consumes, the type `SoundProgram`, built by the [consumer](#consumer). See [the sound program](sound-program.md).
 - <a id="sub-block"></a>*Sub-block*: the fixed render granularity of 64 frames. A parameter block is applied at a sub-block boundary. See [applying a block](parameter-blocks.md#applying-a-block).
-- <a id="subtick"></a>*Subtick*: 1/16 of a [base tick](#base-tick), the unit of every time in a [sound program](#sound-program). See [time](sound-program.md#time).
+- <a id="subtick"></a>*Subtick*: 1/16 of a [base tick](#base-tick), the unit of the times in a [sound program](#sound-program), except envelope times, which are in seconds. See [time](sound-program.md#time).
 - <a id="sustained-sound"></a>*Sustained sound*: a sound whose program names no release time. The [consumer](#consumer) holds and releases its [gate](#gate) with `synthSetGate`. See [gate program](sound-program.md#gateprogram).
 - <a id="synth"></a>*Synth*: the top-level object that runs whole sounds. See [synth and block renderer](INDEX.md#synth-and-block-renderer).
 - <a id="table"></a>*Table*: a list of timed segments with an optional loop point, driving one parameter. See [`Table<Row>`](sound-program.md#tablerow).

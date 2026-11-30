@@ -179,8 +179,9 @@ jobs:
       - name: Run and check the output
         run: ctest --preset linux-release -R "^hello_wav_hash$" --no-tests=error
 
-  # The API reference and the guides. A Doxygen warning fails the build. The
-  # site of a pull request is a download only; `deploy` publishes `develop`.
+  # The C++ API reference and the guides, and under `js/` the TypeScript API
+  # reference. A Doxygen warning fails the build. The site of a pull request is
+  # a download only; `deploy` publishes `develop`.
   docs:
     name: Build documentation
     if: github.event.action != 'edited' || github.event.changes.base
@@ -214,6 +215,16 @@ jobs:
 
       - name: Build
         run: cmake --build --preset linux-package --target glirps_docs
+
+      - uses: ./.github/actions/setup-node
+
+      - name: Install the npm packages
+        working-directory: extras/js
+        run: npm ci --ignore-scripts
+
+      - name: Build the JavaScript API reference
+        working-directory: extras/js
+        run: node tools/build-docs.mjs ../../out/build/linux-package/docs/html/js
 
       - name: Attach the site to the run
         if: github.event_name == 'pull_request'
