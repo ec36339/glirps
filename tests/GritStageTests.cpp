@@ -5,8 +5,74 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
 namespace
 {
+	// The span of one quantized field's lattice: its floor and the range the
+	// bit depth splits into steps.
+	struct LatticeSpan
+	{
+		const char* name;
+		float floor;
+		float range;
+	};
+
+	constexpr std::array<LatticeSpan, 5> lattice_spans{{
+		{.name = "cutoff",
+			.floor = glirps::impl::detail::sid_cutoff_reference_floor_hz,
+			.range = glirps::impl::detail::sid_cutoff_reference_ceiling_hz
+				- glirps::impl::detail::sid_cutoff_reference_floor_hz},
+		{.name = "resonance",
+			.floor = glirps::resonance_q_floor,
+			.range = glirps::resonance_q_ceiling - glirps::resonance_q_floor},
+		{.name = "gain", .floor = glirps::gain_floor, .range = glirps::gain_authored_ceiling - glirps::gain_floor},
+		{.name = "pulse width",
+			.floor = glirps::pulse_width_floor,
+			.range = glirps::pulse_width_ceiling - glirps::pulse_width_floor},
+		{.name = "pitch",
+			.floor = glirps::frequency_hz_floor,
+			.range = glirps::impl::detail::sid_pitch_reference_range_hz},
+	}};
+
+	constexpr std::array<glirps::SteppingMode, 2> stepping_modes{glirps::SteppingMode::truncate,
+		glirps::SteppingMode::round};
+
+	// The exact step of a lattice, free of the rounding of the `float` step
+	// the grit stage computes.
+	double exactStep(const LatticeSpan& span, std::uint32_t bits, float grit_scale)
+	{
+		const auto levels = static_cast<double>((std::uint64_t{1} << bits) - 1);
+		return static_cast<double>(grit_scale) * static_cast<double>(span.range) / levels;
+	}
+
+	// The last whole step within the span.
+	std::uint64_t topStep(const LatticeSpan& span, double step)
+	{
+		return static_cast<std::uint64_t>(std::floor((static_cast<double>(span.range) / step) + 1e-6));
+	}
+
+	// The `float` nearest to the point `units` steps above the floor.
+	float latticeValue(const LatticeSpan& span, double step, double units)
+	{
+		return static_cast<float>(static_cast<double>(span.floor) + (units * step));
+	}
+
+	// Visits every whole step near both ends of a lattice up to `top`, and an
+	// even sample of those between.
+	template<typename Visitor>
+	void forSampledSteps(std::uint64_t top, Visitor visit)
+	{
+		constexpr std::uint64_t dense = 256;
+		const std::uint64_t stride = std::max<std::uint64_t>(1, top / 512);
+		for (std::uint64_t k = 0; k <= top; k += (k < dense || k + dense > top) ? 1 : stride)
+			visit(k);
+	}
+
 	// A block with distinct, non-lattice values on every quantized field, used
 	// by the identity-transform and different-output tests.
 	glirps::ParameterBlock arbitraryBlock()
@@ -220,4 +286,140 @@ TEST(GritStageTests, ApplyGrit_OffLatticeSidCutoff_QuantizesToExpectedValue)
 	// ASSERT
 	EXPECT_FLOAT_EQ(block.cutoff_hz, expected_cutoff_hz);
 	EXPECT_NE(expected_cutoff_hz, off_lattice_cutoff_hz);
+}
+
+// A value that lies on a step comes out unchanged, for every field's lattice,
+// every allowed bit depth, and partial grit scales.
+TEST(GritStageTests, Quantize_ValueOnStep_StaysUnchanged)
+{
+	for (const LatticeSpan& span : lattice_spans)
+		for (std::uint32_t bits = 1; bits <= 24; ++bits)
+			for (const float grit_scale : {1.0f, 0.75f, 0.7f, 0.5f, 0.3f, 0.25f, 0.125f, 0.01f})
+			{
+				// ARRANGE
+				const double step = exactStep(span, bits, grit_scale);
+				const float float_step = glirps::impl::detail::quantizationStep(bits, span.range, grit_scale);
+				const std::uint64_t top = topStep(span, step);
+
+				for (const glirps::SteppingMode mode : stepping_modes)
+				{
+					std::uint32_t moved = 0;
+					forSampledSteps(top,
+						[&](std::uint64_t k)
+						{
+							const float value = latticeValue(span, step, static_cast<double>(k));
+							// ACT
+							if (glirps::impl::detail::quantize(value, span.floor, float_step, mode) != value)
+								++moved;
+						});
+
+					// ASSERT
+					EXPECT_EQ(moved, 0u) << span.name << ", " << bits << " bits, grit scale " << grit_scale;
+				}
+			}
+}
+
+// A value clearly between two steps still snaps onto one, as the stepping mode
+// says. Up to 16 bits, where `float` resolves every lattice well.
+TEST(GritStageTests, Quantize_ValueBetweenSteps_SnapsPerSteppingMode)
+{
+	for (const LatticeSpan& span : lattice_spans)
+		for (std::uint32_t bits = 1; bits <= 16; ++bits)
+			for (const float grit_scale : {1.0f, 0.7f, 0.25f})
+				for (const double fraction : {0.25, 0.75})
+					for (const glirps::SteppingMode mode : stepping_modes)
+					{
+						// ARRANGE
+						const double step = exactStep(span, bits, grit_scale);
+						const float float_step = glirps::impl::detail::quantizationStep(bits, span.range, grit_scale);
+						const double up = mode == glirps::SteppingMode::round && fraction > 0.5 ? 1.0 : 0.0;
+						std::uint32_t wrong = 0;
+
+						forSampledSteps(topStep(span, step) - 1,
+							[&](std::uint64_t k)
+							{
+								const float value = latticeValue(span, step, static_cast<double>(k) + fraction);
+								const float expected = latticeValue(span, step, static_cast<double>(k) + up);
+								const float allowed = 4.0f * std::numeric_limits<float>::epsilon()
+									* std::max(std::fabs(value), std::fabs(span.floor));
+								// ACT
+								const float actual
+									= glirps::impl::detail::quantize(value, span.floor, float_step, mode);
+								if (std::fabs(actual - expected) > allowed)
+									++wrong;
+							});
+
+						// ASSERT
+						EXPECT_EQ(wrong, 0u) << span.name << ", " << bits << " bits, grit scale " << grit_scale
+											 << ", fraction " << fraction;
+					}
+}
+
+// The full value of each quantized field stays full wherever it lies on a
+// step, as at grit scales that divide 1 a whole number of times.
+TEST(GritStageTests, ApplyGrit_FullValuesOnStep_StayFull)
+{
+	for (std::uint32_t bits = 1; bits <= 24; ++bits)
+		for (const float grit_scale : {1.0f, 0.5f, 0.25f, 0.125f})
+		{
+			SCOPED_TRACE(testing::Message() << bits << " bits, grit scale " << grit_scale);
+			// ARRANGE
+			glirps::GritProfile profile{};
+			profile.bit_depths = {.pitch = bits, .pulse_width = bits, .cutoff = bits, .resonance = bits, .gain = bits};
+			const float full_pitch_hz = glirps::frequency_hz_floor + glirps::impl::detail::sid_pitch_reference_range_hz;
+			glirps::ParameterBlock block{};
+			block.cutoff_hz = glirps::impl::detail::sid_cutoff_reference_ceiling_hz;
+			block.resonance_q = glirps::resonance_q_ceiling;
+			block.output_gain = glirps::gain_authored_ceiling;
+			block.voice_count = 1;
+			block.voices.at(0).frequency_hz = full_pitch_hz;
+			block.voices.at(0).pulse_width = glirps::pulse_width_ceiling;
+			block.voices.at(0).gain = glirps::gain_authored_ceiling;
+
+			// ACT
+			glirps::impl::applyGrit(block, profile, grit_scale);
+
+			// ASSERT
+			EXPECT_EQ(block.cutoff_hz, glirps::impl::detail::sid_cutoff_reference_ceiling_hz);
+			EXPECT_EQ(block.resonance_q, glirps::resonance_q_ceiling);
+			EXPECT_EQ(block.output_gain, glirps::gain_authored_ceiling);
+			EXPECT_EQ(block.voices.at(0).frequency_hz, full_pitch_hz);
+			EXPECT_EQ(block.voices.at(0).pulse_width, glirps::pulse_width_ceiling);
+			EXPECT_EQ(block.voices.at(0).gain, glirps::gain_authored_ceiling);
+		}
+}
+
+// With the default profile, output gains of a whole number of fifteenths stay
+// as they are.
+TEST(GritStageTests, ApplyGrit_DefaultProfileOutputGainFifteenths_StayUnchanged)
+{
+	for (std::uint32_t k = 0; k <= 15; ++k)
+	{
+		SCOPED_TRACE(testing::Message() << k << " fifteenths");
+		// ARRANGE
+		const float output_gain = static_cast<float>(k) / 15.0f;
+		glirps::ParameterBlock block{};
+		block.output_gain = output_gain;
+
+		// ACT
+		glirps::impl::applyGrit(block, glirps::GritProfile{}, 1.0f);
+
+		// ASSERT
+		EXPECT_EQ(block.output_gain, output_gain);
+	}
+}
+
+// Where full gain is not on a step, it snaps like any other value: at 4 bits
+// and a grit scale of 0.7, a step is 0.7 / 15, and 21 steps are 0.98.
+TEST(GritStageTests, ApplyGrit_FullGainBetweenSteps_SnapsLikeAnyValue)
+{
+	// ARRANGE
+	glirps::ParameterBlock block{};
+	block.output_gain = 1.0f;
+
+	// ACT
+	glirps::impl::applyGrit(block, glirps::GritProfile{}, 0.7f);
+
+	// ASSERT
+	EXPECT_NEAR(block.output_gain, 0.98f, 1e-6f);
 }

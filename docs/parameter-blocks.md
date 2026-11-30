@@ -54,7 +54,7 @@ Spacing those blocks across that 20 ms is the consumer's job. `synthEvaluateTick
 
 Every numeric value in a block sits on a lattice, not on the continuous range its bounds describe. The ranges say what values are legal; the lattice says which of them can actually occur.
 
-The step size comes from `GritProfile::bit_depths`, scaled by a synth-wide grit scale that interpolates between full float resolution at 0 and the profile's own depths at 1. Two details are worth knowing when reading a captured stream:
+The step size comes from `GritProfile::bit_depths`, scaled by a synth-wide grit scale that interpolates between full float resolution at 0 and the profile's own depths at 1. A value that already lies on a step, within `float` rounding error, stays as it is. A full value, such as a gain of 1, lies on a step at a grit scale of 1, but not at every partial scale; where it does not, it snaps like any other value. Two details are worth knowing when reading a captured stream:
 
 - **Pitch and cutoff quantize against a fixed reference span**, not against the field's full digital range. Cutoff steps against roughly 30 Hz to 12 kHz, which is the analog span of the reference chip's filter core, so an 11-bit cutoff steps by about 6 Hz.
 - **`BitDepths::gain` applies to `SoundProgram::output_gain` only**; voice gain quantizes at a resolution the profile does not set.

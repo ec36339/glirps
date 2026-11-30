@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace glirps::impl
@@ -64,14 +65,29 @@ namespace glirps::impl
 			return grit_scale * full_step;
 		}
 
+		// How close to a whole number of steps a value counts as lying on that
+		// step. Rounding in `value`, `step`, and their quotient can move a
+		// value on a step by up to this many times `epsilon * magnitude / step`,
+		// where `magnitude` is the larger of `|value|` and `|min|`; the largest
+		// drift measured over the grit lattices is below 1.6.
+		constexpr float on_step_tolerance_factor = 2.0f;
+
 		// Snaps `value` onto the lattice `min` plus a multiple of `step`, per
-		// `mode`. A non-positive `step` is the scale-zero identity transform,
-		// so a grit scale of 0 leaves every field unchanged.
+		// `mode`. A value that already lies on a step, within rounding error, is
+		// returned unchanged, so that rounding never moves it down a step. Where
+		// the tolerance reaches half a step, `float` cannot resolve the lattice,
+		// and every value is returned unchanged. A non-positive `step` is the
+		// scale-zero identity transform, so a grit scale of 0 leaves every field
+		// unchanged.
 		[[nodiscard]] inline float quantize(float value, float min, float step, SteppingMode mode) noexcept
 		{
 			if (step <= 0.0f)
 				return value;
 			const float units = (value - min) / step;
+			const float magnitude = std::max(std::abs(value), std::abs(min));
+			const float tolerance = on_step_tolerance_factor * std::numeric_limits<float>::epsilon() * magnitude / step;
+			if (std::abs(units - std::round(units)) <= tolerance)
+				return value;
 			const float stepped = mode == SteppingMode::round ? std::round(units) : std::floor(units);
 			return min + stepped * step;
 		}
