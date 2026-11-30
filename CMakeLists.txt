@@ -33,6 +33,8 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 option(GLIRPS_BUILD_EXAMPLES "Build the examples" ${glirps_build_examples_default})
 
+option(GLIRPS_BUILD_GOLDEN "Add glirps::golden, the golden render checks for consumers" OFF)
+
 if(GLIRPS_ENABLE_TSAN AND WIN32)
 	message(FATAL_ERROR "GLIRPS_ENABLE_TSAN is not supported on Windows: LLVM provides no ThreadSanitizer runtime for it.")
 endif()
@@ -159,6 +161,26 @@ if(GLIRPS_ENABLE_TSAN)
 	target_compile_features(glirps_tsan PRIVATE cxx_std_23)
 	target_compile_options(glirps_tsan PRIVATE ${glirps_compile_options} -fsanitize=thread)
 	target_link_options(glirps_tsan PUBLIC -fsanitize=thread)
+endif()
+
+# The golden render checks, for consumers and the tests. Headers only, so their
+# code is compiled as part of the target that links them, with its flags. They
+# are not installed.
+if(GLIRPS_BUILD_GOLDEN OR GLIRPS_BUILD_TESTS)
+	add_library(glirps_golden INTERFACE)
+	add_library(glirps::golden ALIAS glirps_golden)
+	target_sources(glirps_golden
+		INTERFACE
+			FILE_SET HEADERS
+			BASE_DIRS golden/include
+			FILES
+				golden/include/glirps_golden/golden.hpp
+				golden/include/glirps_golden/detail/cases.hpp
+				golden/include/glirps_golden/detail/program_builder.hpp
+				golden/include/glirps_golden/detail/render.hpp)
+	target_link_libraries(glirps_golden INTERFACE glirps::glirps)
+	target_compile_features(glirps_golden INTERFACE cxx_std_23)
+	set_property(TARGET glirps_golden PROPERTY VERIFY_INTERFACE_HEADER_SETS ON)
 endif()
 
 # Documentation target, only when this is the top-level project and Doxygen is

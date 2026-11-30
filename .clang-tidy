@@ -32,7 +32,7 @@ Checks: >-
 # Empty, so that findings do not fail clang-tidy. Errors still do.
 WarningsAsErrors: ''
 # The project's own headers.
-HeaderFilterRegex: '(include[/\\]glirps|src[/\\]impl|tests[/\\]support|examples|extras[/\\]js[/\\]native)[/\\]'
+HeaderFilterRegex: '(include[/\\]glirps|golden[/\\]include|src[/\\]impl|tests[/\\]support|examples|extras[/\\]js[/\\]native)[/\\]'
 CheckOptions:
   readability-identifier-naming.NamespaceCase: lower_case
   readability-identifier-naming.ClassCase: CamelCase

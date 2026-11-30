@@ -146,5 +146,6 @@ The GLIRPS API uses `glirps::shims::Span` and `glirps::shims::Array` in place of
 - [Parameter blocks](parameter-blocks.md): what one effective tick produces, and how it is produced.
 - [The block renderer](block-renderer.md): rendering one chip's worth of voices directly, without tables, pools, or a mixer.
 - [The mixer stage](mixer.md): how rendered instances reach the output buffer, and what a consumer mixer is responsible for.
+- [Golden render checks](golden-checks.md): checking your own build of the library against the hashes that CI uses.
 
 The TypeScript API for the browser has [its own reference](https://ec36339.github.io/glirps/js/).
