@@ -282,6 +282,31 @@ jobs:
         working-directory: extras/js
         run: ctest --preset wasm -R '^package-browser$' --no-tests=error --verbose
 
+  # clang-format on the C++ files that a pull request adds or modifies. Findings
+  # are reported and do not fail the job. A push has nothing to compare with.
+  format:
+    name: Check formatting
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-24.04
+    steps:
+      # The head of the pull request, not its merge with the base, which would
+      # also hold files that only the base changed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-clang
+
+      - name: Install clang-format 22
+        run: sudo apt-get install -y clang-format-22
+
+      # On a push, the base is the commit itself, so no file has changed.
+      - name: Check changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: bash .github/scripts/check-format.sh "$BASE_SHA"
+
   # Text-only runs: the builds of this commit must have succeeded.
   earlier-builds:
     name: Earlier build results
@@ -306,7 +331,7 @@ jobs:
   repository:
     name: Repository hygiene
     if: ${{ !cancelled() }}
-    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, earlier-builds]
+    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, format, earlier-builds]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -376,7 +401,8 @@ jobs:
   ci-result:
     name: CI Result
     if: always()
-    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, earlier-builds, repository]
+    needs:
+      [debug, release, tsan, core, consumers, examples, docs, javascript, format, earlier-builds, repository]
     runs-on: ubuntu-24.04
     steps:
       - name: Check job results
@@ -390,6 +416,7 @@ jobs:
           EXAMPLES: ${{ needs.examples.result }}
           DOCS: ${{ needs.docs.result }}
           JAVASCRIPT: ${{ needs.javascript.result }}
+          FORMAT: ${{ needs.format.result }}
           EARLIER_BUILDS: ${{ needs.earlier-builds.result }}
           REPOSITORY: ${{ needs.repository.result }}
         run: |
@@ -406,6 +433,7 @@ jobs:
               "tsan:$builds:$TSAN" "core:$builds:$CORE" \
               "consumers:$builds:$CONSUMERS" "examples:$builds:$EXAMPLES" \
               "docs:$builds:$DOCS" "javascript:$builds:$JAVASCRIPT" \
+              "format:$builds:$FORMAT" \
               "earlier-builds:$earlier:$EARLIER_BUILDS" "repository:success:$REPOSITORY"; do
             IFS=: read -r name expected result <<<"$entry"
             if [ "$result" != "$expected" ]; then
