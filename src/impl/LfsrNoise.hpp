@@ -1,11 +1,16 @@
 #pragma once
 
+#include "VariationRng.hpp"
 #include "glirps/constants.hpp"
 
 #include <cstdint>
 
 namespace glirps::impl
 {
+	// Gives the noise register's starting state a draw of its own, apart from
+	// the other random values drawn from the same seed.
+	inline constexpr std::uint64_t noise_seed_salt = 0xd1b54a32d192ed03ULL;
+
 	// 23-bit linear feedback shift register noise generator reproducing the
 	// MOS 6581 noise source. The register shifts on the rising edge of bit 19
 	// of the oscillator's phase accumulator, so the noise is pitched rather
@@ -19,10 +24,11 @@ namespace glirps::impl
 		{
 		}
 
-		// Constructs with a non-zero seed. All zero is an absorbing state and
-		// is unreachable from a non-zero seed.
-		explicit LfsrNoise(std::uint32_t seed) noexcept
-			: register_(seed & register_mask)
+		// Starts the register from a mix of the whole `seed`, so every bit of
+		// the seed can change it, and similar seeds give unrelated states. All
+		// zero is an absorbing state, so a mix that gives it is replaced by 1.
+		explicit LfsrNoise(std::uint64_t seed) noexcept
+			: register_(static_cast<std::uint32_t>(VariationRng(seed ^ noise_seed_salt).next()) & register_mask)
 		{
 			if (register_ == 0)
 				register_ = 1;

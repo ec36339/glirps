@@ -56,8 +56,8 @@ namespace glirps::impl
 		constexpr std::uint32_t min_bit_depth = 1;
 		constexpr std::uint32_t max_bit_depth = 24;
 
-		// Decorrelates the variation RNG's seed from the noise LFSR's, which
-		// truncates `instance_seed` to its low 32 bits directly.
+		// Decorrelates the variation RNG's seed from the noise register's,
+		// which has a salt of its own.
 		constexpr std::uint64_t variation_seed_salt = 0x2545f4914f6cdd1dULL;
 
 		// Decorrelates the seed of every random table value draw from both
@@ -1094,7 +1094,7 @@ namespace glirps::impl
 				clampToRange(voice.envelope.sustain_level, sustain_level_floor, sustain_level_ceiling));
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
-			render_slot.renderer->seedVoiceNoise(i, static_cast<std::uint32_t>(instance_seed));
+			render_slot.renderer->seedVoiceNoise(i, instance_seed);
 
 			// Applies ring-mod/hard-sync routing before the
 			// instance's first `evaluateTick`, so every render of the instance,

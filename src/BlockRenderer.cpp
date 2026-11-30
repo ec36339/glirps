@@ -45,7 +45,7 @@ namespace glirps::impl
 
 	void BlockRenderer::resetState() noexcept { impl_->chip.resetState(); }
 
-	void BlockRenderer::seedVoiceNoise(std::uint32_t voice_index, std::uint32_t seed) noexcept
+	void BlockRenderer::seedVoiceNoise(std::uint32_t voice_index, std::uint64_t seed) noexcept
 	{
 		impl_->chip.seedVoiceNoise(voice_index, seed);
 	}

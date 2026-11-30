@@ -69,7 +69,7 @@ A voice is one oscillator, one envelope, and one gain. Four parameters describe 
 
 Waveform changes are immediate steps with no smoothing.
 
-The noise register is clocked by the voice's own oscillator phase, so noise is pitched. Raising the pitch shifts the register faster and the noise gets brighter; lowering it gives a coarse rumble.
+The noise register is clocked by the voice's own oscillator phase, so noise is pitched. Raising the pitch shifts the register faster and the noise gets brighter; lowering it gives a coarse rumble. The register shifts 16 times per oscillator cycle at every [oversampling factor](block-renderer.md). Where it shifts more than once between two generated samples, the output skips the values in between.
 
 ### Frequency
 

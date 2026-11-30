@@ -42,7 +42,7 @@ There are two ways to change what the renderer sounds like, and they can be mixe
 | `blockRendererSetFilterCutoff`, `blockRendererSetFilterSaturation` | Only the [cutoff, or only the saturation](chip-instance.md#the-shared-filter) |
 | `blockRendererSetOutputGain` | The shared [output gain](chip-instance.md#output-gain-and-level) |
 
-Frequencies are in hertz. [`frequencyHertz`](../include/glirps/frequency.hpp) converts a note and cents to hertz. Ranges are the ones in [parameter blocks](parameter-blocks.md#contents); treat them as preconditions of the setters.
+Frequencies are in hertz. [`frequencyHertz`](../include/glirps/frequency.hpp) converts a note and cents to hertz. Ranges are the ones in [parameter blocks](parameter-blocks.md#contents); treat them as preconditions of the setters. As a safeguard, the setters limit a frequency above the higher of half the sample rate and 8000 Hz to that value, and to the sample rate times the oversampling factor if that is lower. A NaN frequency counts as 0.
 
 `blockRendererSetFilter` selects a single response. To sum several responses, apply a [parameter block](parameter-blocks.md), whose filter modes are a set.
 

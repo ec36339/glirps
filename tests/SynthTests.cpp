@@ -3,6 +3,7 @@
 #include "glirps/GritProfile.hpp"
 #include "glirps/constants.hpp"
 #include "glirps/frequency.hpp"
+#include "glirps/glirps_render.hpp"
 #include "impl/BlockRenderer.hpp"
 #include "impl/DenormalGuard.hpp"
 #include "impl/Mixer.hpp"
@@ -24,6 +25,7 @@
 #include <functional>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -1829,6 +1831,103 @@ TEST(SynthTests, TwoRendersAtOneSeedAreIdentical_DifferentSeedsDiffer)
 	// ASSERT
 	EXPECT_EQ(first_at_seed_a, second_at_seed_a);
 	EXPECT_NE(first_at_seed_a, at_seed_b);
+}
+
+// Every bit of the 64-bit seed reaches the noise. The program has no scale and
+// no tables, so the seed changes nothing but the noise.
+TEST(SynthTests, Noise_AnySingleSeedBit_ChangesOutput)
+{
+	// ARRANGE
+	constexpr std::uint64_t base_seed = 0x0123456789abcdefULL;
+	const std::vector<float> at_base_seed = renderNoiseAtSeed(base_seed);
+
+	// ACT and ASSERT
+	for (std::uint32_t bit = 0; bit < 64; ++bit)
+		EXPECT_NE(renderNoiseAtSeed(base_seed ^ (std::uint64_t{1} << bit)), at_base_seed) << "bit " << bit;
+}
+
+TEST(SynthTests, Noise_SeedsDifferingAboveBit22OrZeroAndOne_ChangesOutput)
+{
+	EXPECT_NE(renderNoiseAtSeed(0), renderNoiseAtSeed(1));
+	EXPECT_NE(renderNoiseAtSeed(0), renderNoiseAtSeed(1ULL << 23));
+	EXPECT_NE(renderNoiseAtSeed(5), renderNoiseAtSeed(5 + (1ULL << 23)));
+	EXPECT_NE(renderNoiseAtSeed(5), renderNoiseAtSeed(5 + (1ULL << 32)));
+	EXPECT_NE(renderNoiseAtSeed(5), renderNoiseAtSeed(0xffffffffff800005ULL));
+}
+
+namespace
+{
+	// Renders what `renderNoiseAtSeed(seed)` renders, but with a block
+	// renderer set to the program's base values. Without `reseed`,
+	// `blockRendererConfigureVoice` takes `seed`. With it, that call takes
+	// another seed, and `blockRendererSeedVoiceNoise` then takes `*reseed`.
+	std::vector<float> renderBlockRendererNoise(std::uint64_t seed, std::optional<std::uint32_t> reseed = std::nullopt)
+	{
+		glirps::test_support::TestProgramStorage program_storage;
+		const glirps::SoundProgram program = sustainedTriangleProgram(program_storage);
+		const glirps::VoiceProgram& voice = program_storage.voice_storage.at(0);
+
+		const glirps::BlockRendererCreateResult created
+			= glirps::blockRendererCreate(test_sample_rate_hz_synth, glirps::default_oversampling_factor);
+		EXPECT_TRUE(created);
+		glirps::BlockRendererHandle renderer = created.renderer;
+		// Gates off, as the synth does before it starts an instance.
+		glirps::blockRendererResetState(renderer);
+		glirps::blockRendererSetVoiceEnvelopeSeconds(renderer,
+			0,
+			voice.envelope.attack_seconds,
+			voice.envelope.decay_seconds,
+			voice.envelope.release_seconds,
+			voice.envelope.sustain_level);
+		glirps::blockRendererConfigureVoice(renderer,
+			0,
+			glirps::Waveform::noise,
+			glirps::frequencyHertz(program.base_pitch),
+			voice.pulse_width,
+			voice.gain,
+			reseed.has_value() ? ~seed : seed);
+		if (reseed.has_value())
+			glirps::blockRendererSeedVoiceNoise(renderer, 0, *reseed);
+		// A program filters through lowpass by default; a renderer does not
+		// filter until it is told to.
+		glirps::blockRendererSetFilter(renderer,
+			program.filter.cutoff_hz,
+			program.filter.resonance_q,
+			glirps::FilterMode::lowpass,
+			program.filter.saturation);
+		glirps::blockRendererSetOutputGain(renderer, program.output_gain);
+		glirps::blockRendererSetGate(renderer, 0, true);
+
+		// As long as the render of `renderNoiseAtSeed`.
+		std::vector<float> output(std::size_t{4} * glirps::sub_block_frame_count);
+		glirps::blockRendererRender(renderer, glirps::shims::toSpan(output));
+		glirps::blockRendererDestroy(renderer);
+		return output;
+	}
+}
+
+// One seed value gives the same noise through the synth and through the block
+// renderer, sample for sample.
+TEST(SynthTests, Noise_SameSeed_MatchesBlockRenderer)
+{
+	constexpr std::array<std::uint64_t, 6> seeds{0,
+		5,
+		0xffffffffULL,
+		5 + (1ULL << 32),
+		0x0123456789abcdefULL,
+		std::numeric_limits<std::uint64_t>::max()};
+	for (const std::uint64_t seed : seeds)
+	{
+		SCOPED_TRACE(testing::Message() << "seed " << seed);
+		const std::vector<float> from_synth = renderNoiseAtSeed(seed);
+
+		EXPECT_EQ(renderBlockRendererNoise(seed), from_synth);
+		// `blockRendererSeedVoiceNoise` takes 32 bits.
+		if (seed <= std::numeric_limits<std::uint32_t>::max())
+			EXPECT_EQ(renderBlockRendererNoise(seed, static_cast<std::uint32_t>(seed)), from_synth);
+		// The comparison can tell seeds apart.
+		EXPECT_NE(renderBlockRendererNoise(seed ^ 1), from_synth);
+	}
 }
 
 // A released slot handed to a new instance renders byte-identically to a

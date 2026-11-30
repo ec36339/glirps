@@ -2,6 +2,7 @@
 
 #include "glirps/constants.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -14,6 +15,13 @@ namespace glirps::impl
 	// The accumulator bit whose rising edge clocks the noise register, as on
 	// the 6581.
 	inline constexpr std::uint32_t noise_clock_bit_mask = 1u << 19;
+	inline constexpr std::uint32_t noise_clock_period = noise_clock_bit_mask << 1;
+
+	// A frequency is limited to half the sample rate, but never to less than
+	// this, which lies above the reference chip's highest oscillator
+	// frequency.
+	inline constexpr float min_frequency_limit_hz = 8000.0f;
+	inline constexpr float nyquist_per_sample_rate = 0.5f;
 
 	// Initial pulse width (square wave).
 	inline constexpr float default_pulse_width = 0.5f;
@@ -27,7 +35,7 @@ namespace glirps::impl
 	// variable-width pulse. Advancing the phase is separate from reading the
 	// waveform, so the caller drives the phase at the generation rate and reads
 	// the selected waveform. `advance`'s return value reports the noise clock
-	// edge, keeping the oscillator and the noise register decoupled types
+	// edges, keeping the oscillator and the noise register decoupled types
 	// that a voice combines.
 	class Oscillator
 	{
@@ -40,36 +48,47 @@ namespace glirps::impl
 		explicit Oscillator(std::uint32_t sample_rate_hz,
 			std::uint32_t oversampling_factor = default_oversampling_factor) noexcept
 			: generation_rate_hz_(sample_rate_hz * oversampling_factor)
+			, frequency_limit_hz_(std::min(
+				  std::max(static_cast<float>(sample_rate_hz) * nyquist_per_sample_rate, min_frequency_limit_hz),
+				  static_cast<float>(generation_rate_hz_)))
 		{
 		}
 
 		// Sets the oscillator frequency. A frequency of zero holds the phase,
 		// so `advance` never reports a clock edge and the noise register is not
-		// clocked.
+		// clocked. A frequency above the higher of half the sample rate and
+		// `min_frequency_limit_hz` is limited to it, and to the generation
+		// rate if that is lower, so the phase moves at most one cycle per step.
+		// NaN counts as zero.
 		void setFrequency(float frequency_hz) noexcept
 		{
-			if (frequency_hz <= 0.0f)
+			if (std::isnan(frequency_hz) || frequency_hz <= 0.0f)
 			{
 				phase_increment_ = 0;
 				return;
 			}
-			phase_increment_ = static_cast<std::uint32_t>(std::lround(
-				frequency_hz / static_cast<float>(generation_rate_hz_) * static_cast<float>(oscillator_phase_span)));
+			phase_increment_ = static_cast<std::uint32_t>(std::lround(std::min(frequency_hz, frequency_limit_hz_)
+				/ static_cast<float>(generation_rate_hz_) * static_cast<float>(oscillator_phase_span)));
 		}
 
 		// Sets the pulse width (duty cycle) used by the pulse waveform.
 		void setPulseWidth(float duty) noexcept { pulse_width_ = duty; }
 
-		// Advances the phase by one sample and returns whether accumulator
-		// bit 19 rose from 0 to 1, which is the noise register's clock edge.
-		// With a held phase this returns false, since no edge occurred.
-		[[nodiscard]] bool advance() noexcept
+		// Advances the phase by one sample and returns how often accumulator
+		// bit 19 rose from 0 to 1 on the way, including between the phases
+		// before and after the step. Each rise is one clock edge of the noise
+		// register. With a held phase this returns 0.
+		[[nodiscard]] std::uint32_t advance() noexcept
 		{
 			const std::uint32_t previous = phase_;
 			const std::uint32_t next = phase_ + phase_increment_;
 			overflowed_ = next >= oscillator_phase_span;
 			phase_ = next & (oscillator_phase_span - 1);
-			return (previous & noise_clock_bit_mask) == 0 && (phase_ & noise_clock_bit_mask) != 0;
+			// Bit 19 rises half a period of the bit past each multiple of that
+			// period, so offsetting by half a period turns the rises into
+			// multiples. `next` has not wrapped.
+			return (next + noise_clock_bit_mask) / noise_clock_period
+				- (previous + noise_clock_bit_mask) / noise_clock_period;
 		}
 
 		// Returns whether the most recent `advance` wrapped the accumulator,
@@ -112,6 +131,7 @@ namespace glirps::impl
 
 	private:
 		std::uint32_t generation_rate_hz_ = 0;
+		float frequency_limit_hz_ = 0.0f;
 		std::uint32_t phase_ = 0;
 		std::uint32_t phase_increment_ = 0;
 		bool overflowed_ = false;

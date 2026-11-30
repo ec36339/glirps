@@ -58,7 +58,7 @@ namespace glirps::impl
 
 		// Reseeds one voice's noise register from `seed`, leaving every other
 		// voice field untouched.
-		void seedVoiceNoise(std::uint32_t voice_index, std::uint32_t seed) noexcept;
+		void seedVoiceNoise(std::uint32_t voice_index, std::uint64_t seed) noexcept;
 
 		// Configures one voice directly: waveform, frequency, pulse width, gain,
 		// and noise seed.
