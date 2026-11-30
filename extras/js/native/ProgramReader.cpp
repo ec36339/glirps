@@ -22,17 +22,19 @@ namespace glirps_js
 			}
 
 			[[nodiscard]] bool ok() const { return ok_; }
-			[[nodiscard]] bool atEnd() const { return next_ == values_.size(); }
+			[[nodiscard]] bool atEnd() const { return values_.empty(); }
 			void fail() { ok_ = false; }
 
 			double number()
 			{
-				if (!ok_ || next_ >= values_.size())
+				if (!ok_ || values_.empty())
 				{
 					fail();
 					return 0.0;
 				}
-				return values_[next_++];
+				const double value = values_.front();
+				values_ = values_.subspan(1);
+				return value;
 			}
 
 			// A value that converting to `float` is defined for.
@@ -85,8 +87,8 @@ namespace glirps_js
 			}
 
 		private:
+			// The values not read yet.
 			std::span<const double> values_;
-			std::size_t next_ = 0;
 			bool ok_ = true;
 		};
 
@@ -160,8 +162,8 @@ namespace glirps_js
 				if (!reader.ok())
 					return;
 			}
-			for (std::uint32_t i = 0; i < value_count; ++i)
-				storage->values[i] = readValue<Row>(reader);
+			for (glirps::TableValue<Row>& value : std::span(storage->values.get(), value_count))
+				value = readValue<Row>(reader);
 			if (!reader.ok())
 				return;
 

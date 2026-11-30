@@ -1,8 +1,12 @@
-// Serves a build folder to this computer only, for the browser test and the
-// listening page.
+// Serves a build folder to this computer only, for the browser test, the
+// listening page, and the API reference.
 //
 // Usage: node serve.mjs <folder> [port]
+//
+// It prints the address of the folder's listening page, if it has one, and else
+// of its `index.html`.
 
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
@@ -10,8 +14,10 @@ import { fileURLToPath } from 'node:url';
 
 // Set here, as the system's table can give a script the wrong type.
 const contentTypes = {
+	'.css': 'text/css; charset=utf-8',
 	'.html': 'text/html; charset=utf-8',
 	'.js': 'text/javascript; charset=utf-8',
+	'.json': 'application/json; charset=utf-8',
 	'.mjs': 'text/javascript; charset=utf-8',
 	'.wasm': 'application/wasm',
 };
@@ -46,5 +52,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		process.exit(2);
 	}
 	const server = await serve(folder, Number(port));
-	console.log(`http://localhost:${server.address().port}/listen/index.html`);
+	const listen = 'listen/index.html';
+	const page = existsSync(join(folder, listen)) ? listen : 'index.html';
+	console.log(`http://localhost:${server.address().port}/${page}`);
 }

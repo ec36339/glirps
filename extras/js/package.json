@@ -6,6 +6,7 @@
 	"type": "module",
 	"devDependencies": {
 		"@types/node": "26.6.11",
+		"typeref": "0.2.0",
 		"typescript": "7.0.2"
 	}
 }

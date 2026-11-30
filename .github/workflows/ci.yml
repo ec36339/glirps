@@ -179,8 +179,9 @@ jobs:
       - name: Run and check the output
         run: ctest --preset linux-release -R "^hello_wav_hash$" --no-tests=error
 
-  # The API reference and the guides. A Doxygen warning fails the build. The
-  # site of a pull request is a download only; `deploy` publishes `develop`.
+  # The C++ API reference and the guides, and under `js/` the TypeScript API
+  # reference. A Doxygen warning fails the build. The site of a pull request is
+  # a download only; `deploy` publishes `develop`.
   docs:
     name: Build documentation
     if: github.event.action != 'edited' || github.event.changes.base
@@ -214,6 +215,16 @@ jobs:
 
       - name: Build
         run: cmake --build --preset linux-package --target glirps_docs
+
+      - uses: ./.github/actions/setup-node
+
+      - name: Install the npm packages
+        working-directory: extras/js
+        run: npm ci --ignore-scripts
+
+      - name: Build the JavaScript API reference
+        working-directory: extras/js
+        run: node tools/build-docs.mjs ../../out/build/linux-package/docs/html/js
 
       - name: Attach the site to the run
         if: github.event_name == 'pull_request'
@@ -271,6 +282,62 @@ jobs:
         working-directory: extras/js
         run: ctest --preset wasm -R '^package-browser$' --no-tests=error --verbose
 
+      # Last, so that a failing check cannot keep a test from running. It needs
+      # the build, which creates the Emscripten sysroot.
+      - uses: ./.github/actions/setup-clang
+
+      - name: Install clang-tidy 22
+        run: sudo apt-get install -y clang-tidy-22
+
+      - name: Run clang-tidy on the binding
+        run: bash .github/scripts/check-tidy.sh --emscripten out/build/wasm extras/js/native
+
+  # clang-format on the C++ files that a pull request adds or modifies. Findings
+  # are reported and do not fail the job. A push has nothing to compare with.
+  format:
+    name: Check formatting
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-24.04
+    steps:
+      # The head of the pull request, not its merge with the base, which would
+      # also hold files that only the base changed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-clang
+
+      - name: Install clang-format 22
+        run: sudo apt-get install -y clang-format-22
+
+      # On a push, the base is the commit itself, so no file has changed.
+      - name: Check changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: bash .github/scripts/check-format.sh "$BASE_SHA"
+
+  # clang-tidy on every native C++ source file. Findings are reported and do not
+  # fail the job. The `javascript` job checks the sources of the binding.
+  tidy:
+    name: Static analysis
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-clang
+
+      - name: Install clang-tidy 22
+        run: sudo apt-get install -y clang-tidy-22
+
+      # A Debug build keeps the assertions, which tell the analyzer what holds.
+      - name: Configure
+        run: cmake --preset linux-debug
+
+      - name: Run clang-tidy
+        run: bash .github/scripts/check-tidy.sh out/build/linux-debug src tests examples
+
   # Text-only runs: the builds of this commit must have succeeded.
   earlier-builds:
     name: Earlier build results
@@ -295,7 +362,7 @@ jobs:
   repository:
     name: Repository hygiene
     if: ${{ !cancelled() }}
-    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, earlier-builds]
+    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, format, tidy, earlier-builds]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -365,7 +432,8 @@ jobs:
   ci-result:
     name: CI Result
     if: always()
-    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, earlier-builds, repository]
+    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, format, tidy, earlier-builds,
+      repository]
     runs-on: ubuntu-24.04
     steps:
       - name: Check job results
@@ -379,6 +447,8 @@ jobs:
           EXAMPLES: ${{ needs.examples.result }}
           DOCS: ${{ needs.docs.result }}
           JAVASCRIPT: ${{ needs.javascript.result }}
+          FORMAT: ${{ needs.format.result }}
+          TIDY: ${{ needs.tidy.result }}
           EARLIER_BUILDS: ${{ needs.earlier-builds.result }}
           REPOSITORY: ${{ needs.repository.result }}
         run: |
@@ -395,6 +465,7 @@ jobs:
               "tsan:$builds:$TSAN" "core:$builds:$CORE" \
               "consumers:$builds:$CONSUMERS" "examples:$builds:$EXAMPLES" \
               "docs:$builds:$DOCS" "javascript:$builds:$JAVASCRIPT" \
+              "format:$builds:$FORMAT" "tidy:$builds:$TIDY" \
               "earlier-builds:$earlier:$EARLIER_BUILDS" "repository:success:$REPOSITORY"; do
             IFS=: read -r name expected result <<<"$entry"
             if [ "$result" != "$expected" ]; then

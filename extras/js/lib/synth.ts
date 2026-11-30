@@ -18,16 +18,15 @@ import { checkProgram } from './validate.js';
 const defaultOversampling = 4;
 const initialOutputGain = 0.5;
 
-/** Why a synth could not be created. */
-export type SynthErrorCode =
-	/** The wasm file could not be fetched. */
-	| 'wasmLoad'
-	/** The wasm file does not belong to this JavaScript. */
-	| 'wasmMismatch'
-	/** The worklet script could not be loaded. */
-	| 'workletLoad'
-	/** The engine could not be compiled or initialized. */
-	| 'engineStart';
+/**
+ * Why a synth could not be created.
+ *
+ * - `wasmLoad`: the wasm file could not be fetched.
+ * - `wasmMismatch`: the wasm file does not belong to this JavaScript.
+ * - `workletLoad`: the worklet script could not be loaded.
+ * - `engineStart`: the engine could not be compiled or initialized.
+ */
+export type SynthErrorCode = 'wasmLoad' | 'wasmMismatch' | 'workletLoad' | 'engineStart';
 
 /** A synth could not be created. */
 export class SynthError extends Error {
@@ -62,17 +61,18 @@ export interface Program {
 	readonly held: boolean;
 	/** Whether `dispose` was called. */
 	readonly disposed: boolean;
-	/** Frees the program. Sounds already started continue to play. */
+	/** Frees the program. Sounds already started, including those scheduled for later, still play. */
 	dispose(): void;
 }
 
 /** Options of the calls that can be scheduled. */
 export interface ScheduleOptions {
 	/**
-	 * When to make the call: a time of the audio context in seconds. Omitted or
-	 * past means as soon as possible. A start or a stop is made at the engine's
-	 * nearest block of 64 samples; a change to a playing sound's gate or
-	 * controls is then heard from its next base tick.
+	 * When to make the call: a time of the audio context in seconds, 0 or later.
+	 * Omitted or past means as soon as possible, but a call on a sound that has
+	 * not started waits for its start, except `stop` without `at`. A start or a
+	 * stop is made at the engine's nearest block of 64 samples; a change to a
+	 * playing sound's gate or controls is then heard from its next base tick.
 	 */
 	readonly at?: number;
 }
@@ -409,7 +409,7 @@ export class Synth {
 	/**
 	 * Loads a copy of a program. Rejects with a `ProgramError` if the program is
 	 * invalid, and with an `Error` if all 128 program slots are in use. The
-	 * slot of a disposed program is in use while sounds still play it.
+	 * slot of a disposed program is in use while sounds play it or wait to.
 	 */
 	async loadProgram(definition: SoundProgram): Promise<Program> {
 		const checked = checkProgram(definition);

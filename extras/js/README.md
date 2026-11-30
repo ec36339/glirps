@@ -35,7 +35,7 @@ drone.dispose();
 
 ## The API
 
-The doc comments describe it:
+The [API reference](https://ec36339.github.io/glirps/js/) of the `develop` branch is made from the doc comments in these files:
 
 | File | Content |
 | --- | --- |
@@ -50,10 +50,11 @@ Differences from the C++ library:
 
 - Names are in camel case, and no field needs a `has_` flag. Table, gate, and voice start times are in base ticks of 20 ms instead of subticks.
 - Programs are checked when they are loaded. Unknown fields are errors.
-- A sound that has finished is released at once, also a held one, so its gate cannot be opened again. `setGate` throws for a program with a timed gate.
+- A sound that has finished is released, also a held one, so its gate cannot be opened again. `setGate` throws for a program with a timed gate.
 - Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
 - The seed is 0 unless a start names one, and the gain of the master output starts at 0.5.
 - There is no onset delay. `StartOptions.at` and `Voice.startTick` serve most of its uses.
+- The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
 
 ## Timing
 
@@ -69,8 +70,8 @@ Two things give a sound its lo-fi character:
 
 | Setting | What it does |
 | --- | --- |
-| `Synth.setGritScale` | Scales the quantization of pitch, pulse width, gains, and filter settings, from 0 (none) to 1 (each program's `grit.bitDepths`) |
-| `grit.tickMultiplier` | How often a sound's parameters are updated: from 50 times a second at 1 to 800 times at 16 |
+| `Synth.setGritScale` | Scales the quantization of pitch, pulse width, gains, and filter settings, from 0 (none) to 1 (each program's `grit.bitDepths`; the gain of a voice has a fixed resolution) |
+| `grit.tickMultiplier` | How often a sound's parameters are computed: from 50 times a second at 1 to 800 times at 16 |
 
 For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Where updates come faster than blocks of 64 samples, the last one in a block wins.
 
@@ -140,3 +141,15 @@ To listen, build, then run in `extras/js`, and open the address it prints:
 ```
 node tools/serve.mjs ../../out/build/wasm
 ```
+
+## API reference
+
+To build the [API reference](https://ec36339.github.io/glirps/js/) as a website, run these in `extras/js`. This needs Node 26 and Git, but no Emscripten or CMake:
+
+```
+npm ci
+node tools/build-docs.mjs ../../out/js-docs
+node tools/serve.mjs ../../out/js-docs
+```
+
+Then open the address that the last command prints. The site works only over HTTP: if its files are opened directly, its search finds nothing.
