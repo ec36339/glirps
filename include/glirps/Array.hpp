@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 namespace glirps::shims
 {
@@ -21,6 +22,12 @@ namespace glirps::shims
 	/// `std::array`. It offers a subset of `std::array`'s interface; the
 	/// members it has match `std::array` in name and semantics. Standard-layout
 	/// and trivially copyable when `T` is.
+	///
+	/// It supports the tuple protocol, as `std::array` does, so structured
+	/// bindings such as `auto [x, y, z] = array;` name its values. `get<I>` is
+	/// found by argument-dependent lookup: call `get<I>(array)` without a
+	/// namespace, after `using std::get;` in code that also handles standard
+	/// types. `std::get<I>` does not accept an `Array`.
 	/// @ingroup shims
 	template<typename T, std::size_t N>
 	struct Array
@@ -130,4 +137,55 @@ namespace glirps::shims
 		/// @param value The value to store in each element.
 		constexpr void fill(const T& value) { std::fill(elements, elements + N, value); }
 	};
+
+	/// @tparam I Position of the value, checked at compile time.
+	/// @param array The array to read.
+	/// @return Reference to the value at `I`.
+	/// @relates Array
+	/// @ingroup shims
+	template<std::size_t I, typename T, std::size_t N>
+	[[nodiscard]] constexpr T& get(Array<T, N>& array) noexcept
+	{
+		static_assert(I < N, "Array index out of range.");
+		return array.elements[I];
+	}
+
+	/// @tparam I Position of the value, checked at compile time.
+	/// @param array The array to read.
+	/// @return Reference to the value at `I`.
+	/// @relates Array
+	/// @ingroup shims
+	template<std::size_t I, typename T, std::size_t N>
+	[[nodiscard]] constexpr const T& get(const Array<T, N>& array) noexcept
+	{
+		static_assert(I < N, "Array index out of range.");
+		return array.elements[I];
+	}
+
+	/// @tparam I Position of the value, checked at compile time.
+	/// @param array The temporary array to take the value from.
+	/// @return Rvalue reference to the value at `I`.
+	/// @relates Array
+	/// @ingroup shims
+	template<std::size_t I, typename T, std::size_t N>
+	[[nodiscard]] constexpr T&& get(Array<T, N>&& array) noexcept
+	{
+		static_assert(I < N, "Array index out of range.");
+		return std::move(array).elements[I];
+	}
 }
+
+/// @cond
+// The rest of the tuple protocol.
+template<typename T, std::size_t N>
+struct std::tuple_size<glirps::shims::Array<T, N>> : std::integral_constant<std::size_t, N>
+{
+};
+
+template<std::size_t I, typename T, std::size_t N>
+struct std::tuple_element<I, glirps::shims::Array<T, N>>
+{
+	static_assert(I < N, "Array index out of range.");
+	using type = T;
+};
+/// @endcond

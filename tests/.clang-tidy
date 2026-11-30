@@ -1,0 +1,7 @@
+# The tests use the checks of the root configuration, except:
+# - Magic numbers: test values read best where they are used.
+# - The static analyzer: it takes most of the run time on test files.
+InheritParentConfig: true
+Checks: >-
+  -clang-analyzer-*,
+  -cppcoreguidelines-avoid-magic-numbers

@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace
 {
@@ -62,6 +63,40 @@ static_assert(glirps::shims::Array<int, 3>::fromStdArray(std::array<int, 3>{{3, 
 static_assert(static_cast<std::array<int, 3>>(sample).front() == 7);
 static_assert(static_cast<std::array<int, 3>>(sample).back() == 9);
 static_assert(!std::is_convertible_v<glirps::shims::Array<int, 3>, std::array<int, 3>>);
+
+// The tuple protocol: `get` is found by argument-dependent lookup, also where
+// `std::get` is declared too.
+namespace
+{
+	constexpr int sumOfBindings()
+	{
+		const auto [first, second, third] = sample;
+		return first * 100 + second * 10 + third;
+	}
+
+	constexpr int sumAfterWriteThroughBinding()
+	{
+		glirps::shims::Array<int, 3> values = sample;
+		auto& [first, second, third] = values;
+		second = 1;
+		return values.at(0) + values.at(1) + values.at(2);
+	}
+
+	constexpr int sumOfSecondValues()
+	{
+		using std::get;
+		return get<1>(sample) + get<1>(std::array<int, 2>{{1, 2}});
+	}
+}
+static_assert(std::tuple_size_v<glirps::shims::Array<int, 3>> == 3);
+static_assert(std::is_same_v<std::tuple_element_t<2, glirps::shims::Array<float, 3>>, float>);
+static_assert(get<0>(sample) == 7 && get<2>(sample) == 9);
+static_assert(sumOfBindings() == 789);
+static_assert(sumAfterWriteThroughBinding() == 17);
+static_assert(sumOfSecondValues() == 10);
+static_assert(std::is_same_v<decltype(get<0>(std::declval<glirps::shims::Array<int, 3>&>())), int&>);
+static_assert(std::is_same_v<decltype(get<0>(std::declval<const glirps::shims::Array<int, 3>&>())), const int&>);
+static_assert(std::is_same_v<decltype(get<0>(std::declval<glirps::shims::Array<int, 3>&&>())), int&&>);
 
 TEST(ArrayTests, At_IndexNotLessThanSize_ThrowsOutOfRange)
 {
