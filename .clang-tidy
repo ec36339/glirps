@@ -1,0 +1,54 @@
+# Static analysis with clang-tidy 22. CI reports the findings without failing;
+# see `.github/scripts/check-tidy.sh`, which also runs locally. Coding rules
+# that no tool checks are in `CODING_RULES.md`.
+#
+# `tests/.clang-tidy` turns some checks off for the tests.
+#
+# Left out of the enabled families:
+# - `bugprone-easily-swappable-parameters`: flags most functions that take two
+#   numbers.
+# - `modernize-use-auto`, `modernize-use-trailing-return-type`: style that this
+#   project does not follow.
+# - `portability-avoid-pragma-once`: the headers use `#pragma once`.
+Checks: >-
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-const-correctness,
+  misc-misplaced-const,
+  misc-throw-by-value-catch-by-reference,
+  misc-unused-parameters,
+  misc-unused-using-decls,
+  modernize-*,
+  -modernize-use-auto,
+  -modernize-use-trailing-return-type,
+  performance-*,
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-identifier-naming
+# Empty, so that findings do not fail clang-tidy. Errors still do.
+WarningsAsErrors: ''
+# The project's own headers.
+HeaderFilterRegex: '(include[/\\]glirps|src[/\\]impl|tests[/\\]support|examples|extras[/\\]js[/\\]native)[/\\]'
+CheckOptions:
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: lower_case
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  # Names that the standard library asks for.
+  readability-identifier-naming.TypeAliasIgnoredRegexp: '^(value_type|result_type|type|propagate_on_container_.*)$'
+  readability-identifier-naming.FunctionCase: camelBack
+  # `PrintTo` is GoogleTest's. `gjs_` names are the exports of the wasm module.
+  readability-identifier-naming.FunctionIgnoredRegexp: '^(PrintTo|gjs_.*)$'
+  readability-identifier-naming.MethodCase: camelBack
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.ConstexprVariableCase: lower_case
+  readability-identifier-naming.GlobalConstantCase: lower_case
