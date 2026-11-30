@@ -58,14 +58,12 @@ set(glirps_test_sources
 	SynthInvalidValueTests.cpp)
 
 set(glirps_test_support_sources
-	support/golden_programs.cpp
 	support/ScopedAllocationCounter.cpp)
 
 set(glirps_test_support_headers
 	support/BlockRendererApiTestSupport.hpp
 	support/ChipInstanceTestAccess.hpp
 	support/EnvironmentTestSupport.hpp
-	support/golden_programs.hpp
 	support/ScopedAllocationCounter.hpp
 	support/SoundProgramTestSupport.hpp
 	support/SynthApiTestSupport.hpp)
@@ -87,6 +85,7 @@ target_include_directories(glirps_tests
 target_link_libraries(glirps_tests
 	PRIVATE
 		glirps::glirps
+		glirps::golden
 		GTest::gmock
 		GTest::gtest_main)
 
@@ -109,8 +108,11 @@ if(GLIRPS_ENABLE_TSAN)
 			${glirps_test_support_headers})
 	target_compile_options(glirps_tests_tsan PRIVATE ${glirps_compile_options} -fsanitize=thread)
 	target_link_options(glirps_tests_tsan PRIVATE -fsanitize=thread)
+	# The test helpers use headers of `glirps::golden`, which this target must
+	# not link: it would add the uninstrumented library.
 	target_include_directories(glirps_tests_tsan
 		PRIVATE
+			${PROJECT_SOURCE_DIR}/golden/include
 			${PROJECT_SOURCE_DIR}/src
 			${CMAKE_CURRENT_SOURCE_DIR}/support)
 	target_link_libraries(glirps_tests_tsan

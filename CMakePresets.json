@@ -97,6 +97,7 @@
 				"CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
 				"GLIRPS_BUILD_TESTS": "OFF",
 				"GLIRPS_BUILD_EXAMPLES": "OFF",
+				"GLIRPS_BUILD_GOLDEN": "OFF",
 				"GLIRPS_ENABLE_TSAN": "OFF",
 				"GLIRPS_INSTALL": "ON"
 			}
@@ -111,6 +112,7 @@
 				"CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
 				"GLIRPS_BUILD_TESTS": "OFF",
 				"GLIRPS_BUILD_EXAMPLES": "OFF",
+				"GLIRPS_BUILD_GOLDEN": "OFF",
 				"GLIRPS_ENABLE_TSAN": "OFF",
 				"GLIRPS_INSTALL": "ON"
 			}

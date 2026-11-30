@@ -147,6 +147,15 @@ jobs:
           cmake --build out/consumers/fetch_content
           out/consumers/fetch_content/consumer
 
+      # Run directly, not through ctest, so that a skipped comparison, which
+      # exits with 77, fails the step.
+      - name: Build and run the golden consumer
+        run: |
+          cmake -S tests/consumers/golden -B out/consumers/golden $CONSUMER_ARGS \
+            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++abi"
+          cmake --build out/consumers/golden
+          out/consumers/golden/golden_parity
+
       - name: Install the package
         run: |
           cmake --preset linux-package

@@ -102,6 +102,8 @@ On Linux, the program is `out/build/linux-release/examples/hello-wav/hello-wav`.
 
 Some tests compare rendered output with stored hashes. They run with Clang and libc++ on x86-64 Linux only. A failure prints the new hash. Change a stored hash only when the sound is meant to change, and say so in the pull request.
 
+To compare your own build of GLIRPS with these hashes, for example with your own compiler flags, see [golden render checks](docs/golden-checks.md).
+
 ### Thread sanitizer
 
 Run the ThreadSanitizer test:
@@ -120,6 +122,7 @@ ctest --preset linux-tsan -R "^glirps_tests_tsan$"
 | --- | --- | --- |
 | `GLIRPS_BUILD_TESTS` | `top-level` | Builds the tests. |
 | `GLIRPS_BUILD_EXAMPLES` | `top-level` | Builds the examples. |
+| `GLIRPS_BUILD_GOLDEN` | `OFF` | Adds `glirps::golden`, the [golden render checks](docs/golden-checks.md). Tests add it too. |
 | `GLIRPS_INSTALL` | `top-level` | Adds the install rules and the CMake package. |
 | `GLIRPS_WARNINGS_AS_ERRORS` | `top-level` | Treats warnings in GLIRPS's own targets as errors. |
 | `GLIRPS_ENABLE_TSAN` | `OFF` | Adds a ThreadSanitizer-instrumented library and, if tests are on, its test. Needs Clang; not available on Windows. |
