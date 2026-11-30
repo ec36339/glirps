@@ -45,7 +45,7 @@ namespace glirps::golden::detail
 		CaseSpec{.name = "triangle", .waveform = Waveform::triangle, .expected_hash = 0xff281a03cb65e087ULL},
 		CaseSpec{.name = "sawtooth", .waveform = Waveform::sawtooth, .expected_hash = 0x14bf96be5529e347ULL},
 		CaseSpec{.name = "pulse", .expected_hash = 0x1f3b1c5e1d4f8255ULL},
-		CaseSpec{.name = "noise", .waveform = Waveform::noise, .expected_hash = 0x18217ee32f583de2ULL},
+		CaseSpec{.name = "noise", .waveform = Waveform::noise, .expected_hash = 0x528e73e8cbcdd998ULL},
 		CaseSpec{.name = "ring_modulation",
 			.waveform = Waveform::triangle,
 			.feature = Feature::ring_modulation,

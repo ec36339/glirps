@@ -4,14 +4,21 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace
 {
 	constexpr std::uint32_t test_seed_lfsr_noise = 0x5a5au;
 	constexpr std::uint32_t lfsr_period = 8388607;
+
+	// The register `seed` starts with, as it is after one shift. The shift is
+	// reversible, so two seeds give equal values exactly if their registers
+	// start equal.
+	std::uint32_t firstShiftOf(std::uint64_t seed) { return glirps::impl::LfsrNoise(seed).shift(); }
 
 	// Renders `sample_count` noise samples at `frequency_hz` by driving one
 	// oscillator and one LFSR, counting sample-to-sample value changes in the
@@ -48,7 +55,7 @@ TEST(GlirpsLfsrNoiseTests, Shift_FromSeedUntilRepeat_PeriodIsMaximal)
 {
 	// ARRANGE
 	glirps::impl::LfsrNoise noise(test_seed_lfsr_noise);
-	const std::uint32_t start = test_seed_lfsr_noise & 0x7fffffu;
+	const std::uint32_t start = noise.shift();
 
 	// ACT
 	std::uint32_t state = start;
@@ -108,4 +115,42 @@ TEST(GlirpsLfsrNoiseTests, Sample_OverFullPeriod_HasZeroMeanAndReachesBothRails)
 	EXPECT_NEAR(mean, 0.0, 0.01 * glirps::full_scale);
 	EXPECT_FLOAT_EQ(low, -glirps::full_scale);
 	EXPECT_FLOAT_EQ(high, glirps::full_scale);
+}
+
+TEST(GlirpsLfsrNoiseTests, Seed_AnySingleBit_ChangesRegister)
+{
+	constexpr std::uint64_t base_seed = 0x0123456789abcdefULL;
+	for (std::uint32_t bit = 0; bit < 64; ++bit)
+		EXPECT_NE(firstShiftOf(base_seed), firstShiftOf(base_seed ^ (std::uint64_t{1} << bit))) << "bit " << bit;
+}
+
+// Seeds that used to give the same noise.
+TEST(GlirpsLfsrNoiseTests, Seed_DifferingAboveTheRegisterWidthOrZeroAndOne_ChangesRegister)
+{
+	constexpr std::array<std::pair<std::uint64_t, std::uint64_t>, 5> seed_pairs{
+		{{0, 1}, {0, 1u << 23}, {5, 5 + (1u << 23)}, {5, 5 + (1ULL << 32)}, {5, 0xffffffffff800005ULL}}};
+	for (const auto& [first, second] : seed_pairs)
+		EXPECT_NE(firstShiftOf(first), firstShiftOf(second)) << first << " and " << second;
+}
+
+// A seed used directly as the register put these pairs one clock apart.
+TEST(GlirpsLfsrNoiseTests, Seed_SmallSeeds_DoNotStartOneClockApart)
+{
+	constexpr std::array<std::pair<std::uint64_t, std::uint64_t>, 3> seed_pairs{{{1, 2}, {2, 4}, {100, 200}}};
+	for (const auto& [first, second] : seed_pairs)
+	{
+		glirps::impl::LfsrNoise one_clock_on(first);
+		one_clock_on.shift();
+		EXPECT_NE(one_clock_on.shift(), firstShiftOf(second)) << first << " and " << second;
+	}
+}
+
+// All zero never changes, so the register starts at 1 instead. The first seed
+// mixes to all zero and the second to 1.
+TEST(GlirpsLfsrNoiseTests, Seed_MixingToZero_StartsAtOne)
+{
+	constexpr std::uint64_t seed_mixing_to_zero = 0xb07dcc7451276ee8ULL;
+	constexpr std::uint64_t seed_mixing_to_one = 0x29830c35385ba4beULL;
+	EXPECT_EQ(firstShiftOf(seed_mixing_to_zero), 2u);
+	EXPECT_EQ(firstShiftOf(seed_mixing_to_one), 2u);
 }

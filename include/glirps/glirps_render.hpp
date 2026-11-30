@@ -113,7 +113,8 @@ namespace glirps
 	/// voice field untouched.
 	/// @param renderer The renderer owning the voice.
 	/// @param voice_index The voice to reseed.
-	/// @param seed The new noise seed.
+	/// @param seed The new noise seed. A value selects the same noise as the same value passed to
+	///   @ref blockRendererConfigureVoice, which takes 64 bits.
 	/// @ingroup blockRenderer
 	void
 	blockRendererSeedVoiceNoise(BlockRendererHandle renderer, std::uint32_t voice_index, std::uint32_t seed) noexcept;

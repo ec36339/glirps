@@ -13,15 +13,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 
 namespace glirps::impl
 {
 	// Defined in the test target.
 	struct ChipInstanceTestAccess;
-
-	// The 64-bit seed is truncated to the LFSR's 32-bit input width.
-	inline constexpr std::uint64_t seed_truncation_mask = std::numeric_limits<std::uint32_t>::max();
 
 	// Base of the exponent converting a decibel target to a linear factor:
 	// linear = dbfs_to_linear_base^(dbfs / decibel_amplitude_scale), the
@@ -83,7 +79,7 @@ namespace glirps::impl
 			for (std::uint32_t i = 0; i < max_voices_per_instance; ++i)
 			{
 				voices_.at(i).oscillator = Oscillator(sample_rate_hz, oversampling_factor);
-				voices_.at(i).noise = LfsrNoise(static_cast<std::uint32_t>(seed & seed_truncation_mask));
+				voices_.at(i).noise = LfsrNoise(seed);
 				voices_.at(i).envelope = Envelope(sample_rate_hz * oversampling_factor);
 				voices_.at(i).envelope.setRates(0, 0, 0, 1.0f);
 				voices_.at(i).envelope.setGate(true);
@@ -125,13 +121,13 @@ namespace glirps::impl
 			voice.pulse_width = pulse_width;
 			voice.gain_current = voice.gain_target = gain;
 			voice.gain_increment = 0.0f;
-			voice.noise = LfsrNoise(static_cast<std::uint32_t>(seed & seed_truncation_mask));
+			voice.noise = LfsrNoise(seed);
 			voice.active = true;
 		}
 
 		// Reseeds one voice's noise register from `seed`, leaving every
 		// other voice field untouched.
-		void seedVoiceNoise(std::uint32_t voice_index, std::uint32_t seed) noexcept
+		void seedVoiceNoise(std::uint32_t voice_index, std::uint64_t seed) noexcept
 		{
 			voices_.at(voice_index).noise = LfsrNoise(seed);
 		}

@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // Headless integration tests for voice configuration and rendering in
@@ -67,6 +69,50 @@ TEST(BlockRendererVoiceTests, RenderOne_FrequencySweep_ProducesNonSilentAudio)
 	EXPECT_GT(peakOf(samples), 0.0f);
 
 	glirps::blockRendererDestroy(renderer);
+}
+
+namespace
+{
+	// Renders one noise voice configured with `configure_seed` and, if given,
+	// reseeded with `reseed`.
+	std::vector<float> renderNoise(std::uint64_t configure_seed, std::optional<std::uint32_t> reseed = std::nullopt)
+	{
+		const glirps::BlockRendererCreateResult created
+			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
+		EXPECT_TRUE(created);
+		glirps::BlockRendererHandle renderer = created.renderer;
+		// High enough for the register to shift many times in the render.
+		glirps::blockRendererConfigureVoice(renderer, 0, glirps::Waveform::noise, 2000.0f, 0.5f, 1.0f, configure_seed);
+		if (reseed.has_value())
+			glirps::blockRendererSeedVoiceNoise(renderer, 0, *reseed);
+		glirps::blockRendererSetGate(renderer, 0, true);
+		std::vector<float> samples(std::size_t{glirps::sub_block_frame_count} * 16);
+		glirps::blockRendererRender(renderer, glirps::shims::toSpan(samples));
+		glirps::blockRendererDestroy(renderer);
+		return samples;
+	}
+}
+
+TEST(BlockRendererVoiceTests, ConfigureVoice_AnySingleSeedBit_ChangesNoise)
+{
+	const std::vector<float> at_base_seed = renderNoise(test_seed);
+	for (std::uint32_t bit = 0; bit < 64; ++bit)
+		EXPECT_NE(renderNoise(test_seed ^ (std::uint64_t{1} << bit)), at_base_seed) << "bit " << bit;
+}
+
+TEST(BlockRendererVoiceTests, SeedVoiceNoise_AnySingleSeedBit_ChangesNoise)
+{
+	constexpr auto base_seed = static_cast<std::uint32_t>(test_seed);
+	const std::vector<float> at_base_seed = renderNoise(test_seed, base_seed);
+	for (std::uint32_t bit = 0; bit < 32; ++bit)
+		EXPECT_NE(renderNoise(test_seed, base_seed ^ (1u << bit)), at_base_seed) << "bit " << bit;
+}
+
+// Both functions give the same noise for the same value.
+TEST(BlockRendererVoiceTests, SeedVoiceNoise_SameValueAsConfigureVoice_GivesSameNoise)
+{
+	for (const std::uint32_t seed : {0u, 1u, 5u, 0xffffffffu})
+		EXPECT_EQ(renderNoise(test_seed, seed), renderNoise(seed)) << seed;
 }
 
 // seedVoiceNoise reseeds one voice's LFSR independently of the others: two

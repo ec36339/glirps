@@ -31,7 +31,7 @@ There are two ways to change what the renderer sounds like, and they can be mixe
 | Function | What it sets |
 | --- | --- |
 | `blockRendererConfigureVoice` | [Waveform](chip-instance.md#waveform), [frequency](chip-instance.md#frequency), [pulse width](chip-instance.md#pulse-width), [gain](chip-instance.md#gain-and-the-envelope), and [noise seed](chip-instance.md#instance-determinism) of one voice. It also makes the voice take part in rendering |
-| `blockRendererSeedVoiceNoise` | The [noise seed](chip-instance.md#instance-determinism) of one voice, leaving everything else alone |
+| `blockRendererSeedVoiceNoise` | The [noise seed](chip-instance.md#instance-determinism) of one voice, leaving everything else alone. It takes 32 bits and `blockRendererConfigureVoice` takes 64. The same value gives the same noise through either |
 | `blockRendererSetVoiceFrequency` | The [frequency](chip-instance.md#frequency) of one voice, in hertz. Intended for sweeps |
 | `blockRendererSetGate` | The gate of one voice. The [envelope](chip-instance.md#gain-and-the-envelope) starts attack on gate on and release on gate off |
 | `blockRendererSetVoiceEnvelopeSeconds` | [Attack, decay, and release times](chip-instance.md#gain-and-the-envelope) in seconds, and the sustain level |
