@@ -203,7 +203,7 @@ Each value persists until it is overwritten or reset, or the instance expires. `
 
 Everything random in an instance comes from the seed it was started with:
 
-- The noise shift register's initial state. Every bit of the seed can change it, and all voices of an instance start from the same state. The register has 23 bits, so some seeds share a state.
+- The noise shift register's initial state.
 - The [seeded pitch variation](#frequency).
 - Every random table value, drawn once per pass through its table and redrawn on each new pass of a looping table, rather than once at the start.
 
