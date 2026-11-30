@@ -100,12 +100,17 @@ namespace glirps::impl
 	// of it, and the release silence threshold.
 	inline constexpr float attack_crossing_level = 0.99f;
 	inline constexpr float decay_proximity = 0.01f;
-	inline constexpr float decay_hold_ratio = 1.0f + decay_proximity;
+	// In `double`, so that the decay ends where its coefficient puts the crossing.
+	inline constexpr double decay_hold_ratio = 1.0 + static_cast<double>(decay_proximity);
 	inline constexpr float release_silence_level = 0.001f;
 
 	// ADSR envelope generator with linear attack, exponential decay and
 	// release, and sustain as a level rather than a rate. Gate on starts
 	// attack; gate off starts release from the current level.
+	//
+	// The level and its rates are `double`, and only the output is `float`. A
+	// long segment changes the level by less per sample than `float` can
+	// resolve, which would distort its duration or stall it.
 	class Envelope
 	{
 	public:
@@ -134,10 +139,10 @@ namespace glirps::impl
 			// Linear attack reaching `attack_crossing_level` at
 			// `attack_seconds`, so the attack duration matches the table
 			// directly.
-			attack_increment_ = attack_crossing_level / (attack.attack_seconds * static_cast<float>(sample_rate_hz_));
+			attack_increment_ = attackIncrement(attack.attack_seconds, sample_rate_hz_);
 			decay_coefficient_ = decayCoefficient(decay.decay_seconds, sustain_level, sample_rate_hz_);
 			release_coefficient_ = sustain_level <= 0.0f
-				? 0.0f
+				? 0.0
 				: releaseCoefficient(release.release_seconds, sustain_level, sample_rate_hz_);
 			sustain_level_ = sustain_level;
 			return true;
@@ -153,10 +158,10 @@ namespace glirps::impl
 			float sustain_level) noexcept
 		{
 			sustain_level = audibleSustainLevel(sustain_level);
-			attack_increment_ = attack_crossing_level / (attack_seconds * sample_rate_hz_);
+			attack_increment_ = attackIncrement(attack_seconds, sample_rate_hz_);
 			decay_coefficient_ = decayCoefficient(decay_seconds, sustain_level, sample_rate_hz_);
 			release_coefficient_
-				= sustain_level <= 0.0f ? 0.0f : releaseCoefficient(release_seconds, sustain_level, sample_rate_hz_);
+				= sustain_level <= 0.0f ? 0.0 : releaseCoefficient(release_seconds, sustain_level, sample_rate_hz_);
 			sustain_level_ = sustain_level;
 		}
 
@@ -180,7 +185,7 @@ namespace glirps::impl
 		{
 			gate_on_ = false;
 			phase_ = Phase::idle;
-			level_ = 0.0f;
+			level_ = 0.0;
 			sustain_level_ = 1.0f;
 		}
 
@@ -198,9 +203,9 @@ namespace glirps::impl
 				break;
 			case Phase::attack:
 				level_ += attack_increment_;
-				if (level_ >= 1.0f)
+				if (level_ >= 1.0)
 				{
-					level_ = 1.0f;
+					level_ = 1.0;
 					phase_ = Phase::decay;
 				}
 				break;
@@ -211,7 +216,7 @@ namespace glirps::impl
 					// A zero sustain decays toward silence; snap once the
 					// tail is inaudible so the envelope terminates instead of
 					// approaching zero asymptotically.
-					level_ = 0.0f;
+					level_ = 0.0;
 					phase_ = Phase::sustain;
 				}
 				else if (level_ <= sustain_level_ * decay_hold_ratio)
@@ -226,10 +231,10 @@ namespace glirps::impl
 			case Phase::release:
 				level_ *= release_coefficient_;
 				if (level_ < release_silence_level)
-					level_ = 0.0f;
+					level_ = 0.0;
 				break;
 			}
-			return level_;
+			return static_cast<float>(level_);
 		}
 
 		// True when idle or when release has reached silence. Idle counts
@@ -241,7 +246,7 @@ namespace glirps::impl
 			{
 				return true;
 			}
-			return phase_ == Phase::release && level_ == 0.0f;
+			return phase_ == Phase::release && level_ == 0.0;
 		}
 
 	private:
@@ -265,6 +270,18 @@ namespace glirps::impl
 			return sustain_level <= release_silence_level ? 0.0f : sustain_level;
 		}
 
+		// The length of a segment in samples.
+		static double spanSamples(float duration_seconds, std::uint32_t sample_rate_hz) noexcept
+		{
+			return static_cast<double>(duration_seconds) * static_cast<double>(sample_rate_hz);
+		}
+
+		// Per-sample increment of the linear attack.
+		static double attackIncrement(float attack_seconds, std::uint32_t sample_rate_hz) noexcept
+		{
+			return static_cast<double>(attack_crossing_level) / spanSamples(attack_seconds, sample_rate_hz);
+		}
+
 		// Exponential per-sample coefficient for the decay segment. Reaches
 		// within `decay_proximity` of a positive sustain level in
 		// `duration_seconds`. At or below a
@@ -272,11 +289,11 @@ namespace glirps::impl
 		// level, because `segmentCoefficient`'s ratio is `proximity * sustain /
 		// (1 - sustain)` and that is identically zero at a sustain of zero,
 		// which would collapse the whole decay to one sample.
-		static float
+		static double
 		decayCoefficient(float duration_seconds, float sustain_level, std::uint32_t sample_rate_hz) noexcept
 		{
 			if (sustain_level >= 1.0f)
-				return 0.0f;
+				return 0.0;
 			if (sustain_level <= 0.0f)
 			{
 				// Fall from full level to the release silence level over the
@@ -291,38 +308,36 @@ namespace glirps::impl
 		// `proximity` of its target level (as a fraction of the target) in
 		// `duration_seconds`. Decay approaches the sustain level, so the
 		// crossing is measured at `(1 + proximity) * sustain`.
-		static float segmentCoefficient(float duration_seconds,
+		static double segmentCoefficient(float duration_seconds,
 			float sustain_level,
 			float proximity,
 			std::uint32_t sample_rate_hz) noexcept
 		{
-			const float rate = static_cast<float>(sample_rate_hz);
-			const float span_samples = duration_seconds * rate;
 			// (level - sustain) after the segment is `proximity * sustain`, so
 			// the per-sample factor is the span root of that ratio, with the
 			// starting level taken as full scale (1.0).
-			const float ratio = proximity * sustain_level / (1.0f - sustain_level);
-			return std::pow(ratio, 1.0f / span_samples);
+			const auto sustain = static_cast<double>(sustain_level);
+			const double ratio = static_cast<double>(proximity) * sustain / (1.0 - sustain);
+			return std::pow(ratio, 1.0 / spanSamples(duration_seconds, sample_rate_hz));
 		}
 
 		// Exponential per-sample coefficient that reaches
 		// `release_silence_level` (absolute) in `duration_seconds` from the
 		// sustain level.
-		static float
+		static double
 		releaseCoefficient(float duration_seconds, float sustain_level, std::uint32_t sample_rate_hz) noexcept
 		{
-			const float rate = static_cast<float>(sample_rate_hz);
-			const float span_samples = duration_seconds * rate;
-			return std::pow(release_silence_level / sustain_level, 1.0f / span_samples);
+			return std::pow(static_cast<double>(release_silence_level) / static_cast<double>(sustain_level),
+				1.0 / spanSamples(duration_seconds, sample_rate_hz));
 		}
 
 		std::uint32_t sample_rate_hz_ = 0;
 		bool gate_on_ = false;
 		Phase phase_ = Phase::idle;
-		float level_ = 0.0f;
-		float attack_increment_ = 0.0f;
-		float decay_coefficient_ = 0.0f;
-		float release_coefficient_ = 0.0f;
+		double level_ = 0.0;
+		double attack_increment_ = 0.0;
+		double decay_coefficient_ = 0.0;
+		double release_coefficient_ = 0.0;
 		float sustain_level_ = 1.0f;
 	};
 }

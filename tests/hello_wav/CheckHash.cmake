@@ -4,7 +4,7 @@
 #
 # Run with -DHELLO_WAV=<executable> -DOUTPUT=<file> -P CheckHash.cmake.
 
-set(expected_sha256 "73cb2f51d759f2ffd3bcba962bdb72af0769c22e634890db1f56433f864c2e5f")
+set(expected_sha256 "240fda8f7e89dda79b424b8ce0297bb45d1e8b7b811db07afd8c68d1481a539e")
 
 foreach(variable IN ITEMS HELLO_WAV OUTPUT)
 	if(NOT DEFINED ${variable})
