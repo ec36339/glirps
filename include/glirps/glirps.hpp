@@ -213,8 +213,8 @@ namespace glirps
 		std::uint32_t onset_delay_base_ticks = 0,
 		ControlParams initial = {}) noexcept;
 
-	/// Returns true when every voice of the instance has finished, and for an
-	/// expired handle.
+	/// Returns true once the instance's gate has closed and every voice has
+	/// finished, and for an expired handle.
 	/// @param synth The synth owning the instance.
 	/// @param instance The instance to query.
 	/// @return Whether the instance has finished or its handle is expired.

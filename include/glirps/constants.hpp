@@ -22,9 +22,10 @@ namespace glirps
 	/// Base ticks per second.
 	inline constexpr std::uint32_t control_grid_base_rate_hz = 50;
 
-	/// Subticks per base tick. The subtick is the unit of every time
-	/// in a `SoundProgram`. With a power-of-two `tick_multiplier` up to this
-	/// value, every effective tick lands on a whole subtick.
+	/// Subticks per base tick. The subtick is the unit of the times
+	/// in a `SoundProgram`, except the envelope times, which are in seconds.
+	/// With a power-of-two `tick_multiplier` up to this value, every effective
+	/// tick lands on a whole subtick.
 	inline constexpr std::uint32_t subticks_per_base_tick = 16;
 
 	/// Render granularity. A parameter smoothing ramp completes in exactly one

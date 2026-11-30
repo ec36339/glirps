@@ -11,7 +11,11 @@ import {
 	type ValidationError,
 } from './program.js';
 
-/** What `validateProgram` returns. */
+/**
+ * What `validateProgram` returns. If `ok` is true, `program` is a copy of the
+ * checked program, without defaults filled in. Otherwise, `errors` says what
+ * is wrong. Some errors can hide others.
+ */
 export type ValidationResult =
 	| { readonly ok: true; readonly program: SoundProgram }
 	| { readonly ok: false; readonly errors: readonly ValidationError[] };

@@ -1,18 +1,22 @@
 // Sound programs, as the JavaScript API takes them. The C++ documentation of
 // `SoundProgram` describes how a synth plays one.
 
+/** Every `Waveform`. */
 export const waveforms = ['triangle', 'sawtooth', 'pulse', 'noise'] as const;
 /** The waveform of a voice's oscillator. */
 export type Waveform = (typeof waveforms)[number];
 
+/** Every `FilterMode`. */
 export const filterModes = ['lowpass', 'bandpass', 'highpass', 'notch'] as const;
 /** One response of the filter. */
 export type FilterMode = (typeof filterModes)[number];
 
+/** Every `InterpolationMode`. */
 export const interpolationModes = ['step', 'linear', 'catmullRom'] as const;
 /** How a table segment gets from one value to the next. */
 export type InterpolationMode = (typeof interpolationModes)[number];
 
+/** Every `SteppingMode`. */
 export const steppingModes = ['truncate', 'round'] as const;
 /** How the grit stage maps a value onto its steps. */
 export type SteppingMode = (typeof steppingModes)[number];
@@ -29,8 +33,9 @@ export interface SoundProgram {
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
 	/**
-	 * Degrees that the seed varies the pitch between: up to 12 integers from 0
-	 * to 11, in ascending order. Without them, the seed does not vary the pitch.
+	 * Degrees for the seeded variation of the pitch: up to 12 integers from 0
+	 * to 11, in ascending order. Seeds need not reach all of them. Without
+	 * them, the seed does not vary the pitch.
 	 */
 	readonly scale?: readonly number[];
 	/** When the sound's gate closes. */
@@ -69,7 +74,7 @@ export type Gate = 'held' | { readonly releaseTick: number };
 export interface GritProfile {
 	/**
 	 * How many times in each base tick of 20 ms the tables are evaluated and
-	 * the parameters updated, an integer from 1 to 16. Where updates come
+	 * the parameters computed, an integer from 1 to 16. Where updates come
 	 * faster than the engine's blocks of 64 samples, the last one in a block
 	 * wins. Default 1.
 	 */
@@ -126,14 +131,22 @@ export interface Voice {
 export interface Envelope {
 	/** The time to rise to 99% of full level, 0.002 to 8. Default 0.002. */
 	readonly attackSeconds?: number;
-	/** The time to fall to within 1% of the sustain level, 0.006 to 24. Default 0.006. */
+	/**
+	 * The time to fall to within 1% of the sustain level, 0.006 to 24. With a
+	 * sustain level that counts as 0, the time to fall to 0.001 of full level
+	 * (-60 dB). Default 0.006.
+	 */
 	readonly decaySeconds?: number;
 	/**
 	 * The level held while the gate stays on, 0 to 1. A level of 0.001 (-60 dB)
 	 * or less is silent and counts as 0. Default 1.
 	 */
 	readonly sustainLevel?: number;
-	/** The time to fall from the sustain level to silence, 0.006 to 24. Default 0.006. */
+	/**
+	 * How fast the level falls after the gate closes: the time from the sustain
+	 * level to silence, 0.006 to 24. From a higher level, it takes longer. With
+	 * a sustain level that counts as 0, the release is immediate. Default 0.006.
+	 */
 	readonly releaseSeconds?: number;
 }
 
@@ -180,6 +193,13 @@ export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
  * Values over time: either one segment written directly, or a list of 1 to 256
  * segments that follow each other without overlapping.
  *
+ * - One segment is written with the fields of `Segment`: `startTick`,
+ *   `values`, `intervalTicks`, and `mode`.
+ * - A list of segments is written as `segments`, without those four fields.
+ * - `loop` repeats the table: `true` from table time 0, which repeats any time
+ *   before the first segment too, and `{ fromTick }` from that time, which
+ *   must be before the table's end.
+ *
  * Before the first segment starts, the parameter keeps its base value, and an
  * accumulating table adds nothing. After the last one ends, its last value
  * stays, unless the table loops.
@@ -195,7 +215,7 @@ export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 	}
 ) & {
 	/**
-	 * Repeats the table: from its start, or from `fromTick`, which must be
+	 * Repeats the table: from table time 0, or from `fromTick`, which must be
 	 * before the table's end.
 	 */
 	readonly loop?: boolean | { readonly fromTick: number };
@@ -238,7 +258,9 @@ export interface FilterTables {
 
 /** The limits of a value that adds up. Each is optional. */
 export interface Bounds {
+	/** The lowest value. */
 	readonly min?: number;
+	/** The highest value. */
 	readonly max?: number;
 }
 
@@ -252,7 +274,7 @@ export interface ValidationError {
 
 /** A sound program was rejected. */
 export class ProgramError extends Error {
-	/** Everything that is wrong with the program. */
+	/** What is wrong with the program. Some errors can hide others. */
 	readonly errors: readonly ValidationError[];
 
 	constructor(errors: readonly ValidationError[]) {

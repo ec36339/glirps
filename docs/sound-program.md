@@ -23,7 +23,7 @@ The ranges below are what the library accepts. A consumer's authored format may 
 
 ### Time
 
-Every time in a sound program is in *subticks*: one subtick is `1 / subticks_per_base_tick`, that is 1/16, of a base tick.
+Every time in a sound program, except the envelope times in seconds, is in *subticks*: one subtick is `1 / subticks_per_base_tick`, that is 1/16, of a base tick.
 
 - **Instance time.** The parameter block with zero-based index `n`, counting every block emitted for the instance from the first, sits at instance time `n * 16 / tick_multiplier` subticks. Comparisons against program times are exact integer arithmetic, so a multiplier that is not a power of two is evaluated at its exact fractional time.
 - **Table time.** A `VoiceTables` table's time 0 is the later of its voice's `start_subtick` and the [onset](#time) set by the onset delay. The voice activates at the first block at or after that time. A `FilterTables` table runs on instance time directly.
@@ -106,7 +106,7 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | --- | --- | --- | --- |
 | `release_subtick` | subticks of instance time | absent (`has_release_subtick` false), or `>= 1` | Present: the gate is on for every block whose time is below this value, then releases. Absent: the gate is held by the consumer |
 
-`release_subtick` is not the length of the sound. It is when the release begins; the sound continues for the longest `release_seconds` among its voices after that.
+`release_subtick` is not the length of the sound. It is when the release begins; how long the sound continues after that depends on the [envelopes](chip-instance.md#gain-and-the-envelope) of its voices.
 
 ### `Table<Row>`
 

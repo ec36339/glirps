@@ -4,7 +4,9 @@ import type { BitDepths, Envelope, Filter, GritProfile, Pitch, Voice } from './p
 
 /** Both ends are included. */
 export interface ValueRange {
+	/** The lowest value in the range. */
 	readonly min: number;
+	/** The highest value in the range. */
 	readonly max: number;
 }
 
@@ -27,58 +29,74 @@ function frozen<T extends object>(object: T): T {
 
 const range = (min: number, max: number): ValueRange => ({ min, max });
 
-/** Every numeric range, for validation and for the controls of editors. */
+/**
+ * Every numeric range, for validation and for the controls of editors. Where a
+ * name does not say what a range is for:
+ *
+ * - `voices`: the number of voices.
+ * - `bitDepth`: each of the `BitDepths`.
+ * - `pulseWidth`: also the values of a pulse width table, and the bounds of its
+ *   delta.
+ * - `voiceGain`: also the values of a gain table.
+ * - `cutoffHz`: also the values of a cutoff table, and the live cutoff.
+ * - `resonanceQ`: also the values of a resonance table.
+ * - `arpeggio`, `pitchOffset`, `pitchSlide`, and `pulseWidthDelta`: the values
+ *   of the table of the same name.
+ * - `tick`: the time of a voice, a segment, or a loop.
+ * - `valuesPerTable`: counted over all segments of a table.
+ * - `scaleLength`: the number of degrees in `scale`.
+ * - `pitchCentsControl`, `gainMultiplier`, and `gritScale`: the live pitch and
+ *   gain controls, and the grit scale.
+ */
 export const limits: Readonly<Record<LimitName, ValueRange>> = frozen({
-	/** The number of voices. */
 	voices: range(1, 4),
 	semitone: range(0, 119),
 	cents: range(-1200, 1200),
 	outputGain: range(0, 1),
 	tickMultiplier: range(1, 16),
-	/** Each of the `BitDepths`. */
 	bitDepth: range(1, 24),
-	/** Also the values of a pulse width table, and its delta's bounds. */
 	pulseWidth: range(0, 1),
-	/** Also the values of a gain table. */
 	voiceGain: range(0, 1),
 	attackSeconds: range(0.002, 8),
 	decaySeconds: range(0.006, 24),
 	sustainLevel: range(0, 1),
 	releaseSeconds: range(0.006, 24),
-	/** Also the values of a cutoff table and the live cutoff. */
 	cutoffHz: range(20, 20000),
-	/** Also the values of a resonance table. */
 	resonanceQ: range(0.5, 20),
 	saturation: range(0, 1),
-	/** The values of the table of the same name. */
 	arpeggio: range(-120, 120),
 	pitchOffset: range(-120, 120),
 	pitchSlide: range(-4800, 4800),
 	pulseWidthDelta: range(-1, 1),
-	/** A voice's, a segment's, or a loop's time. */
 	tick: range(0, 30000),
 	releaseTick: range(1 / 16, 30000),
 	intervalTicks: range(1 / 16, 4095.9375),
 	segmentsPerTable: range(1, 256),
-	/** Counted over all segments of a table. */
 	valuesPerTable: range(1, 1024),
 	scaleDegree: range(0, 11),
-	/** The number of degrees in `scale`. */
 	scaleLength: range(0, 12),
 	oversampling: range(1, 16),
-	/** The live controls. */
 	pitchCentsControl: range(-4800, 4800),
 	gainMultiplier: range(0, 4),
 	gritScale: range(0, 1),
 });
 
-/** The default of every optional program field that has one. */
+/**
+ * Defaults of optional program fields. Those of `formatVersion`, `scale`, and
+ * the fields of tables are not included.
+ */
 export const defaults: {
+	/** The defaults of `SoundProgram.basePitch`. */
 	readonly basePitch: Required<Pitch>;
+	/** The defaults of `SoundProgram.grit`, with every one of its `bitDepths`. */
 	readonly grit: Required<Omit<GritProfile, 'bitDepths'>> & { readonly bitDepths: Required<BitDepths> };
+	/** The defaults of `SoundProgram.filter`, apart from its tables. */
 	readonly filter: Required<Omit<Filter, 'tables'>>;
+	/** The default of `SoundProgram.outputGain`. */
 	readonly outputGain: number;
+	/** The defaults of a voice's fields, apart from its envelope. */
 	readonly voice: Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startTick' | 'bypassFilter'>>;
+	/** The defaults of `Voice.envelope`. */
 	readonly envelope: Required<Envelope>;
 } = frozen({
 	basePitch: { semitone: 36, cents: 0 },

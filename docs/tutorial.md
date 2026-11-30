@@ -92,7 +92,7 @@ The program points to `voice`, which points to `chord` and `steps`. GLIRPS copie
 
 ## Start the sound
 
-`synthStart` returns a handle to the playing sound, or an error if the program is invalid or the pools are full. The seed drives every random value. Within one process, the same program and seed give the same samples.
+`synthStart` returns a handle to the playing sound, or an error if the program is invalid or the pools are full. The seed drives every random value. Within one process, the same program and seed give the same samples, if the settings and calls are the same too.
 
 ```cpp
 	const StartResult started = synthStart(synth, program, /*seed*/ 1);

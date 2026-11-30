@@ -98,7 +98,7 @@ A **handle** is an opaque value naming one object or one instance. A handle to a
 
 ## Determinism
 
-Every random value comes from a generator seeded by the seed given when the sound starts. Nothing reads a clock, an address, or an entropy source. Two renders of the same program with the same seed, in one process, are byte-identical.
+Every random value comes from a generator seeded by the seed given when the sound starts. Nothing reads a clock, an address, or an entropy source. Two renders of the same program with the same seed, in one process, are byte-identical if everything else is the same too: the configuration, the settings, and every call, in the same order and at the same points of the output.
 
 No guarantee is made across machines or compilers.
 
@@ -106,7 +106,7 @@ No guarantee is made across machines or compilers.
 
 The synthesis engine itself is character-neutral and runs at continuous resolution. All lo-fi character comes from one stage: after an effective tick is evaluated and before its parameter block is handed on, every numeric value is snapped onto a lattice whose step size comes from the grit profile's bit depths.
 
-A single **grit scale**, a property of the synth rather than of any one sound, interpolates that step size between full float resolution at 0 and the profile's own bit depths at 1. The consumer sets it with `synthSetGritScale`; values outside 0 to 1 are clamped. The default is 1, so every sound plays with its own profile. Setting the profile to reference-hardware values gives the reference character; relaxing them gives clean modern synthesis with no engine change.
+A single **grit scale**, a property of the synth rather than of any one sound, interpolates that step size between full float resolution at 0 and the profile's own bit depths at 1. The consumer sets it with `synthSetGritScale`; finite values outside 0 to 1 are clamped, and a value that is not finite counts as 0. The default is 1, so every sound plays with its own profile. Setting the profile to reference-hardware values gives the reference character; relaxing them gives clean modern synthesis with no engine change.
 
 Noise stays digital at every grit scale.
 
@@ -146,3 +146,5 @@ The GLIRPS API uses `glirps::shims::Span` and `glirps::shims::Array` in place of
 - [Parameter blocks](parameter-blocks.md): what one effective tick produces, and how it is produced.
 - [The block renderer](block-renderer.md): rendering one chip's worth of voices directly, without tables, pools, or a mixer.
 - [The mixer stage](mixer.md): how rendered instances reach the output buffer, and what a consumer mixer is responsible for.
+
+The TypeScript API for the browser has [its own reference](https://ec36339.github.io/glirps/js/).
