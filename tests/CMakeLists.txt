@@ -34,6 +34,7 @@ set(glirps_test_sources
 	ChipInstanceTests.cpp
 	ControlGridTests.cpp
 	DecimatorTests.cpp
+	EnvelopeAccuracyTests.cpp
 	EnvelopeCrossRateTests.cpp
 	EnvelopeTests.cpp
 	EnvironmentTests.cpp
