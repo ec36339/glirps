@@ -42,8 +42,9 @@ namespace glirps::test_support
 					{.min = 5.0f, .max = 5.0f}});
 		}
 
-		// Builds the program of `golden`.
-		SoundProgram makeProgram(TestProgramStorage& storage, const GoldenCase& golden)
+		// Sets everything in the program of `golden` that does not depend on its
+		// feature, except the voices.
+		void setBaseProgram(TestProgramStorage& storage, const GoldenCase& golden)
 		{
 			SoundProgram& program = storage.program;
 			program.grit.tick_multiplier = golden.tick_multiplier;
@@ -52,41 +53,96 @@ namespace glirps::test_support
 			program.gate.release_subtick = release_base_tick * subticks_per_base_tick;
 			// Seeded pitch variation, so different seeds sound different.
 			setScale(storage, {0, 2, 3, 5, 7, 8, 10});
+		}
 
+		VoiceProgram makeBaseVoice(Waveform waveform) noexcept
+		{
 			VoiceProgram voice;
-			voice.waveform = golden.waveform;
+			voice.waveform = waveform;
 			voice.pulse_width = 0.3f;
 			voice.envelope = EnvelopeSpec{.attack_seconds = 0.01f,
 				.decay_seconds = 0.05f,
 				.sustain_level = 0.6f,
 				.release_seconds = 0.08f};
-			std::vector<VoiceProgram> voices{voice};
+			return voice;
+		}
 
-			switch (golden.feature)
+		// Appends `source`, silenced, as a modulation source.
+		void addModulationSource(TestProgramStorage& storage, std::vector<VoiceProgram>& voices, VoiceProgram source)
+		{
+			source.gain = 0.0f;
+			source.tables.has_arpeggio = true;
+			source.tables.arpeggio = makeIntTable(storage, {19});
+			voices.push_back(source);
+		}
+
+		// Appends `dry` as a higher pulse voice that goes around the filter.
+		void addBypassVoice(TestProgramStorage& storage, std::vector<VoiceProgram>& voices, VoiceProgram dry)
+		{
+			dry.waveform = Waveform::pulse;
+			dry.bypass_filter = true;
+			dry.tables.has_arpeggio = true;
+			dry.tables.arpeggio = makeIntTable(storage, {24});
+			voices.push_back(dry);
+		}
+
+		void addVoiceTables(TestProgramStorage& storage, VoiceTables& tables)
+		{
+			tables.has_waveform = true;
+			tables.waveform = makeWaveformTable(storage, {Waveform::pulse, Waveform::sawtooth}, 0, 4);
+			tables.has_arpeggio = true;
+			tables.arpeggio
+				= makeIntTable(storage, {0, 4, 7}, 0, 2, {std::nullopt, ValueRange<std::int32_t>{.min = 2, .max = 5}});
+			tables.has_pitch_slide = true;
+			tables.pitch_slide = makeFloatTable(storage, {15.0f});
+			tables.has_pulse_width = true;
+			tables.pulse_width = makeFloatTable(storage, {0.1f, 0.5f, 0.8f}, 0, 3);
+			tables.has_gain = true;
+			tables.gain = makeFloatTable(storage, {1.0f, 0.4f}, 0, 5);
+			tables.has_gate = true;
+			tables.gate = makeBoolTable(storage, {true, true, true, false}, 0, 2);
+		}
+
+		void addPitchOffsetTable(TestProgramStorage& storage, VoiceTables& tables, InterpolationMode mode)
+		{
+			tables.has_pitch_offset = true;
+			tables.pitch_offset = makePitchOffsetTable(storage, mode);
+		}
+
+		void addCutoffTable(TestProgramStorage& storage, SoundProgram& program)
+		{
+			program.filter.tables.has_cutoff = true;
+			program.filter.tables.cutoff = makeFloatTable(storage, {500.0f, 2000.0f, 6000.0f}, 0, 4);
+		}
+
+		void addResonanceTable(TestProgramStorage& storage, SoundProgram& program)
+		{
+			program.filter.tables.has_resonance = true;
+			program.filter.tables.resonance = makeFloatTable(storage, {0.7f, 12.0f, 3.0f}, 0, 4);
+		}
+
+		// Adds `feature` to `program` and `voices`. `voices` holds only
+		// `base_voice`, which added voices start from.
+		void addFeature(TestProgramStorage& storage,
+			SoundProgram& program,
+			std::vector<VoiceProgram>& voices,
+			const VoiceProgram& base_voice,
+			Feature feature)
+		{
+			switch (feature)
 			{
 			case Feature::none:
 				break;
 			case Feature::ring_modulation:
-			case Feature::hard_sync:
-			{
-				// A second, silent voice as the modulation source.
-				VoiceProgram source = voice;
-				source.gain = 0.0f;
-				source.tables.has_arpeggio = true;
-				source.tables.arpeggio = makeIntTable(storage, {19});
-				voices.push_back(source);
-				if (golden.feature == Feature::ring_modulation)
-				{
-					voices.front().has_ring_mod_source = true;
-					voices.front().ring_mod_source = 1;
-				}
-				else
-				{
-					voices.front().has_hard_sync_source = true;
-					voices.front().hard_sync_source = 1;
-				}
+				addModulationSource(storage, voices, base_voice);
+				voices.front().has_ring_mod_source = true;
+				voices.front().ring_mod_source = 1;
 				break;
-			}
+			case Feature::hard_sync:
+				addModulationSource(storage, voices, base_voice);
+				voices.front().has_hard_sync_source = true;
+				voices.front().hard_sync_source = 1;
+				break;
 			case Feature::lowpass:
 				addFilter(program, {.lowpass = true});
 				break;
@@ -100,64 +156,43 @@ namespace glirps::test_support
 				addFilter(program, {.lowpass = false, .notch = true});
 				break;
 			case Feature::tables:
-			{
-				VoiceTables& tables = voices.front().tables;
-				tables.has_waveform = true;
-				tables.waveform = makeWaveformTable(storage, {Waveform::pulse, Waveform::sawtooth}, 0, 4);
-				tables.has_arpeggio = true;
-				tables.arpeggio = makeIntTable(storage,
-					{0, 4, 7},
-					0,
-					2,
-					{std::nullopt, ValueRange<std::int32_t>{.min = 2, .max = 5}});
-				tables.has_pitch_slide = true;
-				tables.pitch_slide = makeFloatTable(storage, {15.0f});
-				tables.has_pulse_width = true;
-				tables.pulse_width = makeFloatTable(storage, {0.1f, 0.5f, 0.8f}, 0, 3);
-				tables.has_gain = true;
-				tables.gain = makeFloatTable(storage, {1.0f, 0.4f}, 0, 5);
-				tables.has_gate = true;
-				tables.gate = makeBoolTable(storage, {true, true, true, false}, 0, 2);
+				addVoiceTables(storage, voices.front().tables);
 				addFilter(program, {.lowpass = true});
-				program.filter.tables.has_cutoff = true;
-				program.filter.tables.cutoff = makeFloatTable(storage, {500.0f, 2000.0f, 6000.0f}, 0, 4);
+				addCutoffTable(storage, program);
 				break;
-			}
 			case Feature::pitch_offset_step:
-			case Feature::pitch_offset_linear:
-			case Feature::pitch_offset_catmull_rom:
-			{
-				const InterpolationMode mode = golden.feature == Feature::pitch_offset_step ? InterpolationMode::step
-					: golden.feature == Feature::pitch_offset_linear                        ? InterpolationMode::linear
-																	 : InterpolationMode::catmull_rom;
-				voices.front().tables.has_pitch_offset = true;
-				voices.front().tables.pitch_offset = makePitchOffsetTable(storage, mode);
+				addPitchOffsetTable(storage, voices.front().tables, InterpolationMode::step);
 				break;
-			}
+			case Feature::pitch_offset_linear:
+				addPitchOffsetTable(storage, voices.front().tables, InterpolationMode::linear);
+				break;
+			case Feature::pitch_offset_catmull_rom:
+				addPitchOffsetTable(storage, voices.front().tables, InterpolationMode::catmull_rom);
+				break;
 			case Feature::pulse_width_delta:
 				voices.front().tables.has_pulse_width_delta = true;
 				voices.front().tables.pulse_width_delta = makeFloatTable(storage, {0.02f});
 				break;
 			case Feature::resonance_table:
 				addFilter(program, {.lowpass = true});
-				program.filter.tables.has_resonance = true;
-				program.filter.tables.resonance = makeFloatTable(storage, {0.7f, 12.0f, 3.0f}, 0, 4);
+				addResonanceTable(storage, program);
 				break;
 			case Feature::filter_routing:
-			{
 				addFilter(program, {.lowpass = true});
-				VoiceProgram dry = voice;
-				dry.waveform = Waveform::pulse;
-				dry.bypass_filter = true;
-				dry.tables.has_arpeggio = true;
-				dry.tables.arpeggio = makeIntTable(storage, {24});
-				voices.push_back(dry);
+				addBypassVoice(storage, voices, base_voice);
 				break;
 			}
-			}
+		}
 
+		// Builds the program of `golden`.
+		SoundProgram makeProgram(TestProgramStorage& storage, const GoldenCase& golden)
+		{
+			setBaseProgram(storage, golden);
+			const VoiceProgram base_voice = makeBaseVoice(golden.waveform);
+			std::vector<VoiceProgram> voices{base_voice};
+			addFeature(storage, storage.program, voices, base_voice, golden.feature);
 			setVoices(storage, std::move(voices));
-			return program;
+			return storage.program;
 		}
 	}
 
