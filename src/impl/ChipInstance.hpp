@@ -52,7 +52,7 @@ namespace glirps::impl
 		std::uint32_t ring_mod_source = invalid_voice;
 		std::uint32_t hard_sync_source = invalid_voice;
 
-		static constexpr std::uint32_t invalid_voice = static_cast<std::uint32_t>(-1);
+		static constexpr std::uint32_t invalid_voice = no_source_voice;
 	};
 
 	// A chip instance: up to `max_voices_per_instance` voices, one shared
@@ -222,17 +222,19 @@ namespace glirps::impl
 
 		// Enables ring modulation on `voice_index`: its output for its selected
 		// waveform is multiplied by the `source_index` voice's output for that
-		// voice's own selected waveform.
+		// voice's own selected waveform. An out-of-range `source_index` turns
+		// ring modulation off.
 		void setRingModSource(std::uint32_t voice_index, std::uint32_t source_index) noexcept
 		{
-			voices_.at(voice_index).ring_mod_source = source_index;
+			voices_.at(voice_index).ring_mod_source = validSourceOrNone(source_index);
 		}
 
 		// Enables hard sync on `voice_index`: its oscillator phase is reset by
-		// the `source_index` voice's oscillator overflow.
+		// the `source_index` voice's oscillator overflow. An out-of-range
+		// `source_index` turns hard sync off.
 		void setHardSyncSource(std::uint32_t voice_index, std::uint32_t source_index) noexcept
 		{
-			voices_.at(voice_index).hard_sync_source = source_index;
+			voices_.at(voice_index).hard_sync_source = validSourceOrNone(source_index);
 		}
 
 		// Routes one voice through the shared filter or around it.
@@ -441,6 +443,13 @@ namespace glirps::impl
 				current = std::min(current, target);
 			else if (increment < 0.0f)
 				current = std::max(current, target);
+		}
+
+		// `source_index` if it names a voice, otherwise `invalid_voice`.
+		// `advance` uses a stored source as an index without checking it.
+		static std::uint32_t validSourceOrNone(std::uint32_t source_index) noexcept
+		{
+			return source_index < max_voices_per_instance ? source_index : ChipVoice::invalid_voice;
 		}
 
 		// The voice's oscillator output for its configured waveform, or the

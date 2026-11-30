@@ -188,18 +188,24 @@ namespace glirps
 		float frequency_hz) noexcept;
 
 	/// Enables ring modulation on one voice from another voice's oscillator.
+	/// A `source_index` of `max_voices_per_instance` or above, such as `no_source_voice`, turns ring modulation
+	/// off for that voice.
 	/// @param renderer The renderer owning the voices.
 	/// @param voice_index The voice that is ring-modulated.
-	/// @param source_index The voice whose oscillator modulates it.
+	/// @param source_index The voice whose oscillator modulates it, or an out-of-range value to turn ring
+	///   modulation off.
 	/// @ingroup blockRenderer
 	void blockRendererSetRingModSource(BlockRendererHandle renderer,
 		std::uint32_t voice_index,
 		std::uint32_t source_index) noexcept;
 
 	/// Enables hard sync on one voice from another voice's oscillator overflow.
+	/// A `source_index` of `max_voices_per_instance` or above, such as `no_source_voice`, turns hard sync
+	/// off for that voice.
 	/// @param renderer The renderer owning the voices.
 	/// @param voice_index The voice that is synced.
-	/// @param source_index The voice whose oscillator overflow resets it.
+	/// @param source_index The voice whose oscillator overflow resets it, or an out-of-range value to turn hard
+	///   sync off.
 	/// @ingroup blockRenderer
 	void blockRendererSetHardSyncSource(BlockRendererHandle renderer,
 		std::uint32_t voice_index,

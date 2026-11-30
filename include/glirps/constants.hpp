@@ -37,4 +37,8 @@ namespace glirps
 
 	/// Upper bound on the voices one chip instance may hold.
 	inline constexpr std::uint32_t max_voices_per_instance = 4;
+
+	/// Source index that stands for no source: it turns off ring modulation or hard sync in
+	/// @ref blockRendererSetRingModSource and @ref blockRendererSetHardSyncSource.
+	inline constexpr std::uint32_t no_source_voice = 0xFFFFFFFFu;
 }

@@ -18,6 +18,8 @@ Creating, reconfiguring, and destroying can allocate, so a real-time consumer ca
 
 A block renderer always has `max_voices_per_instance` voices, which is 4, numbered from 0. Every `voice_index` argument must be below that. An out-of-range index terminates the program.
 
+The `source_index` argument of `blockRendererSetRingModSource` and `blockRendererSetHardSyncSource` is the exception. A value of `max_voices_per_instance` or above does not terminate the program. It turns that kind of routing off for the voice named by `voice_index`, and leaves its other routing alone. To say so in code, pass `no_source_voice`.
+
 Each voice is one oscillator, one envelope, and one gain, as described in [the chip instance manual](chip-instance.md#voices). All voices share one output gain and one filter, which each voice goes through or [bypasses](chip-instance.md#filter-routing).
 
 ## Driving it
