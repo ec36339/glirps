@@ -363,7 +363,7 @@ namespace glirps::impl
 					ChipVoice& voice = voices_.at(i);
 					if (!voice.active)
 						continue;
-					if (voice.oscillator.advance())
+					for (std::uint32_t edges = voice.oscillator.advance(); edges > 0; --edges)
 						voice.noise.shift();
 				}
 				for (std::uint32_t i = 0; i < voice_count_; ++i)

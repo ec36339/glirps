@@ -29,7 +29,7 @@ namespace
 		std::vector<float> buffer(sample_count);
 		for (float& sample : buffer)
 		{
-			if (oscillator.advance())
+			for (std::uint32_t edges = oscillator.advance(); edges > 0; --edges)
 				noise.shift();
 			sample = noise.sample();
 		}

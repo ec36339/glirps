@@ -18,6 +18,12 @@ namespace glirps::impl
 		// The chip's currently smoothed output gain, as a linear multiplier.
 		[[nodiscard]] static float outputGain(const ChipInstance& chip) noexcept { return chip.output_gain_current_; }
 
+		// A copy of one voice's noise register.
+		[[nodiscard]] static LfsrNoise voiceNoise(const ChipInstance& chip, std::uint32_t voice_index) noexcept
+		{
+			return chip.voices_.at(voice_index).noise;
+		}
+
 		// One voice's currently smoothed gain.
 		[[nodiscard]] static float voiceGain(const ChipInstance& chip, std::uint32_t voice_index) noexcept
 		{

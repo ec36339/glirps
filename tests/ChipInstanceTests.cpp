@@ -171,3 +171,26 @@ TEST(ChipInstanceTests, Ramps_ClampAtTarget_DoNotOvershootPastOneSubBlock)
 	EXPECT_NEAR(gain_after_two_sub_blocks, 0.2f, 0.0001f);
 	EXPECT_GE(gain_after_two_sub_blocks, 0.2f);
 }
+
+// A step that crosses several noise clock edges shifts the register once for
+// each.
+TEST(ChipInstanceTests, Advance_SeveralNoiseEdgesPerStep_ShiftsOncePerEdge)
+{
+	// ARRANGE: half a cycle per step, which crosses eight edges.
+	constexpr std::uint32_t sample_rate_hz = 65536;
+	constexpr std::uint32_t frame_count = 100;
+	constexpr std::uint32_t edges_per_step = 8;
+	glirps::impl::ChipInstance chip(sample_rate_hz, 1, 0x5a5au, 1);
+	chip.setVoice(0, glirps::Waveform::noise, 32768.0f, 0.5f, 1.0f, 0x5a5au);
+	glirps::impl::LfsrNoise expected = glirps::impl::ChipInstanceTestAccess::voiceNoise(chip, 0);
+
+	// ACT
+	for (std::uint32_t frame = 0; frame < frame_count; ++frame)
+		static_cast<void>(chip.advance());
+	for (std::uint32_t shift = 0; shift < frame_count * edges_per_step; ++shift)
+		expected.shift();
+
+	// ASSERT: the next shift of equal registers gives equal values.
+	glirps::impl::LfsrNoise actual = glirps::impl::ChipInstanceTestAccess::voiceNoise(chip, 0);
+	EXPECT_EQ(actual.shift(), expected.shift());
+}
