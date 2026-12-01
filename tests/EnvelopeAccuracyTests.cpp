@@ -171,7 +171,7 @@ TEST(EnvelopeAccuracyTests, Release_LongestDuration_FollowsTheExactCurve)
 TEST(EnvelopeAccuracyTests, SetRates_MatchesSetRatesInSecondsOfThePreset)
 {
 	for (const std::uint32_t rate_hz : generation_rates_hz)
-		for (std::uint32_t index = 0; index < glirps::impl::envelope_rate_preset_count; index += 5)
+		for (std::uint32_t index = 0; index < glirps::impl::envelope_rate_preset_count; ++index)
 		{
 			SCOPED_TRACE(testing::Message() << "preset " << index << " at " << rate_hz << " Hz");
 			// ARRANGE

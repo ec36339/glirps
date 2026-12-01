@@ -6,25 +6,38 @@
 
 namespace glirps::impl
 {
-	// The sixteen reference attack durations, exposed as named presets. Decay
-	// and release are exactly three times the attack entry of the same index.
+	// The sixteen attack durations of the reference chip, exposed as named
+	// presets: Table 2, "Envelope Rates", on page 5 of the MOS 6581 SID
+	// datasheet, copied as printed. Decay and release are exactly three times
+	// the attack entry of the same index, as in the datasheet's decay/release
+	// column.
+	//
+	// The datasheet gives the times for a nominal 1.0 MHz clock. A PAL machine
+	// (0.985 MHz) is about 1.5% slower and an NTSC one (1.023 MHz) about 2.2%
+	// faster. Measurements of real chips, as used by the reSID emulator, are
+	// within about 2% of the table, except index 0, which takes about 2.3 ms.
+	//
+	// Only the times match the chip, not the shapes. The chip's decay and
+	// release step at a fixed speed, so a decay to a high sustain level ends
+	// early. Here every duration is the time to reach its target, as
+	// `EnvelopeSpec` describes, whatever the levels.
 	inline constexpr float envelope_rate_multiplier = 3.0f;
 	inline constexpr float attack_0 = 0.002f;
-	inline constexpr float attack_1 = 0.00348f;
-	inline constexpr float attack_2 = 0.00604f;
-	inline constexpr float attack_3 = 0.0105f;
-	inline constexpr float attack_4 = 0.0183f;
-	inline constexpr float attack_5 = 0.0317f;
-	inline constexpr float attack_6 = 0.0552f;
-	inline constexpr float attack_7 = 0.0959f;
-	inline constexpr float attack_8 = 0.167f;
-	inline constexpr float attack_9 = 0.290f;
-	inline constexpr float attack_10 = 0.504f;
-	inline constexpr float attack_11 = 0.876f;
-	inline constexpr float attack_12 = 1.52f;
-	inline constexpr float attack_13 = 2.65f;
-	inline constexpr float attack_14 = 4.60f;
-	inline constexpr float attack_15 = 8.00f;
+	inline constexpr float attack_1 = 0.008f;
+	inline constexpr float attack_2 = 0.016f;
+	inline constexpr float attack_3 = 0.024f;
+	inline constexpr float attack_4 = 0.038f;
+	inline constexpr float attack_5 = 0.056f;
+	inline constexpr float attack_6 = 0.068f;
+	inline constexpr float attack_7 = 0.080f;
+	inline constexpr float attack_8 = 0.100f;
+	inline constexpr float attack_9 = 0.250f;
+	inline constexpr float attack_10 = 0.500f;
+	inline constexpr float attack_11 = 0.800f;
+	inline constexpr float attack_12 = 1.0f;
+	inline constexpr float attack_13 = 3.0f;
+	inline constexpr float attack_14 = 5.0f;
+	inline constexpr float attack_15 = 8.0f;
 
 	inline constexpr float decay_0 = envelope_rate_multiplier * attack_0;
 	inline constexpr float decay_1 = envelope_rate_multiplier * attack_1;
