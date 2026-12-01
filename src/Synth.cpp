@@ -97,8 +97,8 @@ namespace glirps::impl
 			return static_cast<float>(sample_rate_hz) * 0.5f;
 		}
 
-		// Returns `waveform`, or `Waveform::pulse` if it is not an enumerator.
-		[[nodiscard]] Waveform sanitizeWaveform(Waveform waveform) noexcept
+		// Returns true when `waveform` is a `Waveform` enumerator.
+		[[nodiscard]] bool isWaveformEnumerator(Waveform waveform) noexcept
 		{
 			switch (waveform)
 			{
@@ -106,9 +106,15 @@ namespace glirps::impl
 			case Waveform::sawtooth:
 			case Waveform::pulse:
 			case Waveform::noise:
-				return waveform;
+				return true;
 			}
-			return Waveform::pulse;
+			return false;
+		}
+
+		// Returns `waveform`, or `Waveform::pulse` if it is not an enumerator.
+		[[nodiscard]] Waveform sanitizeWaveform(Waveform waveform) noexcept
+		{
+			return isWaveformEnumerator(waveform) ? waveform : Waveform::pulse;
 		}
 
 		// The per-instance seeded pitch variation offset in semitones,
@@ -784,6 +790,14 @@ namespace glirps::impl
 			float pulse_width_offset = 0.0f;
 			// Multiplies the voice's evaluated gain.
 			float gain_multiplier = 1.0f;
+			// Replaces the voice's evaluated waveform while
+			// `waveform_active` is true.
+			Waveform waveform = Waveform::pulse;
+			bool waveform_active = false;
+			// Replaces the program's `bypass_filter` for the voice while
+			// `bypass_filter_active` is true.
+			bool bypass_filter = false;
+			bool bypass_filter_active = false;
 
 			// Applies `control`'s flagged fields, ignoring a non-finite value.
 			// With `honour_resets`, a field named in `reset_flags` is restored
@@ -804,6 +818,32 @@ namespace glirps::impl
 				else if ((control.flags & VoiceControlFlag::gain_multiplier) != 0
 					&& std::isfinite(control.gain_multiplier))
 					gain_multiplier = control.gain_multiplier;
+				if ((resets & VoiceControlFlag::waveform) != 0)
+					waveform_active = false;
+				else if ((control.flags & VoiceControlFlag::waveform) != 0 && isWaveformEnumerator(control.waveform))
+				{
+					waveform = control.waveform;
+					waveform_active = true;
+				}
+				if ((resets & VoiceControlFlag::bypass_filter) != 0)
+					bypass_filter_active = false;
+				else if ((control.flags & VoiceControlFlag::bypass_filter) != 0)
+				{
+					bypass_filter = control.bypass_filter;
+					bypass_filter_active = true;
+				}
+			}
+
+			// The voice's waveform, given its evaluated one.
+			[[nodiscard]] Waveform waveformOr(Waveform evaluated) const noexcept
+			{
+				return waveform_active ? waveform : evaluated;
+			}
+
+			// The voice's filter routing, given its authored one.
+			[[nodiscard]] bool bypassFilterOr(bool authored) const noexcept
+			{
+				return bypass_filter_active ? bypass_filter : authored;
 			}
 		};
 
@@ -818,7 +858,7 @@ namespace glirps::impl
 			float nyquist,
 			bool gate_on) noexcept
 		{
-			voice_block.waveform = state.waveform_current;
+			voice_block.waveform = external.waveformOr(state.waveform_current);
 			voice_block.frequency_hz = clampToRange(frequency, frequency_hz_floor, nyquist);
 			voice_block.pulse_width = clampToRange(state.pulse_width_current + external.pulse_width_offset,
 				pulse_width_floor,
@@ -1206,7 +1246,7 @@ namespace glirps::impl
 		{
 			VoiceParameters& base_voice = base_voices.subspan(i, 1).front();
 			const ExternalVoiceControl& external = control.external_voices.at(i);
-			base_voice.waveform = voice.waveform;
+			base_voice.waveform = external.waveformOr(voice.waveform);
 			base_voice.frequency_hz = assembleVoiceFrequency(program.base_pitch.semitone,
 				control.pitch_variation_semitones,
 				0,
@@ -1214,7 +1254,7 @@ namespace glirps::impl
 				control.external_pitch_cents + external.pitch_cents);
 			base_voice.pulse_width = voice.pulse_width + external.pulse_width_offset;
 			base_voice.gain = voice.gain * external.gain_multiplier;
-			base_voice.bypass_filter = voice.bypass_filter;
+			base_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
 			// Every voice gates on at start and renders from its program base
 			// values until a block replaces them, except a voice whose
 			// `start_subtick` is nonzero, which instead holds inactive (gated
@@ -1447,7 +1487,7 @@ namespace glirps::impl
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
 				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
-				block_voice.bypass_filter = voice.bypass_filter;
+				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
 			}
 
 			// Grit stage: quantizes every numeric field to the playing

@@ -5,6 +5,7 @@
 
 #include "Array.hpp"
 #include "FilterMode.hpp"
+#include "Waveform.hpp"
 #include "constants.hpp"
 
 #include <cstdint>
@@ -36,6 +37,10 @@ namespace glirps
 		inline static constexpr std::uint32_t pulse_width = 1U << 1;
 		/// `gain_multiplier` is applied: scales this voice's evaluated gain.
 		inline static constexpr std::uint32_t gain_multiplier = 1U << 2;
+		/// `waveform` is applied: overrides this voice's evaluated waveform.
+		inline static constexpr std::uint32_t waveform = 1U << 3;
+		/// `bypass_filter` is applied: overrides this voice's filter routing.
+		inline static constexpr std::uint32_t bypass_filter = 1U << 4;
 	};
 
 	/// External control of one voice, as one entry of `ControlParams::voices`.
@@ -60,6 +65,14 @@ namespace glirps
 		/// silences the voice without releasing its gate. Stacks with
 		/// `ControlParams::gain_multiplier`. A reset restores 1.
 		float gain_multiplier = 1.0f;
+		/// Waveform override, replacing the authored waveform or the current
+		/// value of a waveform table until a reset. A flagged value that is not
+		/// a `Waveform` enumerator is ignored.
+		Waveform waveform = Waveform::pulse;
+		/// Filter routing override, replacing the program's
+		/// `VoiceProgram::bypass_filter` until a reset: true routes the voice
+		/// around the shared filter, false through it.
+		bool bypass_filter = false;
 	};
 
 	/// The flagged external-control aggregate both `synthStart` and
