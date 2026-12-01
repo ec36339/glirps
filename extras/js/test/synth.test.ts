@@ -98,7 +98,7 @@ describe('sounds', () => {
 	for (const sampleRate of [44100, 48000, 96000]) {
 		test(`the gate keeps its time at ${sampleRate} Hz`, async () => {
 			// 50 ticks are one second.
-			const { samples } = await play(timed({}, 50), { sampleRate, seconds: 1.2 });
+			const { samples } = await play(timed({}, 800), { sampleRate, seconds: 1.2 });
 			assert.ok(peak(between(samples, 0.97, 0.99, sampleRate)) > 0.1);
 			assert.equal(peak(between(samples, 1.05, 1.2, sampleRate)), 0);
 		});
