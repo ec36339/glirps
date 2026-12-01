@@ -36,9 +36,9 @@ Per instance, per effective tick, in this order:
 
 1. **Evaluate every table** at its [table time](sound-program.md#time) for the block. Each segment steps or interpolates between its values. A random value is drawn at the first block of a [pass](glossary.md#pass) that uses it and kept for the rest of that pass.
 2. **Accumulate** `VoiceTables::pitch_slide`, in cents, and `VoiceTables::pulse_width_delta`, in duty, adding each one's current value once per effective tick. Both carry across ticks and are clamped by `pitch_slide_bounds` and `pulse_width_delta_bounds` where present.
-3. **Assemble each voice's frequency** from `SoundProgram::base_pitch`, the pitch variation seeded against `SoundProgram::scale`, the current `VoiceTables::arpeggio` and `VoiceTables::pitch_offset` offsets, the accumulated slide, and any external `pitch_cents`.
+3. **Assemble each voice's frequency** from `SoundProgram::base_pitch`, the pitch variation seeded against `SoundProgram::scale`, the current `VoiceTables::arpeggio` and `VoiceTables::pitch_offset` offsets, the accumulated slide, and any external `pitch_cents` of the instance or the voice.
 4. **Resolve the gate**: the instance's own gate state, derived from `GateProgram::release_subtick` or held by the consumer, ANDed with the voice's `VoiceTables::gate` value when it has one.
-5. **Apply [external controls](chip-instance.md#external-per-tick-control)** to the shared fields: the cutoff override and the gain multiplier.
+5. **Apply [external controls](chip-instance.md#external-per-tick-control)**: the filter overrides and the gain multiplier to the shared fields, and each voice's pulse width offset, gain multiplier, waveform override and routing override to that voice. None of them changes table or accumulator state.
 6. **Quantize** every numeric value onto the grit lattice.
 7. **Clamp** every value to the ranges in the table above.
 
