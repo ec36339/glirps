@@ -5,14 +5,14 @@ import { Synth, waveforms, type Controls, type SoundInstance, type SoundProgram 
 const sounds: Record<string, SoundProgram> = {
 	'pluck': {
 		basePitch: { semitone: 48 },
-		gate: { releaseTick: 12 },
+		gate: { releaseSubtick: 192 },
 		voices: [{
 			waveform: 'sawtooth',
 			envelope: { decaySeconds: 0.4, sustainLevel: 0.2, releaseSeconds: 0.3 },
 		}],
 	},
 	'chord': {
-		gate: { releaseTick: 50 },
+		gate: { releaseSubtick: 800 },
 		voices: [48, 52, 55].map((semitone) => ({
 			waveform: 'pulse' as const,
 			pulseWidth: semitone / 160,
@@ -28,7 +28,7 @@ const sounds: Record<string, SoundProgram> = {
 		filter: {
 			resonanceQ: 6,
 			tables: {
-				cutoff: { values: [150, 2500, 150], intervalTicks: 60, mode: 'linear', loop: true },
+				cutoff: { values: [150, 2500, 150], intervalSubticks: 960, mode: 'linear', loop: true },
 			},
 		},
 		voices: [{ waveform: 'sawtooth', envelope: { attackSeconds: 0.05, releaseSeconds: 0.4 } }],
@@ -40,7 +40,7 @@ const sounds: Record<string, SoundProgram> = {
 			waveform: 'triangle',
 			envelope: { attackSeconds: 0.05, releaseSeconds: 0.4 },
 			tables: {
-				pitchOffset: { values: [0, 12, 7, 19, 0], intervalTicks: 40, mode: 'catmullRom', loop: true },
+				pitchOffset: { values: [0, 12, 7, 19, 0], intervalSubticks: 640, mode: 'catmullRom', loop: true },
 			},
 		}],
 	},
@@ -53,7 +53,8 @@ const sounds: Record<string, SoundProgram> = {
 			envelope: { attackSeconds: 0.05, releaseSeconds: 0.4 },
 			tables: {
 				pulseWidth: {
-					values: [0.08, 0.92, 0.08], intervalTicks: 75 + cents, mode: 'linear' as const, loop: true,
+					values: [0.08, 0.92, 0.08], intervalSubticks: 1200 + 16 * cents, mode: 'linear' as const,
+					loop: true,
 				},
 				pitchOffset: { values: [cents / 100] },
 			},
@@ -64,7 +65,7 @@ const sounds: Record<string, SoundProgram> = {
 		gate: 'held',
 		voices: [{
 			waveform: 'triangle',
-			tables: { gain: { values: [0, 1, 0], intervalTicks: 75, mode: 'linear', loop: true } },
+			tables: { gain: { values: [0, 1, 0], intervalSubticks: 1200, mode: 'linear', loop: true } },
 		}],
 	},
 	'random arpeggio': {
@@ -77,8 +78,8 @@ const sounds: Record<string, SoundProgram> = {
 			pulseWidth: 0.25,
 			envelope: { decaySeconds: 0.1, sustainLevel: 0.4, releaseSeconds: 0.2 },
 			tables: {
-				arpeggio: { values: [0, [0, 3], 7, 12, [12, 19]], intervalTicks: 5, loop: true },
-				gate: { values: [true, false], intervalTicks: 4, loop: true },
+				arpeggio: { values: [0, [0, 3], 7, 12, [12, 19]], intervalSubticks: 80, loop: true },
+				gate: { values: [true, false], intervalSubticks: 64, loop: true },
 			},
 		}],
 	},
@@ -250,7 +251,7 @@ async function playNotes(): Promise<void> {
 	for (const [i, note] of notes.entries()) {
 		const program = await synth.loadProgram({
 			basePitch: { semitone: 45 + note },
-			gate: { releaseTick: 4 },
+			gate: { releaseSubtick: 64 },
 			grit: { tickMultiplier: multiplier() },
 			voices: [{ pulseWidth: 0.25, envelope: { decaySeconds: 0.15, sustainLevel: 0.3, releaseSeconds: 0.1 } }],
 		});

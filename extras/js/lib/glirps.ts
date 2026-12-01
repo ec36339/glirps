@@ -1,6 +1,6 @@
 /** GLIRPS in the browser. Import everything from this module. */
 
-export { defaults, limits, type LimitName, type ValueRange } from './limits.js';
+export { defaults, limits, subticksPerBaseTick, type LimitName, type ValueRange } from './limits.js';
 export {
 	filterModes,
 	interpolationModes,
@@ -16,6 +16,7 @@ export {
 	type Gate,
 	type GritProfile,
 	type InterpolationMode,
+	type Loop,
 	type NumberValue,
 	type Pitch,
 	type RandomRange,

@@ -45,12 +45,12 @@ async function checkSuspend(other: AudioContext): Promise<void> {
 	analyser.connect(context.destination);
 	// A browser need not run a synth whose output leads nowhere.
 	otherSynth.output.connect(other.destination);
-	const program = await synth.loadProgram({ gate: { releaseTick: 10 }, voices: [{}] });
+	const program = await synth.loadProgram({ gate: { releaseSubtick: 160 }, voices: [{}] });
 	const sound = synth.start(program, { at: context.currentTime + 0.4 });
 	await wait(100);
 	await context.suspend();
 	const frozen = context.currentTime;
-	const elsewhere = otherSynth.start(await otherSynth.loadProgram({ gate: { releaseTick: 10 }, voices: [{}] }));
+	const elsewhere = otherSynth.start(await otherSynth.loadProgram({ gate: { releaseSubtick: 160 }, voices: [{}] }));
 	check(reasonOf(await ended(elsewhere)) === 'completed', 'another context plays while one is suspended');
 	await wait(600);
 	check(context.currentTime === frozen && sound.result === undefined,
@@ -75,7 +75,7 @@ async function run(): Promise<void> {
 	analyser.connect(context.destination);
 	check(true, `created a synth at ${context.sampleRate} Hz`);
 
-	const timed = await synth.loadProgram({ gate: { releaseTick: 25 }, voices: [{}] });
+	const timed = await synth.loadProgram({ gate: { releaseSubtick: 400 }, voices: [{}] });
 	const started = context.currentTime;
 	const first = synth.start(timed);
 	check((await peakDuring(analyser, 250)) > 0.02, 'a sound is audible');
@@ -100,9 +100,9 @@ async function run(): Promise<void> {
 		grit: { tickMultiplier: 16 },
 		filter: {
 			resonanceQ: 4,
-			tables: { cutoff: { values: [300, 3000], intervalTicks: 10, mode: 'linear', loop: true } },
+			tables: { cutoff: { values: [300, 3000], intervalSubticks: 160, mode: 'linear', loop: true } },
 		},
-		voices: [{ waveform: 'sawtooth', tables: { arpeggio: { values: [0, 7], intervalTicks: 0.5, loop: true } } }],
+		voices: [{ waveform: 'sawtooth', tables: { arpeggio: { values: [0, 7], intervalSubticks: 8, loop: true } } }],
 	});
 	synth.setGritScale(0);
 	// Until the analyser holds no more of the sounds before.

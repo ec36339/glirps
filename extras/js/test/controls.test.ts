@@ -318,7 +318,7 @@ describe('scheduled calls', () => {
 
 	test('scheduled notes in a row reuse the same program', async () => {
 		const { context, synth, warnings } = await createSynth();
-		const program = await synth.loadProgram(timed({}, 4));
+		const program = await synth.loadProgram(timed({}, 64));
 		const sounds = Array.from({ length: 40 }, (_, i) => synth.start(program, { at: i * 0.1 }));
 		program.dispose();
 		const samples = await context.render(4.2);

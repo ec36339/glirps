@@ -1,6 +1,6 @@
 // Checking sound programs. A program that passes is one the library accepts.
 
-import { defaults, limits, type ValueRange } from './limits.js';
+import { defaults, limits, subticksPerBaseTick, type ValueRange } from './limits.js';
 import {
 	filterModes,
 	interpolationModes,
@@ -115,8 +115,6 @@ export interface CheckedTable {
 	readonly values: readonly (readonly [number, number])[];
 }
 
-const subticksPerTick = 16;
-
 /** What the values of one table may be. */
 interface TableRule {
 	readonly interpolates: boolean;
@@ -172,10 +170,23 @@ const filterTableNames = tableTargets.slice(tableTargets.indexOf('cutoff'));
 
 type Fields<Key extends string> = Partial<Record<Key, unknown>>;
 
+/** The name of a time in subticks, and its deprecated name in ticks. */
+type TimeNames<Key extends string> = readonly [subticks: Key, ticks: Key];
+
+const releaseNames = ['releaseSubtick', 'releaseTick'] as const;
+const startNames = ['startSubtick', 'startTick'] as const;
+const intervalNames = ['intervalSubticks', 'intervalTicks'] as const;
+const loopNames = ['fromSubtick', 'fromTick'] as const;
+
 const isObject = (value: unknown): boolean => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function join(path: string, key: string): string {
 	return path ? `${path}.${key}` : key;
+}
+
+/** The name a time is given under: the deprecated one only if it is there. */
+function usedName<Key extends string>(fields: Fields<Key>, [name, tickName]: TimeNames<Key>): Key {
+	return fields[tickName] === undefined ? name : tickName;
 }
 
 /** Reads a program, collecting everything that is wrong with it. */
@@ -233,12 +244,25 @@ class Reader {
 		return fallback;
 	}
 
-	/** A time in ticks, returned in subticks. `fallback` is in ticks. */
-	time(value: unknown, path: string, fallback: number, bounds: ValueRange): number {
-		const subticks = this.number(value, path, fallback, bounds) * subticksPerTick;
-		if (Number.isInteger(subticks)) return subticks;
-		this.fail(path, 'must be a multiple of 1/16');
-		return fallback * subticksPerTick;
+	/**
+	 * A time in the object at `path`: in subticks under its name, or in ticks
+	 * under its deprecated name, but not under both. Returned in subticks, like
+	 * `fallback`. `bounds` are in subticks and `tickBounds` in ticks.
+	 */
+	time<Key extends string>(fields: Fields<Key>, path: string, [name, tickName]: TimeNames<Key>, fallback: number,
+		bounds: ValueRange, tickBounds: ValueRange): number {
+		const subticks = fields[name];
+		const ticks = fields[tickName];
+		if (ticks === undefined) return this.integer(subticks, join(path, name), fallback, bounds);
+		if (subticks !== undefined) {
+			this.fail(path, `must not have both ${name} and ${tickName}`);
+			return fallback;
+		}
+		const tickPath = join(path, tickName);
+		const checked = this.number(ticks, tickPath, fallback / subticksPerBaseTick, tickBounds) * subticksPerBaseTick;
+		if (Number.isInteger(checked)) return checked;
+		this.fail(tickPath, 'must be a multiple of 1/16');
+		return fallback;
 	}
 
 	/** One of `list`, returned as its index. */
@@ -257,15 +281,15 @@ class Reader {
 			return 0;
 		}
 		if (!isObject(value)) {
-			this.fail('gate', "must be 'held' or { releaseTick }");
+			this.fail('gate', "must be 'held', { releaseSubtick }, or { releaseTick }");
 			return 0;
 		}
-		const { releaseTick } = this.object(value, 'gate', ['releaseTick']);
-		if (releaseTick === undefined) {
-			this.fail('gate.releaseTick', 'is required');
+		const gate = this.object(value, 'gate', releaseNames);
+		if (gate.releaseSubtick === undefined && gate.releaseTick === undefined) {
+			this.fail('gate.releaseSubtick', 'is required');
 			return 0;
 		}
-		return this.time(releaseTick, 'gate.releaseTick', 1, limits.releaseTick);
+		return this.time(gate, 'gate', releaseNames, subticksPerBaseTick, limits.releaseSubtick, limits.releaseTick);
 	}
 
 	grit(value: unknown): CheckedGrit {
@@ -333,7 +357,7 @@ class Reader {
 	/** Reads a table, if there is one, into `tables`. */
 	table(value: unknown, path: string, name: TableName, voice: number): void {
 		if (value === undefined) return;
-		const segmentKeys = ['startTick', 'values', 'intervalTicks', 'mode'] as const;
+		const segmentKeys = [...startNames, 'values', ...intervalNames, 'mode'] as const;
 		const table = this.object(value, path, [...segmentKeys, 'segments', 'loop']);
 		if (!isObject(value)) return;
 		const errorsBefore = this.errors.length;
@@ -346,7 +370,7 @@ class Reader {
 			const segment = this.segment(fields, at, tableRules[name], values);
 			if (!segment) return;
 			if (segment.startSubtick <= previousStart || segment.startSubtick < end) {
-				this.fail(join(at, 'startTick'), 'must not overlap the segment before it');
+				this.fail(join(at, usedName(fields, startNames)), 'must not overlap the segment before it');
 			}
 			// A step value lasts one interval; an interpolating segment ends
 			// on its last value.
@@ -378,7 +402,8 @@ class Reader {
 		// The end is only known if the segments are right.
 		if (this.errors.length > errorsBefore) return;
 		if (loop.loops && loop.startSubtick >= end) {
-			this.fail(`${path}.loop`, `must start before the table ends, at tick ${end / subticksPerTick}`);
+			const at = loop.inTicks ? `tick ${end / subticksPerBaseTick}` : `subtick ${end}`;
+			this.fail(`${path}.loop`, `must start before the table ends, at ${at}`);
 			return;
 		}
 		this.tables.push({
@@ -392,12 +417,12 @@ class Reader {
 	}
 
 	/** Reads one segment, adding its values to `values`. */
-	segment(fields: Fields<'startTick' | 'values' | 'intervalTicks' | 'mode'>, path: string, rule: TableRule,
-		values: (readonly [number, number])[]): CheckedSegment | undefined {
+	segment(fields: Fields<(typeof startNames)[number] | 'values' | (typeof intervalNames)[number] | 'mode'>,
+		path: string, rule: TableRule, values: (readonly [number, number])[]): CheckedSegment | undefined {
 		const errorsBefore = this.errors.length;
-		const startSubtick = this.time(fields.startTick, join(path, 'startTick'), 0, limits.tick);
-		const intervalPath = join(path, 'intervalTicks');
-		const intervalSubticks = this.time(fields.intervalTicks, intervalPath, 1, limits.intervalTicks);
+		const startSubtick = this.time(fields, path, startNames, 0, limits.subtick, limits.tick);
+		const intervalSubticks = this.time(fields, path, intervalNames, subticksPerBaseTick, limits.intervalSubticks,
+			limits.intervalTicks);
 		const modes: readonly string[] = rule.interpolates ? interpolationModes : interpolationModes.slice(0, 1);
 		const mode = this.choice(fields.mode, join(path, 'mode'), 'step', modes);
 		const list = this.array(fields.values, join(path, 'values'), limits.valuesPerTable, 'values');
@@ -408,23 +433,32 @@ class Reader {
 		});
 		if (this.errors.length > errorsBefore) return undefined;
 		// A shorter step value could never be heard.
-		if (mode === 0 && list.length > 1 && intervalSubticks * this.tickMultiplier < subticksPerTick) {
-			const least = Math.ceil(subticksPerTick / this.tickMultiplier) / subticksPerTick;
-			this.fail(intervalPath, `must be at least ${least}, so that each step lasts an effective tick`);
+		if (mode === 0 && list.length > 1 && intervalSubticks * this.tickMultiplier < subticksPerBaseTick) {
+			const name = usedName(fields, intervalNames);
+			const least = Math.ceil(subticksPerBaseTick / this.tickMultiplier);
+			const shown = name === 'intervalTicks' ? least / subticksPerBaseTick : least;
+			this.fail(join(path, name), `must be at least ${shown}, so that each step lasts an effective tick`);
 		}
 		return { startSubtick, valueCount: list.length, intervalSubticks, mode };
 	}
 
-	loop(value: unknown, path: string): { loops: boolean; startSubtick: number } {
-		if (value === undefined || value === false) return { loops: false, startSubtick: 0 };
-		if (value === true) return { loops: true, startSubtick: 0 };
+	/** `inTicks` is true if the loop's start is given in ticks. */
+	loop(value: unknown, path: string): { loops: boolean; startSubtick: number; inTicks: boolean } {
+		if (value === undefined || value === false) return { loops: false, startSubtick: 0, inTicks: false };
+		if (value === true) return { loops: true, startSubtick: 0, inTicks: false };
 		if (!isObject(value)) {
-			this.fail(path, 'must be true, false, or { fromTick }');
-			return { loops: false, startSubtick: 0 };
+			this.fail(path, 'must be true, false, { fromSubtick }, or { fromTick }');
+			return { loops: false, startSubtick: 0, inTicks: false };
 		}
-		const { fromTick } = this.object(value, path, ['fromTick']);
-		if (fromTick === undefined) this.fail(`${path}.fromTick`, 'is required');
-		return { loops: true, startSubtick: this.time(fromTick, `${path}.fromTick`, 0, limits.tick) };
+		const loop = this.object(value, path, loopNames);
+		if (loop.fromSubtick === undefined && loop.fromTick === undefined) {
+			this.fail(`${path}.fromSubtick`, 'is required');
+		}
+		return {
+			loops: true,
+			startSubtick: this.time(loop, path, loopNames, 0, limits.subtick, limits.tick),
+			inTicks: usedName(loop, loopNames) === 'fromTick',
+		};
 	}
 
 	/** The bounds of an accumulating table, which must be there. */
@@ -451,7 +485,7 @@ class Reader {
 	voice(value: unknown, path: string, index: number, voiceCount: number): CheckedVoice {
 		if (value === undefined) this.fail(path, 'must be an object');
 		const voice = this.object(value, path,
-			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', 'startTick', 'ringModSource', 'hardSyncSource',
+			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', ...startNames, 'ringModSource', 'hardSyncSource',
 				'bypassFilter']);
 
 		const at = `${path}.envelope`;
@@ -488,7 +522,7 @@ class Reader {
 			decaySeconds: stage('decaySeconds'),
 			sustainLevel: stage('sustainLevel'),
 			releaseSeconds: stage('releaseSeconds'),
-			startSubtick: this.time(voice.startTick, `${path}.startTick`, defaults.voice.startTick, limits.tick),
+			startSubtick: this.time(voice, path, startNames, defaults.voice.startSubtick, limits.subtick, limits.tick),
 			ringModSource: source('ringModSource'),
 			hardSyncSource: source('hardSyncSource'),
 			bypassFilter: this.boolean(voice.bypassFilter, `${path}.bypassFilter`, defaults.voice.bypassFilter),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { defaults, limits, type LimitName } from '../lib/limits.js';
+import { defaults, limits, subticksPerBaseTick, type LimitName } from '../lib/limits.js';
 import { ProgramError, waveforms } from '../lib/program.js';
 import { checkProgram, validateProgram } from '../lib/validate.js';
 
@@ -128,24 +128,23 @@ describe('checkProgram', () => {
 		}
 	});
 
-	test('takes a release time in steps of a sixteenth of a tick', () => {
-		const subtick = (releaseTick: number) => checkProgram({ ...held, gate: { releaseTick } }).releaseSubtick;
-		assert.equal(subtick(1 / 16), 1);
-		assert.equal(subtick(12.5), 200);
-		assert.equal(subtick(30000), 480000);
-		for (const bad of [0, -1, 30000.0625, NaN]) {
-			assert.deepEqual(errorsOf({ ...held, gate: { releaseTick: bad } }),
-				['gate.releaseTick: must be from 0.0625 to 30000']);
+	test('takes a release time in whole subticks', () => {
+		const subtick = (releaseSubtick: number) => checkProgram({ ...held, gate: { releaseSubtick } }).releaseSubtick;
+		assert.equal(subtick(1), 1);
+		assert.equal(subtick(200), 200);
+		assert.equal(subtick(480000), 480000);
+		for (const bad of [0, -1, 480001, 1.5, NaN, '1']) {
+			assert.deepEqual(errorsOf({ ...held, gate: { releaseSubtick: bad } }),
+				['gate.releaseSubtick: must be an integer from 1 to 480000']);
 		}
-		assert.deepEqual(errorsOf({ ...held, gate: { releaseTick: 1.01 } }),
-			['gate.releaseTick: must be a multiple of 1/16']);
 	});
 
 	test('requires a gate', () => {
 		assert.deepEqual(errorsOf({ voices: [voice] }), ['gate: is required']);
-		assert.deepEqual(errorsOf({ ...held, gate: {} }), ['gate.releaseTick: is required']);
+		assert.deepEqual(errorsOf({ ...held, gate: {} }), ['gate.releaseSubtick: is required']);
 		for (const bad of ['open', null, 1, []]) {
-			assert.deepEqual(errorsOf({ ...held, gate: bad }), ["gate: must be 'held' or { releaseTick }"]);
+			assert.deepEqual(errorsOf({ ...held, gate: bad }),
+				["gate: must be 'held', { releaseSubtick }, or { releaseTick }"]);
 		}
 	});
 
@@ -204,12 +203,13 @@ describe('checkProgram', () => {
 		}
 	});
 
-	test('takes a start time in steps of a sixteenth of a tick', () => {
-		assert.equal(checkProgram(withVoice({ startTick: 2.5 })).voices[0]?.startSubtick, 40);
-		assert.deepEqual(errorsOf(withVoice({ startTick: 30000 })), []);
-		assert.deepEqual(errorsOf(withVoice({ startTick: 30001 })),
-			['voices[0].startTick: must be from 0 to 30000']);
-		assert.deepEqual(errorsOf(withVoice({ startTick: 0.01 })), ['voices[0].startTick: must be a multiple of 1/16']);
+	test('takes a start time in whole subticks', () => {
+		assert.equal(checkProgram(withVoice({ startSubtick: 40 })).voices[0]?.startSubtick, 40);
+		assert.deepEqual(errorsOf(withVoice({ startSubtick: 480000 })), []);
+		for (const bad of [-1, 480001, 0.5]) {
+			assert.deepEqual(errorsOf(withVoice({ startSubtick: bad })),
+				['voices[0].startSubtick: must be an integer from 0 to 480000']);
+		}
 	});
 
 	test('rejects fields it does not know, at every level', () => {
@@ -221,13 +221,13 @@ describe('checkProgram', () => {
 			[withField('grit.bitDepths.volume', 1), 'grit.bitDepths.volume'],
 			[withField('filter.cutoff', 1), 'filter.cutoff'],
 			[{ ...held, filter: { tables: { gain: {} } } }, 'filter.tables.gain'],
-			[{ ...held, gate: { releaseTick: 1, onset: 0 } }, 'gate.onset'],
+			[{ ...held, gate: { releaseSubtick: 1, onset: 0 } }, 'gate.onset'],
 			[withVoice({ pan: 0 }), 'voices[0].pan'],
 			[withField('voices.0.envelope.attack', 1), 'voices[0].envelope.attack'],
 			[withTable('cutoff', { values: [100] }), 'voices[0].tables.cutoff'],
 			[withTable('gain', { values: [1], every: 1 }), 'voices[0].tables.gain.every'],
 			[withTable('gain', { segments: [{ values: [1], at: 1 }] }), 'voices[0].tables.gain.segments[0].at'],
-			[withTable('gain', { values: [1], loop: { fromTick: 0, to: 1 } }), 'voices[0].tables.gain.loop.to'],
+			[withTable('gain', { values: [1], loop: { fromSubtick: 0, to: 1 } }), 'voices[0].tables.gain.loop.to'],
 			[withVoice({ tables: { gain: { values: [1] }, gainBounds: {} } }), 'voices[0].tables.gainBounds'],
 			[withVoice({ tables: { pitchSlide: { values: [1] }, pitchSlideBounds: { mid: 1 } } }),
 				'voices[0].tables.pitchSlideBounds.mid'],
@@ -307,8 +307,8 @@ describe('tables', () => {
 	}
 
 	test('are encoded in subticks, with indices for names', () => {
-		const table = { segments: [{ values: ['noise'] }, { startTick: 2, values: ['pulse', 'sawtooth'] }],
-			loop: { fromTick: 1.5 } };
+		const table = { segments: [{ values: ['noise'] }, { startSubtick: 32, values: ['pulse', 'sawtooth'] }],
+			loop: { fromSubtick: 24 } };
 		assert.deepEqual(checkProgram({ gate: 'held', voices: [{}, { tables: { waveform: table } }] }).tables, [{
 			target: 0,
 			voice: 1,
@@ -334,75 +334,78 @@ describe('tables', () => {
 
 	test('take limited numbers of segments and values', () => {
 		const segments = (count: number) =>
-			({ segments: Array.from({ length: count }, (_, i) => ({ startTick: i, values: [1] })) });
+			({ segments: Array.from({ length: count }, (_, i) => ({ startSubtick: 16 * i, values: [1] })) });
 		assert.deepEqual(errorsOf(withTable('gain', segments(256))), []);
 		assert.notDeepEqual(errorsOf(withTable('gain', segments(257))), []);
 		assert.deepEqual(errorsOf(withTable('gain', { values: Array(1024).fill(1) })), []);
 		assert.notDeepEqual(errorsOf(withTable('gain', { values: Array(1025).fill(1) })), []);
 		const halves = (second: number) =>
-			({ segments: [{ values: Array(512).fill(1) }, { startTick: 512, values: Array(second).fill(1) }] });
+			({ segments: [{ values: Array(512).fill(1) }, { startSubtick: 8192, values: Array(second).fill(1) }] });
 		assert.deepEqual(errorsOf(withTable('gain', halves(512))), []);
 		assert.deepEqual(errorsOf(withTable('gain', halves(513))),
 			['voices[0].tables.gain: must not have more than 1024 values']);
 	});
 
 	test('take segments that follow each other', () => {
-		const two = (first: object, startTick: number) =>
-			withTable('gain', { segments: [first, { startTick, values: [1] }] });
+		const two = (first: object, startSubtick: number) =>
+			withTable('gain', { segments: [first, { startSubtick, values: [1] }] });
 		// A step value lasts one interval; a ramp ends on its last value.
-		const steps = { values: [0, 1, 0], intervalTicks: 2 };
+		const steps = { values: [0, 1, 0], intervalSubticks: 32 };
 		const ramp = { ...steps, mode: 'linear' };
-		const message = ['voices[0].tables.gain.segments[1].startTick: must not overlap the segment before it'];
-		assert.deepEqual(errorsOf(two(steps, 6)), []);
-		assert.deepEqual(errorsOf(two(steps, 5.9375)), message);
-		assert.deepEqual(errorsOf(two(ramp, 4)), []);
-		assert.deepEqual(errorsOf(two(ramp, 3.9375)), message);
+		const message = ['voices[0].tables.gain.segments[1].startSubtick: must not overlap the segment before it'];
+		assert.deepEqual(errorsOf(two(steps, 96)), []);
+		assert.deepEqual(errorsOf(two(steps, 95)), message);
+		assert.deepEqual(errorsOf(two(ramp, 64)), []);
+		assert.deepEqual(errorsOf(two(ramp, 63)), message);
 		// A ramp of one value takes no time, but segments cannot start together.
 		assert.deepEqual(errorsOf(two({ values: [1], mode: 'linear' }, 0)), message);
-		assert.deepEqual(errorsOf(two({ startTick: 3, values: [1] }, 1)), message);
+		assert.deepEqual(errorsOf(two({ startSubtick: 48, values: [1] }, 16)), message);
 	});
 
-	test('take times in steps of a sixteenth of a tick', () => {
-		for (const [field, low, high] of [['startTick', 0, 30000], ['intervalTicks', 0.0625, 4095.9375]] as const) {
-			const one = (value: number) => withTable('gain', { values: [1], [field]: value });
-			assert.deepEqual(errorsOf(one(low)), []);
-			assert.deepEqual(errorsOf(one(high)), []);
-			assert.notDeepEqual(errorsOf(one(low - 0.0625)), []);
-			assert.notDeepEqual(errorsOf(one(high + 0.0625)), []);
-			assert.deepEqual(errorsOf(one(1.01)), [`voices[0].tables.gain.${field}: must be a multiple of 1/16`]);
+	test('take times in whole subticks', () => {
+		for (const [field, limit] of [['startSubtick', 'subtick'], ['intervalSubticks', 'intervalSubticks']] as const) {
+			const { min, max } = limits[limit];
+			const one = (value: unknown) => withTable('gain', { values: [1], [field]: value });
+			const message = [`voices[0].tables.gain.${field}: must be an integer from ${min} to ${max}`];
+			assert.deepEqual(errorsOf(one(min)), []);
+			assert.deepEqual(errorsOf(one(max)), []);
+			for (const bad of [min - 1, max + 1, 16.5, NaN, '16']) assert.deepEqual(errorsOf(one(bad)), message);
 		}
 	});
 
 	test('need each of several step values to last an effective tick', () => {
-		const stepped = (intervalTicks: number, tickMultiplier: number) =>
-			errorsOf(withTable('gain', { values: [0, 1], intervalTicks }, { tickMultiplier }));
+		const stepped = (intervalSubticks: number, tickMultiplier: number) =>
+			errorsOf(withTable('gain', { values: [0, 1], intervalSubticks }, { tickMultiplier }));
 		const message = (least: number) =>
-			[`voices[0].tables.gain.intervalTicks: must be at least ${least}, `
+			[`voices[0].tables.gain.intervalSubticks: must be at least ${least}, `
 				+ 'so that each step lasts an effective tick'];
-		assert.deepEqual(stepped(1, 1), []);
-		assert.deepEqual(stepped(0.9375, 1), message(1));
-		assert.deepEqual(stepped(0.25, 4), []);
-		assert.deepEqual(stepped(0.1875, 4), message(0.25));
-		assert.deepEqual(stepped(0.375, 3), []);
-		assert.deepEqual(stepped(0.3125, 3), message(0.375));
-		assert.deepEqual(stepped(0.0625, 16), []);
+		assert.deepEqual(stepped(16, 1), []);
+		assert.deepEqual(stepped(15, 1), message(16));
+		assert.deepEqual(stepped(4, 4), []);
+		assert.deepEqual(stepped(3, 4), message(4));
+		assert.deepEqual(stepped(6, 3), []);
+		assert.deepEqual(stepped(5, 3), message(6));
+		assert.deepEqual(stepped(1, 16), []);
 		// A single value, and a ramp, may be shorter.
-		assert.deepEqual(errorsOf(withTable('gain', { values: [1], intervalTicks: 0.0625 })), []);
-		assert.deepEqual(errorsOf(withTable('gain', { values: [0, 1], intervalTicks: 0.0625, mode: 'linear' })), []);
+		assert.deepEqual(errorsOf(withTable('gain', { values: [1], intervalSubticks: 1 })), []);
+		assert.deepEqual(errorsOf(withTable('gain', { values: [0, 1], intervalSubticks: 1, mode: 'linear' })), []);
 		// The multiplier counts wherever the program states it.
-		const tables = { gain: { values: [0, 1], intervalTicks: 0.25 } };
+		const tables = { gain: { values: [0, 1], intervalSubticks: 4 } };
 		assert.deepEqual(errorsOf({ gate: 'held', voices: [{ tables }], grit: { tickMultiplier: 4 } }), []);
 	});
 
 	test('loop from a time before their end', () => {
 		const looped = (loop: unknown, table: object = { values: [0, 1, 0] }) =>
 			errorsOf(withTable('gain', { ...table, loop }));
-		for (const loop of [true, false, { fromTick: 0 }, { fromTick: 2.9375 }]) assert.deepEqual(looped(loop), []);
-		assert.deepEqual(looped({ fromTick: 3 }),
-			['voices[0].tables.gain.loop: must start before the table ends, at tick 3']);
+		for (const loop of [true, false, { fromSubtick: 0 }, { fromSubtick: 47 }]) {
+			assert.deepEqual(looped(loop), []);
+		}
+		assert.deepEqual(looped({ fromSubtick: 48 }),
+			['voices[0].tables.gain.loop: must start before the table ends, at subtick 48']);
 		assert.deepEqual(looped(true, { values: [1], mode: 'linear' }),
-			['voices[0].tables.gain.loop: must start before the table ends, at tick 0']);
-		for (const bad of [{}, { fromTick: -1 }, 1, null, 'yes']) {
+			['voices[0].tables.gain.loop: must start before the table ends, at subtick 0']);
+		assert.deepEqual(looped({}), ['voices[0].tables.gain.loop.fromSubtick: is required']);
+		for (const bad of [{ fromSubtick: -1 }, { fromSubtick: 0.5 }, 1, null, 'yes']) {
 			assert.notDeepEqual(looped(bad), [], JSON.stringify(bad));
 		}
 	});
@@ -438,7 +441,7 @@ describe('tables', () => {
 
 describe('validateProgram', () => {
 	const program = {
-		gate: { releaseTick: 8 },
+		gate: { releaseSubtick: 128 },
 		scale: [0, 7],
 		filter: { modes: ['bandpass'], tables: { cutoff: { values: [[100, 200]], loop: true } } },
 		voices: [{ tables: { arpeggio: { values: [0, [1, 2]] } } }],
@@ -478,5 +481,118 @@ describe('limits and defaults', () => {
 
 	test('have no empty range', () => {
 		for (const [name, { min, max }] of Object.entries(limits)) assert.ok(min < max, name);
+	});
+
+	test('give the ranges of times in subticks, and in ticks for the deprecated names', () => {
+		const pairs = [
+			['subtick', 'tick'], ['releaseSubtick', 'releaseTick'], ['intervalSubticks', 'intervalTicks'],
+		] as const;
+		for (const [name, tickName] of pairs) {
+			assert.equal(limits[name].min, limits[tickName].min * subticksPerBaseTick, name);
+			assert.equal(limits[name].max, limits[tickName].max * subticksPerBaseTick, name);
+		}
+	});
+
+	test('give the default start of a voice under both names, but spread only one', () => {
+		assert.equal(defaults.voice.startSubtick, 0);
+		assert.equal(defaults.voice.startTick, 0);
+		assert.deepEqual(errorsOf(withVoice({ ...defaults.voice })), []);
+		assert.deepEqual(errorsOf(withVoice({ ...defaults.voice, startTick: 1 })), []);
+	});
+});
+
+/** Each time under its deprecated name in ticks, and under its name in subticks. */
+describe('deprecated times in ticks', () => {
+	type Times = Record<string, number>;
+	/** What a time is part of, its two names, and the path of the object that holds it. */
+	const cases: [what: string, make: (times: Times) => unknown, name: string, tickName: string, path: string][] = [
+		['the release', (times) => ({ ...held, gate: times }), 'releaseSubtick', 'releaseTick', 'gate'],
+		['a voice start', (times) => withVoice(times), 'startSubtick', 'startTick', 'voices[0]'],
+		['a segment start', (times) => withTable('gain', { values: [1], ...times }), 'startSubtick', 'startTick',
+			'voices[0].tables.gain'],
+		['an interval', (times) => withTable('gain', { values: [0, 1], ...times }), 'intervalSubticks',
+			'intervalTicks', 'voices[0].tables.gain'],
+		['a loop start', (times) => withTable('gain', { values: [0, 1, 0], intervalSubticks: 32, loop: times }),
+			'fromSubtick', 'fromTick', 'voices[0].tables.gain.loop'],
+	];
+
+	for (const [what, make, name, tickName, path] of cases) {
+		test(`give the same program as the new names: ${what}`, () => {
+			for (const subticks of [24, 40, 80]) {
+				assert.deepEqual(checkProgram(make({ [tickName]: subticks / subticksPerBaseTick })),
+					checkProgram(make({ [name]: subticks })), String(subticks));
+			}
+		});
+
+		test(`are rejected together with the new names: ${what}`, () => {
+			// Even when both give the same time.
+			for (const [subticks, ticks] of [[16, 1], [16, 2]] as const) {
+				assert.deepEqual(errorsOf(make({ [name]: subticks, [tickName]: ticks })),
+					[`${path}: must not have both ${name} and ${tickName}`]);
+			}
+		});
+	}
+
+	test('take a release time in steps of a sixteenth of a tick', () => {
+		const subtick = (releaseTick: number) => checkProgram({ ...held, gate: { releaseTick } }).releaseSubtick;
+		assert.equal(subtick(1 / 16), 1);
+		assert.equal(subtick(12.5), 200);
+		assert.equal(subtick(30000), 480000);
+		for (const bad of [0, -1, 30000.0625, NaN]) {
+			assert.deepEqual(errorsOf({ ...held, gate: { releaseTick: bad } }),
+				['gate.releaseTick: must be from 0.0625 to 30000']);
+		}
+		assert.deepEqual(errorsOf({ ...held, gate: { releaseTick: 1.01 } }),
+			['gate.releaseTick: must be a multiple of 1/16']);
+	});
+
+	test('take a voice start in steps of a sixteenth of a tick', () => {
+		assert.equal(checkProgram(withVoice({ startTick: 2.5 })).voices[0]?.startSubtick, 40);
+		assert.deepEqual(errorsOf(withVoice({ startTick: 30000 })), []);
+		assert.deepEqual(errorsOf(withVoice({ startTick: 30001 })),
+			['voices[0].startTick: must be from 0 to 30000']);
+		assert.deepEqual(errorsOf(withVoice({ startTick: 0.01 })), ['voices[0].startTick: must be a multiple of 1/16']);
+	});
+
+	test('take table times in steps of a sixteenth of a tick', () => {
+		for (const [field, low, high] of [['startTick', 0, 30000], ['intervalTicks', 0.0625, 4095.9375]] as const) {
+			const one = (value: number) => withTable('gain', { values: [1], [field]: value });
+			assert.deepEqual(errorsOf(one(low)), []);
+			assert.deepEqual(errorsOf(one(high)), []);
+			assert.notDeepEqual(errorsOf(one(low - 0.0625)), []);
+			assert.notDeepEqual(errorsOf(one(high + 0.0625)), []);
+			assert.deepEqual(errorsOf(one(1.01)), [`voices[0].tables.gain.${field}: must be a multiple of 1/16`]);
+		}
+	});
+
+	test('name the overlapping segment start as it was given', () => {
+		const table = { segments: [{ values: [0, 1, 0], intervalTicks: 2 }, { startTick: 5.9375, values: [1] }] };
+		assert.deepEqual(errorsOf(withTable('gain', table)),
+			['voices[0].tables.gain.segments[1].startTick: must not overlap the segment before it']);
+	});
+
+	test('give the shortest step interval in ticks', () => {
+		const stepped = (intervalTicks: number, tickMultiplier: number) =>
+			errorsOf(withTable('gain', { values: [0, 1], intervalTicks }, { tickMultiplier }));
+		const message = (least: number) =>
+			[`voices[0].tables.gain.intervalTicks: must be at least ${least}, `
+				+ 'so that each step lasts an effective tick'];
+		assert.deepEqual(stepped(1, 1), []);
+		assert.deepEqual(stepped(0.9375, 1), message(1));
+		assert.deepEqual(stepped(0.25, 4), []);
+		assert.deepEqual(stepped(0.1875, 4), message(0.25));
+		assert.deepEqual(stepped(0.375, 3), []);
+		assert.deepEqual(stepped(0.3125, 3), message(0.375));
+		assert.deepEqual(stepped(0.0625, 16), []);
+	});
+
+	test('give the end of a table in ticks for a loop start in ticks', () => {
+		const looped = (loop: unknown) => errorsOf(withTable('gain', { values: [0, 1, 0], loop }));
+		for (const loop of [{ fromTick: 0 }, { fromTick: 2.9375 }]) assert.deepEqual(looped(loop), []);
+		assert.deepEqual(looped({ fromTick: 3 }),
+			['voices[0].tables.gain.loop: must start before the table ends, at tick 3']);
+		for (const bad of [{ fromTick: -1 }, { fromTick: 0.01 }]) {
+			assert.notDeepEqual(looped(bad), [], JSON.stringify(bad));
+		}
 	});
 });

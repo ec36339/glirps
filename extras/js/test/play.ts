@@ -13,8 +13,8 @@ export async function createSynth(options: { sampleRate?: number; quantumFrames?
 	return { context, synth, warnings };
 }
 
-export const timed = (voice: Voice = {}, releaseTick = 10): SoundProgram =>
-	({ gate: { releaseTick }, voices: [voice] });
+export const timed = (voice: Voice = {}, releaseSubtick = 160): SoundProgram =>
+	({ gate: { releaseSubtick }, voices: [voice] });
 export const held = (voice: Voice = {}): SoundProgram => ({ gate: 'held', voices: [voice] });
 
 export interface PlayOptions {
