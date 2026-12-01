@@ -283,6 +283,7 @@ namespace glirps_js
 		program.grit.bit_depths.cutoff = reader.integer<std::uint32_t>();
 		program.grit.bit_depths.resonance = reader.integer<std::uint32_t>();
 		program.grit.bit_depths.gain = reader.integer<std::uint32_t>();
+		program.grit.envelope_rate_counter_delay = reader.flag();
 
 		const std::uint32_t modes = reader.within(0, 15);
 		program.filter.modes = glirps::FilterModeSet{.lowpass = (modes & 1U) != 0,

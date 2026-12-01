@@ -32,8 +32,12 @@ export type SteppingMode = (typeof steppingModes)[number];
  * The deprecated names are removed in 1.0.
  */
 export interface SoundProgram {
-	/** The version of this format. Missing means 1. */
-	readonly formatVersion?: 1;
+	/**
+	 * The version of this format, 1 or 2. Missing means 1. Version 2 adds
+	 * `grit.envelopeRateCounterDelay`. A program of either version is read the
+	 * same way.
+	 */
+	readonly formatVersion?: 1 | 2;
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
 	/**
@@ -97,6 +101,13 @@ export interface GritProfile {
 	readonly steppingMode?: SteppingMode;
 	/** The resolution of each parameter. */
 	readonly bitDepths?: BitDepths;
+	/**
+	 * Whether the envelopes reproduce the reference chip's ADSR delay bug: a
+	 * gate on or off can hold a voice's level for up to about 33 ms, typically
+	 * a new note after a slow release. The grit scale does not affect it. New
+	 * in format version 2. Default false.
+	 */
+	readonly envelopeRateCounterDelay?: boolean;
 }
 
 /** Quantization resolutions in bits, integers from 1 to 24. */

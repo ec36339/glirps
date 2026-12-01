@@ -60,6 +60,7 @@ namespace glirps::golden::detail
 	{
 		SoundProgram& program = storage.program;
 		program.grit.tick_multiplier = golden.tick_multiplier;
+		program.grit.envelope_rate_counter_delay = golden.envelope_rate_counter_delay;
 		program.base_pitch = Pitch{.semitone = 45, .cents = 7};
 		program.gate.has_release_subtick = true;
 		program.gate.release_subtick = release_base_tick * subticks_per_base_tick;
@@ -188,6 +189,13 @@ namespace glirps::golden::detail
 		case Feature::resonance_table:
 			addFilter(program, {.lowpass = true});
 			addResonanceTable(storage, program);
+			break;
+		case Feature::gate_retrigger:
+			// On for 120 ms, off for 40 ms, with a release slow enough that
+			// the gate on finds the chip's counter past the attack's period.
+			voices.front().envelope.release_seconds = 2.0f;
+			voices.front().tables.has_gate = true;
+			voices.front().tables.gate = makeBoolTable(storage, {true, true, true, false}, 0, 2);
 			break;
 		case Feature::filter_routing:
 			addFilter(program, {.lowpass = true});

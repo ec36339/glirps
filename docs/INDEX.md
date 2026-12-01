@@ -2,7 +2,7 @@
 
 GLIRPS is a synth sound effect engine for games, built on the model of the MOS 6581/8580 sound chip (SID). These documents call that chip the *reference chip*, and reference-hardware values are the ones that reproduce its resolution. Nothing is recorded and no audio files ship. Every laser, thruster, and impact is synthesized while the game runs, from a short definition: a handful of voices with triangle, sawtooth, pulse, and pitched noise, an envelope on each, one shared resonant filter that each voice can use or bypass, and tables of timed values that move those parameters, sampled fifty times a second by default.
 
-It is not a SID emulator. The engine underneath runs in floating point at full resolution and models none of the chip's defects. The crunch that gives it the period character is a separate stage applied on top, dialed by a single number from full hardware grit down to clean modern synthesis.
+It is not a SID emulator. The engine underneath runs in floating point at full resolution and models none of the chip's defects, except one that a sound can choose: the [ADSR delay bug](sound-program.md#the-envelope-rate-counter-delay). The crunch that gives it the period character is a separate stage applied on top, dialed by a single number from full hardware grit down to clean modern synthesis.
 
 GLIRPS, Retro sound effect synthesizer for games inspired by the 6581/8580 SID.
 

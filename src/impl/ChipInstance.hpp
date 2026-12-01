@@ -154,6 +154,12 @@ namespace glirps::impl
 				.envelope.setRatesInSeconds(attack_seconds, decay_seconds, release_seconds, sustain_level);
 		}
 
+		// Turns one voice's envelope rate counter delay on or off.
+		void setVoiceEnvelopeRateCounterDelay(std::uint32_t voice_index, bool enabled) noexcept
+		{
+			voices_.at(voice_index).envelope.setRateCounterDelay(enabled);
+		}
+
 		// Sets one voice's oscillator frequency (used for sweeps).
 		void setVoiceFrequency(std::uint32_t voice_index, float frequency_hz) noexcept
 		{

@@ -257,6 +257,24 @@ describe('grit', () => {
 		near((await level(0.5, fine)) / (await level(0.25, fine)), 2, 0.001);
 	});
 
+	test('the envelope rate counter delay holds a new note after a slow release', async () => {
+		// The gate closes at 0.2 s and opens again at 0.4 s. The release is not
+		// a whole number of its periods long, so the chip's counter is past the
+		// attack's short period when the gate opens.
+		const program = (grit: GritProfile = {}): SoundProgram => ({
+			...tabled({ gate: { values: [true, false, true], intervalSubticks: 160 } },
+				{ envelope: { attackSeconds: 0.05, sustainLevel: 0.3, releaseSeconds: 2 } }),
+			grit,
+		});
+		const usual = await render(program());
+		assert.deepEqual(await render(program({ envelopeRateCounterDelay: false })), usual);
+		const delayed = await render(program({ envelopeRateCounterDelay: true }));
+		// Until the new note, nothing differs.
+		assert.deepEqual(between(delayed, 0, 0.39), between(usual, 0, 0.39));
+		// Then the level holds, while it rises without the delay.
+		assert.ok(peak(between(delayed, 0.41, 0.42)) < peak(between(usual, 0.41, 0.42)) / 2);
+	});
+
 	test('the pitch, pulse width, cutoff, and resonance bits', async () => {
 		const program: SoundProgram = {
 			gate: 'held', basePitch: { semitone: 45 },

@@ -48,6 +48,7 @@ describe('checkProgram', () => {
 				cutoffBits: 11,
 				resonanceBits: 4,
 				gainBits: 4,
+				envelopeRateCounterDelay: false,
 			},
 			filter: { modes: 1, cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 			scale: [],
@@ -246,9 +247,23 @@ describe('checkProgram', () => {
 		assert.deepEqual(errorsOf(withTable('gain', 1)), ['voices[0].tables.gain: must be an object']);
 	});
 
-	test('accepts format version 1 only', () => {
+	test('accepts format versions 1 and 2 only', () => {
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 1 }), []);
-		assert.deepEqual(errorsOf({ ...held, formatVersion: 2 }), ['formatVersion: must be 1']);
+		assert.deepEqual(errorsOf({ ...held, formatVersion: 2 }), []);
+		for (const bad of [0, 3, 1.5, '2', null]) {
+			assert.deepEqual(errorsOf({ ...held, formatVersion: bad }), ['formatVersion: must be 1 or 2'], String(bad));
+		}
+	});
+
+	test('takes the envelope rate counter delay', () => {
+		const delay = (grit: object) => checkProgram(withVoice({}, grit)).grit.envelopeRateCounterDelay;
+		assert.equal(delay({}), false);
+		assert.equal(delay({ envelopeRateCounterDelay: true }), true);
+		assert.equal(delay({ envelopeRateCounterDelay: false }), false);
+		for (const bad of [0, 1, 'true', null]) {
+			assert.deepEqual(errorsOf(withVoice({}, { envelopeRateCounterDelay: bad })),
+				['grit.envelopeRateCounterDelay: must be true or false']);
+		}
 	});
 
 	test('reports every error at once', () => {

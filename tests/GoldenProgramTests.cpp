@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -53,4 +54,26 @@ TEST(GoldenProgramTests, Render_AllPrograms_AreAudibleAndDistinct)
 	EXPECT_THAT(failed_cases, testing::IsEmpty());
 	EXPECT_THAT(silent_cases, testing::IsEmpty());
 	EXPECT_EQ(hashes.size(), glirps::golden::detail::case_specs.size());
+}
+
+// Guards the rate counter delay case: its retriggers must hit the delay, or it
+// would render the same as without it. Platform-independent.
+TEST(GoldenProgramTests, Render_EnvelopeRateCounterDelayCase_DiffersWithoutTheDelay)
+{
+	// ARRANGE
+	const auto& specs = glirps::golden::detail::case_specs;
+	const auto with_delay
+		= std::ranges::find(specs, "envelope_rate_counter_delay", &glirps::golden::detail::CaseSpec::name);
+	ASSERT_NE(with_delay, specs.end());
+	glirps::golden::detail::CaseSpec without_delay = *with_delay;
+	without_delay.envelope_rate_counter_delay = false;
+
+	// ACT
+	const auto samples_with_delay = glirps::golden::detail::renderCase(*with_delay);
+	const auto samples_without_delay = glirps::golden::detail::renderCase(without_delay);
+
+	// ASSERT
+	ASSERT_TRUE(samples_with_delay.has_value());
+	ASSERT_TRUE(samples_without_delay.has_value());
+	EXPECT_NE(*samples_with_delay, *samples_without_delay);
 }

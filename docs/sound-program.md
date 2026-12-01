@@ -62,6 +62,15 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `bit_depths.cutoff` | bits | `[1, 24]` | Quantization resolution of `cutoff_hz` |
 | `bit_depths.resonance` | bits | `[1, 24]` | Quantization resolution of `resonance_q` |
 | `bit_depths.gain` | bits | `[1, 24]` | Resolution of `SoundProgram::output_gain` only. See [the grit lattice](parameter-blocks.md#the-grit-lattice) |
+| `envelope_rate_counter_delay` | none | `false` or `true` | Whether the envelopes reproduce the reference chip's ADSR delay bug. Default `false`. See below |
+
+#### The envelope rate counter delay
+
+On the reference chip, a 15-bit rate counter, never reset, times each envelope step. When a gate turns on or off and the counter is already past the new phase's rate period, the counter runs on until it wraps before the envelope moves: the level holds for up to about 33 ms. A typical case is a new note shortly after a gate off with a slow release.
+
+With `envelope_rate_counter_delay` set, each voice's envelope models that counter at the datasheet's 1 MHz clock. A phase's rate period, in clock cycles, is its time in microseconds divided by 256, with decay and release taken at a third of their time, as in the datasheet's table. The decay starts without a delay, since the counter has just restarted with the attack's last step. A voice that has not sounded yet starts with the counter at zero. The grit scale does not affect this setting.
+
+The model follows the reSID emulator's description of the chip, in its `envelope.cc`. With the setting off, the envelopes are unchanged.
 
 ### `VoiceProgram`
 

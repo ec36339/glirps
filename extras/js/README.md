@@ -75,6 +75,8 @@ Two things give a sound its lo-fi character:
 
 For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Where updates come faster than blocks of 64 samples, the last one in a block wins.
 
+`grit.envelopeRateCounterDelay` reproduces the reference chip's ADSR delay bug: a gate on or off can hold a voice's level for up to about 33 ms, typically a new note after a slow release. It is off by default, and the grit scale does not affect it. It is new in format version 2.
+
 ## Release package
 
 A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It has the same version as the C++ library.

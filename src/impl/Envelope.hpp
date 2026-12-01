@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -117,6 +118,18 @@ namespace glirps::impl
 	inline constexpr double decay_hold_ratio = 1.0 + static_cast<double>(decay_proximity);
 	inline constexpr float release_silence_level = 0.001f;
 
+	// The reference chip's rate counter, for the optional rate counter delay.
+	// The clock is the datasheet's nominal one, as for the rate presets. A
+	// rate period in clock cycles is an attack time times the clock, divided
+	// by 256, as the datasheet's table was derived. Decay and release use the
+	// period of a third of their time, since their table entries are three
+	// times the attack's for the same period.
+	inline constexpr double reference_clock_hz = 1.0e6;
+	inline constexpr double rate_period_divisor = 256.0;
+	// The counter has 15 bits: it wraps to zero after 32767.
+	inline constexpr double rate_counter_wrap = 32768.0;
+	inline constexpr double max_rate_period = rate_counter_wrap - 1.0;
+
 	// ADSR envelope generator with linear attack, exponential decay and
 	// release, and sustain as a level rather than a rate. Gate on starts
 	// attack; gate off starts release from the current level.
@@ -124,6 +137,13 @@ namespace glirps::impl
 	// The level and its rates are `double`, and only the output is `float`. A
 	// long segment changes the level by less per sample than `float` can
 	// resolve, which would distort its duration or stall it.
+	//
+	// With the rate counter delay on, the envelope also models the reference
+	// chip's rate counter, which is never reset when the gate or the rates
+	// change. When a phase starts, or its rate changes, with the counter
+	// already past the new period, the chip's counter runs on until it wraps
+	// before the envelope moves again: up to about 33 ms with the level held.
+	// With the delay off, nothing of this runs and the output is unchanged.
 	class Envelope
 	{
 	public:
@@ -132,6 +152,7 @@ namespace glirps::impl
 		// Constructs an envelope advancing at `sample_rate_hz`.
 		explicit Envelope(std::uint32_t sample_rate_hz) noexcept
 			: sample_rate_hz_(sample_rate_hz)
+			, cycles_per_sample_(sample_rate_hz == 0 ? 0.0 : reference_clock_hz / static_cast<double>(sample_rate_hz))
 		{
 		}
 
@@ -145,37 +166,44 @@ namespace glirps::impl
 			if (attack_index >= envelope_rate_presets.size() || decay_index >= envelope_rate_presets.size()
 				|| release_index >= envelope_rate_presets.size())
 				return false;
-			const EnvelopeRateEntry& attack = envelope_rate_presets.at(attack_index);
-			const EnvelopeRateEntry& decay = envelope_rate_presets.at(decay_index);
-			const EnvelopeRateEntry& release = envelope_rate_presets.at(release_index);
-			sustain_level = audibleSustainLevel(sustain_level);
-			// Linear attack reaching `attack_crossing_level` at
-			// `attack_seconds`, so the attack duration matches the table
-			// directly.
-			attack_increment_ = attackIncrement(attack.attack_seconds, sample_rate_hz_);
-			decay_coefficient_ = decayCoefficient(decay.decay_seconds, sustain_level, sample_rate_hz_);
-			release_coefficient_ = sustain_level <= 0.0f
-				? 0.0
-				: releaseCoefficient(release.release_seconds, sustain_level, sample_rate_hz_);
-			sustain_level_ = sustain_level;
+			setRatesInSeconds(envelope_rate_presets.at(attack_index).attack_seconds,
+				envelope_rate_presets.at(decay_index).decay_seconds,
+				envelope_rate_presets.at(release_index).release_seconds,
+				sustain_level);
 			return true;
 		}
 
 		// Selects the attack, decay, and release rates from durations in
 		// seconds and the sustain level, converted once rather than per
-		// sample. The rate computation is the same as the preset path; only
-		// the durations' source differs.
+		// sample. The preset path uses this with the presets' durations.
 		void setRatesInSeconds(float attack_seconds,
 			float decay_seconds,
 			float release_seconds,
 			float sustain_level) noexcept
 		{
 			sustain_level = audibleSustainLevel(sustain_level);
+			// Linear attack reaching `attack_crossing_level` at
+			// `attack_seconds`, so the attack duration matches it directly.
 			attack_increment_ = attackIncrement(attack_seconds, sample_rate_hz_);
 			decay_coefficient_ = decayCoefficient(decay_seconds, sustain_level, sample_rate_hz_);
 			release_coefficient_
 				= sustain_level <= 0.0f ? 0.0 : releaseCoefficient(release_seconds, sustain_level, sample_rate_hz_);
 			sustain_level_ = sustain_level;
+
+			attack_period_ = ratePeriod(attack_seconds);
+			decay_period_ = ratePeriod(decay_seconds / envelope_rate_multiplier);
+			release_period_ = ratePeriod(release_seconds / envelope_rate_multiplier);
+			// A rate change during a phase can delay it, as on the chip.
+			if (phase_ != Phase::idle)
+				compareRateCounter();
+		}
+
+		// Turns the rate counter delay on or off, with the counter at zero.
+		void setRateCounterDelay(bool enabled) noexcept
+		{
+			rate_counter_delay_ = enabled;
+			rate_counter_ = 0.0;
+			rate_counter_wrapping_ = false;
 		}
 
 		// Gate on starts attack; gate off starts release from the current
@@ -191,20 +219,24 @@ namespace glirps::impl
 				phase_ = Phase::attack;
 			else
 				phase_ = Phase::release;
+			compareRateCounter();
 		}
 
-		// Resets for slot reuse.
+		// Resets for slot reuse. Turns the rate counter delay off.
 		void reset() noexcept
 		{
 			gate_on_ = false;
 			phase_ = Phase::idle;
 			level_ = 0.0;
 			sustain_level_ = 1.0f;
+			setRateCounterDelay(false);
 		}
 
 		// Advances one sample and returns the current envelope level.
 		float advance() noexcept
 		{
+			if (rate_counter_delay_ && phase_ != Phase::idle && advanceRateCounter())
+				return static_cast<float>(level_);
 			switch (phase_)
 			{
 			case Phase::idle:
@@ -220,6 +252,9 @@ namespace glirps::impl
 				{
 					level_ = 1.0;
 					phase_ = Phase::decay;
+					// The chip's counter has just restarted with the step that
+					// reached the peak, so the decay starts without a delay.
+					rate_counter_ = 0.0;
 				}
 				break;
 			case Phase::decay:
@@ -344,7 +379,65 @@ namespace glirps::impl
 				1.0 / spanSamples(duration_seconds, sample_rate_hz));
 		}
 
+		// The rate period of a segment `seconds` long, in clock cycles, kept
+		// within the counter's range.
+		static double ratePeriod(float seconds) noexcept
+		{
+			const double period = static_cast<double>(seconds) * reference_clock_hz / rate_period_divisor;
+			// Also catches NaN.
+			if (!(period >= 1.0))
+				return 1.0;
+			return std::min(period, max_rate_period);
+		}
+
+		// The rate period of the current phase. Sustain keeps the decay's, as
+		// the chip's counter does.
+		[[nodiscard]] double currentRatePeriod() const noexcept
+		{
+			switch (phase_)
+			{
+			case Phase::attack:
+				return attack_period_;
+			case Phase::decay:
+			case Phase::sustain:
+				return decay_period_;
+			case Phase::idle:
+			case Phase::release:
+				break;
+			}
+			return release_period_;
+		}
+
+		// Compares the counter with the current phase's period, as the chip
+		// does when a phase starts or its rate changes. Past the period, the
+		// counter has to wrap first. Below it, a running wrap ends, since the
+		// counter now reaches the period before it wraps.
+		void compareRateCounter() noexcept
+		{
+			if (rate_counter_delay_)
+				rate_counter_wrapping_ = rate_counter_ > currentRatePeriod();
+		}
+
+		// Advances the counter one sample. Returns whether it is still
+		// wrapping, which holds the level. Otherwise the counter's position
+		// within the current period is kept, so that a later change of phase
+		// finds it where the chip's would be.
+		bool advanceRateCounter() noexcept
+		{
+			rate_counter_ += cycles_per_sample_;
+			if (rate_counter_wrapping_)
+			{
+				if (rate_counter_ < rate_counter_wrap)
+					return true;
+				rate_counter_ -= rate_counter_wrap;
+				rate_counter_wrapping_ = false;
+			}
+			rate_counter_ = std::fmod(rate_counter_, currentRatePeriod());
+			return false;
+		}
+
 		std::uint32_t sample_rate_hz_ = 0;
+		double cycles_per_sample_ = 0.0;
 		bool gate_on_ = false;
 		Phase phase_ = Phase::idle;
 		double level_ = 0.0;
@@ -352,5 +445,13 @@ namespace glirps::impl
 		double decay_coefficient_ = 0.0;
 		double release_coefficient_ = 0.0;
 		float sustain_level_ = 1.0f;
+
+		// The rate counter delay. Unused while it is off.
+		bool rate_counter_delay_ = false;
+		bool rate_counter_wrapping_ = false;
+		double rate_counter_ = 0.0;
+		double attack_period_ = 1.0;
+		double decay_period_ = 1.0;
+		double release_period_ = 1.0;
 	};
 }
