@@ -855,6 +855,50 @@ namespace glirps::impl
 			// true, including a flagged zero: the field's "not overridden"
 			// state is this flag, not a sentinel on `external_cutoff_hz`.
 			bool external_cutoff_active = false;
+
+			// Restores every external control to its authored state. `start`
+			// calls it for a reused slot, whose previous instance's controls
+			// would otherwise carry over. Requires `program`.
+			void resetExternalControls() noexcept
+			{
+				chip_output_gain = program->output_gain;
+				external_pitch_cents = 0.0f;
+				external_cutoff_hz = 0.0f;
+				external_cutoff_active = false;
+			}
+
+			// Applies `params`'s flagged fields, ignoring a non-finite value
+			// rather than storing it. With `honour_resets`, a field named in
+			// `reset_flags` is restored instead, even if also flagged; `start`
+			// passes false, as a fresh instance is already in its authored
+			// state. Requires `program`.
+			void applyControlParams(const ControlParams& params, bool honour_resets) noexcept
+			{
+				const std::uint32_t resets = honour_resets ? params.reset_flags : 0;
+				if ((resets & ControlFlag::pitch_cents) != 0)
+					external_pitch_cents = 0.0f;
+				else if ((params.flags & ControlFlag::pitch_cents) != 0 && std::isfinite(params.pitch_cents))
+					external_pitch_cents = params.pitch_cents;
+				if ((resets & ControlFlag::cutoff_hz) != 0)
+				{
+					external_cutoff_hz = 0.0f;
+					external_cutoff_active = false;
+				}
+				else if ((params.flags & ControlFlag::cutoff_hz) != 0 && std::isfinite(params.cutoff_hz))
+				{
+					external_cutoff_hz = params.cutoff_hz;
+					external_cutoff_active = true;
+				}
+				// The gain multiplier folds into the chip output gain rather
+				// than compounding on top of the previous value: the authored
+				// gain is re-scaled fresh from this call's multiplier. A reset
+				// re-reads the authored gain directly, since no separate
+				// "current multiplier" is retained to invert.
+				if ((resets & ControlFlag::gain_multiplier) != 0)
+					chip_output_gain = program->output_gain;
+				else if ((params.flags & ControlFlag::gain_multiplier) != 0 && std::isfinite(params.gain_multiplier))
+					chip_output_gain = program->output_gain * params.gain_multiplier;
+			}
 		};
 
 		// Render-side state. The control side writes it only in construction
@@ -1038,18 +1082,10 @@ namespace glirps::impl
 		// Reset for a reused slot: a stale external control from the previous
 		// instance would otherwise shift this fresh instance's pitch or
 		// cutoff until `updateControlParams` runs again. `params`'s flagged
-		// and finite fields are then applied below, before the base block is
+		// and finite fields are then applied, before the base block is
 		// written, so the first evaluated block already carries them.
-		control.external_pitch_cents = 0.0f;
-		control.external_cutoff_hz = 0.0f;
-		control.external_cutoff_active = false;
-		if ((params.flags & ControlFlag::pitch_cents) != 0 && std::isfinite(params.pitch_cents))
-			control.external_pitch_cents = params.pitch_cents;
-		if ((params.flags & ControlFlag::cutoff_hz) != 0 && std::isfinite(params.cutoff_hz))
-		{
-			control.external_cutoff_hz = params.cutoff_hz;
-			control.external_cutoff_active = true;
-		}
+		control.resetExternalControls();
+		control.applyControlParams(params, false);
 
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
@@ -1063,9 +1099,6 @@ namespace glirps::impl
 		base_block.filter_modes = program.filter.modes;
 		base_block.cutoff_hz = program.filter.cutoff_hz;
 		base_block.resonance_q = program.filter.resonance_q;
-		control.chip_output_gain = program.output_gain;
-		if ((params.flags & ControlFlag::gain_multiplier) != 0 && std::isfinite(params.gain_multiplier))
-			control.chip_output_gain = program.output_gain * params.gain_multiplier;
 		base_block.output_gain = control.chip_output_gain;
 		base_block.voice_count = program.voice_count;
 		const std::span<VoiceParameters> base_voices(base_block.voices.data(), program.voice_count);
@@ -1189,31 +1222,7 @@ namespace glirps::impl
 	{
 		if (!impl_->isLive(instance))
 			return;
-		Impl::ControlSlotState& control = impl_->control_slots.at(instance.getSlot().get());
-		// A non-finite value is ignored rather than stored.
-		if ((params.reset_flags & ControlFlag::pitch_cents) != 0)
-			control.external_pitch_cents = 0.0f;
-		else if ((params.flags & ControlFlag::pitch_cents) != 0 && std::isfinite(params.pitch_cents))
-			control.external_pitch_cents = params.pitch_cents;
-		if ((params.reset_flags & ControlFlag::cutoff_hz) != 0)
-		{
-			control.external_cutoff_hz = 0.0f;
-			control.external_cutoff_active = false;
-		}
-		else if ((params.flags & ControlFlag::cutoff_hz) != 0 && std::isfinite(params.cutoff_hz))
-		{
-			control.external_cutoff_hz = params.cutoff_hz;
-			control.external_cutoff_active = true;
-		}
-		// The gain multiplier folds into the chip output gain at both entry
-		// points, rather than compounding on top of the
-		// previous value: the authored gain is re-scaled fresh from this
-		// call's multiplier. A reset re-reads the authored gain directly,
-		// since no separate "current multiplier" is retained to invert.
-		if ((params.reset_flags & ControlFlag::gain_multiplier) != 0)
-			control.chip_output_gain = control.program->output_gain;
-		else if ((params.flags & ControlFlag::gain_multiplier) != 0 && std::isfinite(params.gain_multiplier))
-			control.chip_output_gain = control.program->output_gain * params.gain_multiplier;
+		impl_->control_slots.at(instance.getSlot().get()).applyControlParams(params, true);
 	}
 
 	std::uint32_t Synth::getBlocksPerBaseTick(ChipInstanceHandle instance) const noexcept
