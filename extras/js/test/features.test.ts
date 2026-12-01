@@ -47,7 +47,8 @@ describe('voice tables', () => {
 	});
 
 	test('an arpeggio table adds semitones, in steps', async () => {
-		const samples = await render(triangle({ arpeggio: { values: [0, 12], intervalTicks: 25 } }), { seconds: 1 });
+		const samples = await render(triangle({ arpeggio: { values: [0, 12], intervalSubticks: 400 } }),
+			{ seconds: 1 });
 		near(frequency(samples, 0.1, 0.5), 220, 5);
 		near(frequency(samples, 0.52, 0.92), 440, 5);
 	});
@@ -97,7 +98,7 @@ describe('voice tables', () => {
 	});
 
 	test('a gate table closes the gate of its voice', async () => {
-		const samples = await render(tabled({ gate: { values: [true, false, true], intervalTicks: 10 } }));
+		const samples = await render(tabled({ gate: { values: [true, false, true], intervalSubticks: 160 } }));
 		assert.ok(peak(between(samples, 0.05, 0.19)) > 0.1);
 		assert.equal(peak(between(samples, 0.25, 0.39)), 0);
 		assert.ok(peak(between(samples, 0.43, 0.5)) > 0.1);
@@ -106,15 +107,15 @@ describe('voice tables', () => {
 	test('a table starts, loops, and holds its last value', async () => {
 		const gain = (table: Table<NumberValue>) => render(tabled({ gain: table }), { seconds: 1 });
 		// Before it starts, the voice keeps its own gain.
-		const later = await gain({ startTick: 25, values: [0] });
+		const later = await gain({ startSubtick: 400, values: [0] });
 		assert.ok(peak(between(later, 0.1, 0.49)) > 0.1);
 		assert.equal(peak(between(later, 0.55, 1)), 0);
-		const once = await gain({ values: [1, 0], intervalTicks: 10 });
+		const once = await gain({ values: [1, 0], intervalSubticks: 160 });
 		assert.equal(peak(between(once, 0.45, 1)), 0);
-		const looped = await gain({ values: [1, 0], intervalTicks: 10, loop: true });
+		const looped = await gain({ values: [1, 0], intervalSubticks: 160, loop: true });
 		assert.ok(peak(between(looped, 0.42, 0.58)) > 0.1);
 		assert.equal(peak(between(looped, 0.65, 0.79)), 0);
-		const tail = await gain({ values: [1, 0, 1], intervalTicks: 10, loop: { fromTick: 10 } });
+		const tail = await gain({ values: [1, 0, 1], intervalSubticks: 160, loop: { fromSubtick: 160 } });
 		// From 0.2 s: silent and sounding in turn, in tenths of a second.
 		assert.ok(peak(between(tail, 0.42, 0.58)) > 0.1);
 		assert.equal(peak(between(tail, 0.65, 0.79)), 0);
@@ -122,7 +123,9 @@ describe('voice tables', () => {
 
 	test('segments follow each other', async () => {
 		const samples = await render(tabled({
-			gain: { segments: [{ values: [0] }, { startTick: 10, values: [1] }, { startTick: 15, values: [0] }] },
+			gain: {
+				segments: [{ values: [0] }, { startSubtick: 160, values: [1] }, { startSubtick: 240, values: [0] }],
+			},
 		}));
 		assert.equal(peak(between(samples, 0.05, 0.19)), 0);
 		assert.ok(peak(between(samples, 0.23, 0.29)) > 0.1);
@@ -132,7 +135,7 @@ describe('voice tables', () => {
 	test('each interpolation mode sounds different', async () => {
 		const renders: Float32Array[] = [];
 		for (const mode of interpolationModes) {
-			renders.push(await render(tabled({ gain: { values: [0, 0.25, 1, 0.25], intervalTicks: 5, mode } })));
+			renders.push(await render(tabled({ gain: { values: [0, 0.25, 1, 0.25], intervalSubticks: 80, mode } })));
 		}
 		for (const [i, samples] of renders.entries()) {
 			for (const other of renders.slice(i + 1)) assert.notDeepEqual(samples, other, String(interpolationModes[i]));
@@ -148,7 +151,8 @@ describe('voice tables', () => {
 	});
 
 	test('a voice starts at its start time, and its tables with it', async () => {
-		const samples = await render(held({ startTick: 10, tables: { gain: { values: [1, 0], intervalTicks: 5 } } }));
+		const samples = await render(
+			held({ startSubtick: 160, tables: { gain: { values: [1, 0], intervalSubticks: 80 } } }));
 		assert.equal(peak(between(samples, 0, 0.19)), 0);
 		assert.ok(peak(between(samples, 0.22, 0.29)) > 0.1);
 		assert.equal(peak(between(samples, 0.35, 0.5)), 0);
@@ -273,7 +277,7 @@ describe('grit', () => {
 describe('the tick multiplier', () => {
 	/** The level in each quarter of the base ticks from the fifth on. */
 	async function quarterLevels(tickMultiplier: number, sampleRate: number) {
-		const gain: Table<NumberValue> = { values: [0, 1], intervalTicks: 20, mode: 'linear' };
+		const gain: Table<NumberValue> = { values: [0, 1], intervalSubticks: 320, mode: 'linear' };
 		const program: SoundProgram = {
 			gate: 'held', grit: { tickMultiplier }, basePitch: { semitone: 96 },
 			voices: [{ tables: { gain } }],
@@ -298,8 +302,8 @@ describe('the tick multiplier', () => {
 	test('keeps the times of tables and of the gate', async () => {
 		for (const tickMultiplier of [1, 3, 16]) {
 			const program: SoundProgram = {
-				...triangle({ arpeggio: { values: [0, 12], intervalTicks: 25 } }, { tickMultiplier }),
-				gate: { releaseTick: 40 },
+				...triangle({ arpeggio: { values: [0, 12], intervalSubticks: 400 } }, { tickMultiplier }),
+				gate: { releaseSubtick: 640 },
 			};
 			const samples = await render(program, { sampleRate: 44100, seconds: 1 });
 			near(frequency(samples, 0.1, 0.49, 44100), 220, 5);
@@ -321,7 +325,7 @@ describe('the tick multiplier', () => {
 	test('lets a short step be heard', async () => {
 		// The voice sounds in every other quarter of a base tick.
 		const program = tabled(
-			{ gain: { values: [1, 0], intervalTicks: 0.25, loop: true } }, { waveform: 'noise' });
+			{ gain: { values: [1, 0], intervalSubticks: 4, loop: true } }, { waveform: 'noise' });
 		const samples = await render({ ...program, grit: { tickMultiplier: 4 } });
 		for (let tick = 5; tick < 10; ++tick) {
 			const at = tick * 0.02;
@@ -332,8 +336,8 @@ describe('the tick multiplier', () => {
 
 	test('works where effective ticks are shorter than the blocks of the engine', async () => {
 		const program: SoundProgram = {
-			gate: { releaseTick: 20 }, grit: { tickMultiplier: 16 },
-			voices: [{ tables: { gain: { values: [1, 0.5], intervalTicks: 0.0625, loop: true } } }],
+			gate: { releaseSubtick: 320 }, grit: { tickMultiplier: 16 },
+			voices: [{ tables: { gain: { values: [1, 0.5], intervalSubticks: 1, loop: true } } }],
 		};
 		const { samples, sound } = await play(program, { sampleRate: 8000, seconds: 0.8 });
 		assert.ok(peak(between(samples, 0, 0.39, 8000)) > 0.05);
@@ -391,30 +395,29 @@ function generator(seed: number) {
 describe('what the checks accept, the engine plays', () => {
 	test('random programs', async () => {
 		const { integer, pick, next, within } = generator(1);
-		const sixteenths = (min: number, max: number) => integer(min, max) / 16;
 		const { context, synth, warnings } = await createSynth();
 
 		function table<V>(value: () => V, interpolates: boolean, tickMultiplier: number): Table<V> {
-			let tick = next() < 0.5 ? 0 : sixteenths(0, 40);
-			let end = tick;
+			let start = next() < 0.5 ? 0 : integer(0, 40);
+			let end = start;
 			const segments = Array.from({ length: integer(1, 3) }, () => {
 				const values = Array.from({ length: integer(1, 4) }, value);
 				const mode = interpolates ? pick(interpolationModes) : 'step';
 				// Often the shortest that is allowed.
 				const least = mode === 'step' && values.length > 1 ? Math.ceil(16 / tickMultiplier) : 1;
 				const interval = next() < 0.5 ? least : integer(least, least + 40);
-				const segment = { startTick: tick, values, intervalTicks: interval / 16, mode };
-				end = tick + (mode === 'step' ? values.length : values.length - 1) * interval / 16;
+				const segment = { startSubtick: start, values, intervalSubticks: interval, mode };
+				end = start + (mode === 'step' ? values.length : values.length - 1) * interval;
 				// The next one starts at the end, or later, but after this one.
-				tick = Math.max(end, tick + 1 / 16) + (next() < 0.5 ? 0 : sixteenths(1, 30));
+				start = Math.max(end, start + 1) + (next() < 0.5 ? 0 : integer(1, 30));
 				return segment;
 			});
 			const last = segments.at(-1) as (typeof segments)[number];
-			end = last.startTick + (last.mode === 'step' ? last.values.length : last.values.length - 1)
-				* last.intervalTicks;
-			const lastLoopSubtick = end * 16 - 1;
+			end = last.startSubtick + (last.mode === 'step' ? last.values.length : last.values.length - 1)
+				* last.intervalSubticks;
+			const lastLoopSubtick = end - 1;
 			const loop = lastLoopSubtick < 0 || next() < 0.5 ? false
-				: { fromTick: next() < 0.5 ? lastLoopSubtick / 16 : sixteenths(0, lastLoopSubtick) };
+				: { fromSubtick: next() < 0.5 ? lastLoopSubtick : integer(0, lastLoopSubtick) };
 			return { segments, loop } as Table<V>;
 		}
 
@@ -451,7 +454,7 @@ describe('what the checks accept, the engine plays', () => {
 						sustainLevel: within(limits.sustainLevel),
 						releaseSeconds: within(limits.releaseSeconds),
 					},
-					startTick: next() < 0.7 ? 0 : sixteenths(0, 80),
+					startSubtick: next() < 0.7 ? 0 : integer(0, 80),
 					ringModSource: voiceCount > 1 ? maybe(source) : undefined,
 					hardSyncSource: voiceCount > 1 ? maybe(source) : undefined,
 					bypassFilter: maybe(() => next() < 0.5),
@@ -464,7 +467,7 @@ describe('what the checks accept, the engine plays', () => {
 				})) as Voice;
 			});
 			const program: SoundProgram = {
-				gate: next() < 0.5 ? 'held' : { releaseTick: sixteenths(1, 200) },
+				gate: next() < 0.5 ? 'held' : { releaseSubtick: integer(1, 200) },
 				basePitch: { semitone: integer(0, 119), cents: integer(-1200, 1200) },
 				scale: next() < 0.5 ? [] : [0, 3, 5, 11].slice(integer(0, 3)),
 				outputGain: within(limits.outputGain),
@@ -506,7 +509,7 @@ describe('what the checks accept, the engine plays', () => {
 		const segmented = <V, M extends InterpolationMode>(value: V, mode: M): Table<V, M> => ({
 			// 256 segments with 1024 values.
 			segments: Array.from({ length: count }, (_, i) =>
-				({ startTick: 100 * i, values: [value, value, value, value], mode })),
+				({ startSubtick: 1600 * i, values: [value, value, value, value], mode })),
 			loop: true,
 		});
 		const full = <V>(value: V) => segmented(value, 'step');

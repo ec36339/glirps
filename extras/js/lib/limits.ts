@@ -10,13 +10,20 @@ export interface ValueRange {
 	readonly max: number;
 }
 
+/**
+ * The number of subticks in a base tick of 20 ms. Sound program times are in
+ * subticks, so `2 * subticksPerBaseTick` is two base ticks.
+ */
+export const subticksPerBaseTick = 16;
+
 /** The names in `limits`. */
 export type LimitName =
 	| 'voices' | 'semitone' | 'cents' | 'outputGain' | 'tickMultiplier' | 'bitDepth'
 	| 'pulseWidth' | 'voiceGain' | 'attackSeconds' | 'decaySeconds' | 'sustainLevel'
 	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation'
 	| 'arpeggio' | 'pitchOffset' | 'pitchSlide' | 'pulseWidthDelta'
-	| 'tick' | 'releaseTick' | 'intervalTicks' | 'segmentsPerTable' | 'valuesPerTable'
+	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
+	| 'tick' | 'releaseTick' | 'intervalTicks'
 	| 'scaleDegree' | 'scaleLength'
 	| 'oversampling' | 'pitchCentsControl' | 'gainMultiplier' | 'gritScale';
 
@@ -26,6 +33,8 @@ function frozen<T extends object>(object: T): T {
 	}
 	return Object.freeze(object);
 }
+
+type DeprecatedLimitName = 'tick' | 'releaseTick' | 'intervalTicks';
 
 const range = (min: number, max: number): ValueRange => ({ min, max });
 
@@ -42,13 +51,23 @@ const range = (min: number, max: number): ValueRange => ({ min, max });
  * - `resonanceQ`: also the values of a resonance table.
  * - `arpeggio`, `pitchOffset`, `pitchSlide`, and `pulseWidthDelta`: the values
  *   of the table of the same name.
- * - `tick`: the time of a voice, a segment, or a loop.
+ * - `subtick`: the time of a voice, a segment, or a loop.
  * - `valuesPerTable`: counted over all segments of a table.
  * - `scaleLength`: the number of degrees in `scale`.
  * - `pitchCentsControl`, `gainMultiplier`, and `gritScale`: the live pitch and
  *   gain controls, and the grit scale.
+ *
+ * `tick`, `releaseTick`, and `intervalTicks` are the same ranges in base ticks,
+ * for the deprecated fields named in ticks.
  */
-export const limits: Readonly<Record<LimitName, ValueRange>> = frozen({
+export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, ValueRange>> & {
+	/** @deprecated Use `subtick`, in subticks. Removed in 1.0. */
+	readonly tick: ValueRange;
+	/** @deprecated Use `releaseSubtick`, in subticks. Removed in 1.0. */
+	readonly releaseTick: ValueRange;
+	/** @deprecated Use `intervalSubticks`, in subticks. Removed in 1.0. */
+	readonly intervalTicks: ValueRange;
+} = frozen({
 	voices: range(1, 4),
 	semitone: range(0, 119),
 	cents: range(-1200, 1200),
@@ -68,6 +87,9 @@ export const limits: Readonly<Record<LimitName, ValueRange>> = frozen({
 	pitchOffset: range(-120, 120),
 	pitchSlide: range(-4800, 4800),
 	pulseWidthDelta: range(-1, 1),
+	subtick: range(0, 480000),
+	releaseSubtick: range(1, 480000),
+	intervalSubticks: range(1, 65535),
 	tick: range(0, 30000),
 	releaseTick: range(1 / 16, 30000),
 	intervalTicks: range(1 / 16, 4095.9375),
@@ -80,6 +102,14 @@ export const limits: Readonly<Record<LimitName, ValueRange>> = frozen({
 	gainMultiplier: range(0, 4),
 	gritScale: range(0, 1),
 });
+
+type VoiceDefaults = Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startSubtick' | 'startTick'
+	| 'bypassFilter'>>;
+
+/** See `defaults.voice` for why `startSubtick` is not enumerable. */
+const voiceDefaults = Object.defineProperty(
+	{ waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false },
+	'startSubtick', { value: 0, enumerable: false }) as VoiceDefaults;
 
 /**
  * Defaults of optional program fields. Those of `formatVersion`, `scale`, and
@@ -94,8 +124,14 @@ export const defaults: {
 	readonly filter: Required<Omit<Filter, 'tables'>>;
 	/** The default of `SoundProgram.outputGain`. */
 	readonly outputGain: number;
-	/** The defaults of a voice's fields, apart from its envelope. */
-	readonly voice: Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startTick' | 'bypassFilter'>>;
+	/**
+	 * The defaults of a voice's fields, apart from its envelope.
+	 *
+	 * `startSubtick` is not enumerable until 1.0, when `startTick` is removed,
+	 * so that a voice spread from these defaults has its start time under one
+	 * name only, as before.
+	 */
+	readonly voice: VoiceDefaults;
 	/** The defaults of `Voice.envelope`. */
 	readonly envelope: Required<Envelope>;
 } = frozen({
@@ -107,6 +143,6 @@ export const defaults: {
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 	outputGain: 1,
-	voice: { waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false },
+	voice: voiceDefaults,
 	envelope: { attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1, releaseSeconds: 0.006 },
 });

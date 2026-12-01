@@ -48,12 +48,12 @@ How a synth plays a program is described for the whole library in the [sound pro
 
 Differences from the C++ library:
 
-- Names are in camel case, and no field needs a `has_` flag. Table, gate, and voice start times are in base ticks of 20 ms instead of subticks.
+- Names are in camel case, and no field needs a `has_` flag.
 - Programs are checked when they are loaded. Unknown fields are errors.
 - A sound that has finished is released, also a held one, so its gate cannot be opened again. `setGate` throws for a program with a timed gate.
 - Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
 - The seed is 0 unless a start names one, and the gain of the master output starts at 0.5.
-- There is no onset delay. `StartOptions.at` and `Voice.startTick` serve most of its uses.
+- There is no onset delay. `StartOptions.at` and `Voice.startSubtick` serve most of its uses.
 - The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
 
 ## Timing

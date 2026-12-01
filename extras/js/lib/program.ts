@@ -24,8 +24,12 @@ export type SteppingMode = (typeof steppingModes)[number];
 /**
  * A sound. Every numeric range includes both ends.
  *
- * Fields named `...Tick` or `...Ticks` are in base ticks of 20 ms. They must
- * be multiples of 1/16.
+ * Fields named `...Subtick` or `...Subticks` are whole subticks, 1/16 of a
+ * base tick of 20 ms, as in the C++ library. `subticksPerBaseTick` is 16.
+ *
+ * Each of them can also be given under its deprecated name in base ticks,
+ * `...Tick` or `...Ticks`, as a multiple of 1/16, but not under both names.
+ * The deprecated names are removed in 1.0.
  */
 export interface SoundProgram {
 	/** The version of this format. Missing means 1. */
@@ -61,10 +65,20 @@ export interface Pitch {
 /**
  * `'held'`: the gate stays on until `setGate(false)`.
  *
- * `releaseTick`: the gate closes at this time, counted from the start of the
- * sound, from 1/16 to 30000.
+ * `releaseSubtick`: the gate closes at this time, counted from the start of the
+ * sound, an integer from 1 to 480000.
  */
-export type Gate = 'held' | { readonly releaseTick: number };
+export type Gate =
+	| 'held'
+	| { readonly releaseSubtick: number; readonly releaseTick?: never }
+	| {
+		/**
+		 * @deprecated Use `releaseSubtick`, in subticks: 16 times this value.
+		 * Removed in 1.0.
+		 */
+		readonly releaseTick: number;
+		readonly releaseSubtick?: never;
+	};
 
 /**
  * The lo-fi character of a sound: how coarsely its parameters are quantized,
@@ -112,8 +126,13 @@ export interface Voice {
 	/** Changes the voice's parameters over time. */
 	readonly tables?: VoiceTables;
 	/**
-	 * When the voice starts, counted from the start of the sound, 0 to 30000.
-	 * Its tables count from this time. Default 0.
+	 * When the voice starts, counted from the start of the sound, an integer
+	 * from 0 to 480000. Its tables count from this time. Default 0.
+	 */
+	readonly startSubtick?: number;
+	/**
+	 * @deprecated Use `startSubtick`, in subticks: 16 times this value. Removed
+	 * in 1.0.
 	 */
 	readonly startTick?: number;
 	/** Ring modulation: the index of another voice. */
@@ -175,14 +194,25 @@ export type NumberValue = number | RandomRange;
 
 /** A run of values at a regular interval. */
 export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
-	/** When the first value starts, in table time, 0 to 30000. Default 0. */
+	/** When the first value starts, in table time, an integer from 0 to 480000. Default 0. */
+	readonly startSubtick?: number;
+	/**
+	 * @deprecated Use `startSubtick`, in subticks: 16 times this value. Removed
+	 * in 1.0.
+	 */
 	readonly startTick?: number;
 	/** 1 to 1024 values, and no more than that in the whole table. */
 	readonly values: readonly V[];
 	/**
-	 * The time between values, 1/16 to 4095.9375. Default 1. In a segment of
-	 * several values with the mode `'step'`, each value must last at least one
-	 * effective tick, which is `1 / tickMultiplier` ticks.
+	 * The time between values, an integer from 1 to 65535. Default 16, one base
+	 * tick. In a segment of several values with the mode `'step'`, each value
+	 * must last at least one effective tick, which is `16 / tickMultiplier`
+	 * subticks.
+	 */
+	readonly intervalSubticks?: number;
+	/**
+	 * @deprecated Use `intervalSubticks`, in subticks: 16 times this value.
+	 * Removed in 1.0.
 	 */
 	readonly intervalTicks?: number;
 	/** Default `'step'`. */
@@ -193,11 +223,11 @@ export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
  * Values over time: either one segment written directly, or a list of 1 to 256
  * segments that follow each other without overlapping.
  *
- * - One segment is written with the fields of `Segment`: `startTick`,
- *   `values`, `intervalTicks`, and `mode`.
- * - A list of segments is written as `segments`, without those four fields.
+ * - One segment is written with the fields of `Segment`: `startSubtick`,
+ *   `values`, `intervalSubticks`, and `mode`.
+ * - A list of segments is written as `segments`, without those fields.
  * - `loop` repeats the table: `true` from table time 0, which repeats any time
- *   before the first segment too, and `{ fromTick }` from that time, which
+ *   before the first segment too, and `{ fromSubtick }` from that time, which
  *   must be before the table's end.
  *
  * Before the first segment starts, the parameter keeps its base value, and an
@@ -208,18 +238,32 @@ export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 	| (Segment<V, M> & { readonly segments?: never })
 	| {
 		readonly segments: readonly Segment<V, M>[];
+		readonly startSubtick?: never;
 		readonly startTick?: never;
 		readonly values?: never;
+		readonly intervalSubticks?: never;
 		readonly intervalTicks?: never;
 		readonly mode?: never;
 	}
 ) & {
 	/**
-	 * Repeats the table: from table time 0, or from `fromTick`, which must be
-	 * before the table's end.
+	 * Repeats the table: from table time 0, or from `fromSubtick`, an integer
+	 * from 0 to 480000, which must be before the table's end.
 	 */
-	readonly loop?: boolean | { readonly fromTick: number };
+	readonly loop?: boolean | Loop;
 };
+
+/** Where a table repeats from. */
+export type Loop =
+	| { readonly fromSubtick: number; readonly fromTick?: never }
+	| {
+		/**
+		 * @deprecated Use `fromSubtick`, in subticks: 16 times this value.
+		 * Removed in 1.0.
+		 */
+		readonly fromTick: number;
+		readonly fromSubtick?: never;
+	};
 
 /** The tables of one voice. A table replaces a base value or changes it over time. */
 export interface VoiceTables {
