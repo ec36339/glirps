@@ -855,6 +855,16 @@ namespace glirps::impl
 			// true, including a flagged zero: the field's "not overridden"
 			// state is this flag, not a sentinel on `external_cutoff_hz`.
 			bool external_cutoff_active = false;
+			// External filter resonance override, set through `start` or
+			// `Synth::updateControlParams`. Meaningful only when
+			// `external_resonance_active` is true.
+			float external_resonance_q = 0.0f;
+			bool external_resonance_active = false;
+			// External filter modes override, set through `start` or
+			// `Synth::updateControlParams`. Meaningful only when
+			// `external_filter_modes_active` is true.
+			FilterModeSet external_filter_modes;
+			bool external_filter_modes_active = false;
 
 			// Restores every external control to its authored state. `start`
 			// calls it for a reused slot, whose previous instance's controls
@@ -865,6 +875,10 @@ namespace glirps::impl
 				external_pitch_cents = 0.0f;
 				external_cutoff_hz = 0.0f;
 				external_cutoff_active = false;
+				external_resonance_q = 0.0f;
+				external_resonance_active = false;
+				external_filter_modes = FilterModeSet{};
+				external_filter_modes_active = false;
 			}
 
 			// Applies `params`'s flagged fields, ignoring a non-finite value
@@ -898,6 +912,38 @@ namespace glirps::impl
 					chip_output_gain = program->output_gain;
 				else if ((params.flags & ControlFlag::gain_multiplier) != 0 && std::isfinite(params.gain_multiplier))
 					chip_output_gain = program->output_gain * params.gain_multiplier;
+				if ((resets & ControlFlag::resonance_q) != 0)
+				{
+					external_resonance_q = 0.0f;
+					external_resonance_active = false;
+				}
+				else if ((params.flags & ControlFlag::resonance_q) != 0 && std::isfinite(params.resonance_q))
+				{
+					external_resonance_q = params.resonance_q;
+					external_resonance_active = true;
+				}
+				if ((resets & ControlFlag::filter_modes) != 0)
+				{
+					external_filter_modes = FilterModeSet{};
+					external_filter_modes_active = false;
+				}
+				else if ((params.flags & ControlFlag::filter_modes) != 0)
+				{
+					external_filter_modes = params.filter_modes;
+					external_filter_modes_active = true;
+				}
+			}
+
+			// Replaces `block`'s evaluated shared filter values with the
+			// active external overrides, before the grit stage and the clamp.
+			void applyFilterOverrides(ParameterBlock& block) const noexcept
+			{
+				if (external_cutoff_active)
+					block.cutoff_hz = external_cutoff_hz;
+				if (external_resonance_active)
+					block.resonance_q = external_resonance_q;
+				if (external_filter_modes_active)
+					block.filter_modes = external_filter_modes;
 			}
 		};
 
@@ -1099,6 +1145,9 @@ namespace glirps::impl
 		base_block.filter_modes = program.filter.modes;
 		base_block.cutoff_hz = program.filter.cutoff_hz;
 		base_block.resonance_q = program.filter.resonance_q;
+		// The base block carries the initial filter overrides too, so a
+		// render before the first evaluated block already uses them.
+		control.applyFilterOverrides(base_block);
 		base_block.output_gain = control.chip_output_gain;
 		base_block.voice_count = program.voice_count;
 		const std::span<VoiceParameters> base_voices(base_block.voices.data(), program.voice_count);
@@ -1286,14 +1335,12 @@ namespace glirps::impl
 				block_time,
 				multiplier,
 				slot.table_seed);
-			// An external cutoff override replaces the authored value for
+			// External filter overrides replace the authored values for
 			// this tick, so a consumer can drive the filter from its own
-			// state instead of a time-based table. A flagged zero is a genuine override, so the active flag
-			// rather than a sign check gates this.
-			if (slot.external_cutoff_active)
-			{
-				block.cutoff_hz = slot.external_cutoff_hz;
-			}
+			// state instead of a time-based table. A flagged zero cutoff is a
+			// genuine override, so the active flag rather than a sign check
+			// gates each.
+			slot.applyFilterOverrides(block);
 
 			// Per-block, not per-voice: computed once here rather than
 			// inside the voice loop below, since every voice in a block

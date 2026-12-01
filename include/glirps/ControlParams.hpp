@@ -3,6 +3,8 @@
 /// @file
 /// External control flags and parameters for a playing instance.
 
+#include "FilterMode.hpp"
+
 #include <cstdint>
 
 namespace glirps
@@ -16,6 +18,10 @@ namespace glirps
 		inline static constexpr std::uint32_t cutoff_hz = 1U << 1;
 		/// `gain_multiplier` is applied: scales the chip output gain.
 		inline static constexpr std::uint32_t gain_multiplier = 1U << 2;
+		/// `resonance_q` is applied: overrides the authored filter resonance.
+		inline static constexpr std::uint32_t resonance_q = 1U << 3;
+		/// `filter_modes` is applied: overrides the authored filter modes.
+		inline static constexpr std::uint32_t filter_modes = 1U << 4;
 	};
 
 	/// The flagged external-control aggregate both `synthStart` and
@@ -40,5 +46,11 @@ namespace glirps
 		/// previous multiplier. A flagged 1 leaves the level unchanged, 0 silences
 		/// it without releasing the gate.
 		float gain_multiplier = 1.0f;
+		/// Filter resonance override, clamped to
+		/// `[resonance_q_floor, resonance_q_ceiling]` like an authored value.
+		float resonance_q = 0.707f;
+		/// Filter modes override. All four false passes the filter's input
+		/// through unfiltered, as for authored modes.
+		FilterModeSet filter_modes{};
 	};
 }
