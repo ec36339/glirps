@@ -8,6 +8,11 @@
 // each must stay standard-layout and trivially copyable.
 static_assert(std::is_standard_layout_v<glirps::ControlParams>);
 static_assert(std::is_trivially_copyable_v<glirps::ControlParams>);
+static_assert(std::is_standard_layout_v<glirps::VoiceControl>);
+static_assert(std::is_trivially_copyable_v<glirps::VoiceControl>);
+// `ControlParams` crosses the boundary by value on every control update; this
+// bound keeps that cheap as fields are added.
+static_assert(sizeof(glirps::ControlParams) <= 160);
 static_assert(std::is_standard_layout_v<glirps::MixerCallbacks>);
 static_assert(std::is_trivially_copyable_v<glirps::MixerCallbacks>);
 static_assert(std::is_standard_layout_v<glirps::LogSeverity>);

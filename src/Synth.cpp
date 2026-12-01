@@ -771,18 +771,59 @@ namespace glirps::impl
 			return block_time < static_cast<ScaledTime>(gate.release_subtick) * multiplier;
 		}
 
-		// Writes one voice's evaluated parameters into `voice_block`,
-		// clamping frequency and pulse width to their runtime ranges.
+		// One voice's external control, set through `start` or
+		// `Synth::updateControlParams` from a `VoiceControl`. Each value
+		// applies on top of the voice's evaluated value and is never written
+		// into its `VoiceTableState`, so its tables and accumulators run on
+		// unchanged, and a reset returns their current values.
+		struct ExternalVoiceControl
+		{
+			// Added to the voice's assembled pitch.
+			float pitch_cents = 0.0f;
+			// Added to the voice's evaluated pulse width before the clamp.
+			float pulse_width_offset = 0.0f;
+			// Multiplies the voice's evaluated gain.
+			float gain_multiplier = 1.0f;
+
+			// Applies `control`'s flagged fields, ignoring a non-finite value.
+			// With `honour_resets`, a field named in `reset_flags` is restored
+			// instead, even if also flagged.
+			void apply(const VoiceControl& control, bool honour_resets) noexcept
+			{
+				const std::uint32_t resets = honour_resets ? control.reset_flags : 0;
+				if ((resets & VoiceControlFlag::pitch_cents) != 0)
+					pitch_cents = 0.0f;
+				else if ((control.flags & VoiceControlFlag::pitch_cents) != 0 && std::isfinite(control.pitch_cents))
+					pitch_cents = control.pitch_cents;
+				if ((resets & VoiceControlFlag::pulse_width) != 0)
+					pulse_width_offset = 0.0f;
+				else if ((control.flags & VoiceControlFlag::pulse_width) != 0 && std::isfinite(control.pulse_width))
+					pulse_width_offset = control.pulse_width;
+				if ((resets & VoiceControlFlag::gain_multiplier) != 0)
+					gain_multiplier = 1.0f;
+				else if ((control.flags & VoiceControlFlag::gain_multiplier) != 0
+					&& std::isfinite(control.gain_multiplier))
+					gain_multiplier = control.gain_multiplier;
+			}
+		};
+
+		// Writes one voice's evaluated parameters into `voice_block` with
+		// `external` applied on top, clamping frequency, pulse width and gain
+		// to their runtime ranges. `frequency` already includes the external
+		// pitch.
 		void writeVoiceBlock(VoiceParameters& voice_block,
 			const VoiceTableState& state,
+			const ExternalVoiceControl& external,
 			float frequency,
 			float nyquist,
 			bool gate_on) noexcept
 		{
 			voice_block.waveform = state.waveform_current;
 			voice_block.frequency_hz = clampToRange(frequency, frequency_hz_floor, nyquist);
-			voice_block.pulse_width = clampToRange(state.pulse_width_current, pulse_width_floor, pulse_width_ceiling);
-			voice_block.gain = clampToRange(state.gain_current, gain_floor, gain_ceiling);
+			voice_block.pulse_width = clampToRange(state.pulse_width_current + external.pulse_width_offset,
+				pulse_width_floor,
+				pulse_width_ceiling);
+			voice_block.gain = clampToRange(state.gain_current * external.gain_multiplier, gain_floor, gain_ceiling);
 			voice_block.gate_on = gate_on;
 		}
 
@@ -865,6 +906,9 @@ namespace glirps::impl
 			// `external_filter_modes_active` is true.
 			FilterModeSet external_filter_modes;
 			bool external_filter_modes_active = false;
+			// External control of each voice, set through `start` or
+			// `Synth::updateControlParams`.
+			std::array<ExternalVoiceControl, max_voices_per_instance> external_voices{};
 
 			// Restores every external control to its authored state. `start`
 			// calls it for a reused slot, whose previous instance's controls
@@ -879,6 +923,7 @@ namespace glirps::impl
 				external_resonance_active = false;
 				external_filter_modes = FilterModeSet{};
 				external_filter_modes_active = false;
+				external_voices = {};
 			}
 
 			// Applies `params`'s flagged fields, ignoring a non-finite value
@@ -931,6 +976,16 @@ namespace glirps::impl
 				{
 					external_filter_modes = params.filter_modes;
 					external_filter_modes_active = true;
+				}
+				// `start` rejects a program with more voices than
+				// `max_voices_per_instance`, so every index here is in range
+				// of both arrays. Entries past `voice_count` are ignored.
+				std::uint32_t v = 0;
+				for (const VoiceControl& voice :
+					std::span<const VoiceControl>(params.voices.data(), program->voice_count))
+				{
+					external_voices.at(v).apply(voice, honour_resets);
+					++v;
 				}
 			}
 
@@ -1136,16 +1191,11 @@ namespace glirps::impl
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
 
-		const float base_frequency = assembleVoiceFrequency(program.base_pitch.semitone,
-			control.pitch_variation_semitones,
-			0,
-			program.base_pitch.cents,
-			0.0f);
 		ParameterBlock base_block;
 		base_block.filter_modes = program.filter.modes;
 		base_block.cutoff_hz = program.filter.cutoff_hz;
 		base_block.resonance_q = program.filter.resonance_q;
-		// The base block carries the initial filter overrides too, so a
+		// The base block carries the initial external controls too, so a
 		// render before the first evaluated block already uses them.
 		control.applyFilterOverrides(base_block);
 		base_block.output_gain = control.chip_output_gain;
@@ -1155,10 +1205,15 @@ namespace glirps::impl
 		for (const VoiceProgram& voice : std::span<const VoiceProgram>(program.voices, program.voice_count))
 		{
 			VoiceParameters& base_voice = base_voices.subspan(i, 1).front();
+			const ExternalVoiceControl& external = control.external_voices.at(i);
 			base_voice.waveform = voice.waveform;
-			base_voice.frequency_hz = base_frequency;
-			base_voice.pulse_width = voice.pulse_width;
-			base_voice.gain = voice.gain;
+			base_voice.frequency_hz = assembleVoiceFrequency(program.base_pitch.semitone,
+				control.pitch_variation_semitones,
+				0,
+				program.base_pitch.cents,
+				control.external_pitch_cents + external.pitch_cents);
+			base_voice.pulse_width = voice.pulse_width + external.pulse_width_offset;
+			base_voice.gain = voice.gain * external.gain_multiplier;
 			base_voice.bypass_filter = voice.bypass_filter;
 			// Every voice gates on at start and renders from its program base
 			// values until a block replaces them, except a voice whose
@@ -1381,15 +1436,17 @@ namespace glirps::impl
 							.voice_index = v});
 				}
 
+				const ExternalVoiceControl& external = slot.external_voices.at(v);
 				const float frequency = assembleVoiceFrequency(program.base_pitch.semitone,
 					slot.pitch_variation_semitones,
 					state.arpeggio_offset,
 					program.base_pitch.cents,
-					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents);
+					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents
+						+ external.pitch_cents);
 				const bool gate_on = voice_active && chip_gate_on && state.gate_on;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
-				writeVoiceBlock(block_voice, state, frequency, nyquist, gate_on);
+				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
 				block_voice.bypass_filter = voice.bypass_filter;
 			}
 

@@ -108,3 +108,31 @@ TEST(SynthAllocationTests, Start_OneCall_AllocatesNothing)
 
 	ASSERT_TRUE(result);
 }
+
+TEST(SynthAllocationTests, UpdateControlParams_EveryControl_AllocatesNothing)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeMinimalProgramSynthAllocation(storage);
+	const glirps::CreateResult created = glirps::synthCreate(8, 32);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth_owner(created.synth);
+	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::synthConfigure(synth, test_sample_rate_hz_synth_allocation, test_oversampling_factor_synth_allocation);
+	const glirps::StartResult started = glirps::synthStart(synth, program, 0);
+	ASSERT_TRUE(started);
+	glirps::ControlParams params{.flags = ~0U, .pitch_cents = 100.0f, .cutoff_hz = 1000.0f, .resonance_q = 2.0f};
+	for (glirps::VoiceControl& voice : params.voices)
+		voice = glirps::VoiceControl{.flags = ~0U, .pitch_cents = 100.0f, .pulse_width = 0.1f, .gain_multiplier = 0.5f};
+
+	// ACT
+	{
+		const glirps::test_support::ScopedAllocationCounter counter;
+		glirps::synthUpdateControlParams(synth, started.instance, params);
+
+		// ASSERT
+		EXPECT_EQ(counter.getAllocationCount(), 0u);
+	}
+
+	glirps::synthRelease(synth, started.instance);
+}
