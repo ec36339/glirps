@@ -732,3 +732,249 @@ TEST(SynthVoiceControlTests, Render_EveryControlMidNote_DoesNotRetrigger)
 	EXPECT_GT(peakOf(std::span(after).first(frames_per_base_tick / 4)), before * 0.9f);
 	EXPECT_GT(peakOf(after), before);
 }
+
+namespace
+{
+	// Evaluates and applies one base tick of `sound`, renders one tick's
+	// frames, and returns the first block.
+	glirps::ParameterBlock stepTick(const StartedInstance& sound)
+	{
+		std::vector<glirps::ParameterBlock> blocks(glirps::synthGetBlocksPerBaseTick(sound.synth(), sound.instance()));
+		const std::uint32_t written
+			= glirps::synthEvaluateTick(sound.synth(), sound.instance(), glirps::shims::toSpan(blocks));
+		EXPECT_GT(written, 0u);
+		for (const glirps::ParameterBlock& block : std::span(blocks).first(written))
+			glirps::synthApplyBlock(sound.synth(), block);
+		std::vector<float> output(frames_per_base_tick);
+		glirps::synthRender(sound.synth(), glirps::shims::toSpan(output));
+		return blocks.front();
+	}
+
+	// Like `stepTick`, but returns the rendered samples.
+	std::vector<float> renderTickSamples(const StartedInstance& sound, int ticks)
+	{
+		std::vector<float> samples;
+		for (int t = 0; t < ticks; ++t)
+		{
+			std::vector<glirps::ParameterBlock> blocks(
+				glirps::synthGetBlocksPerBaseTick(sound.synth(), sound.instance()));
+			const std::uint32_t written
+				= glirps::synthEvaluateTick(sound.synth(), sound.instance(), glirps::shims::toSpan(blocks));
+			for (const glirps::ParameterBlock& block : std::span(blocks).first(written))
+				glirps::synthApplyBlock(sound.synth(), block);
+			std::vector<float> output(frames_per_base_tick);
+			glirps::synthRender(sound.synth(), glirps::shims::toSpan(output));
+			samples.insert(samples.end(), output.begin(), output.end());
+		}
+		return samples;
+	}
+
+	[[nodiscard]] glirps::VoiceControl gateControl(bool open)
+	{
+		return {.flags = glirps::VoiceControlFlag::gate, .gate = open};
+	}
+}
+
+// A flagged `gate` closes one voice's gate and reopens it; a reset reopens
+// it too. The other voice is not affected.
+TEST(SynthVoiceControlTests, UpdateControlParams_VoiceGateThenReset_ClosesOneVoiceThenRestores)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeVoicesProgram(storage, 2);
+	const StartedInstance sound(program);
+
+	// ACT
+	const glirps::ParameterBlock authored = sound.nextBlock();
+	sound.update(voiceParams(1, gateControl(false)));
+	const glirps::ParameterBlock closed = sound.nextBlock();
+	sound.update(voiceParams(1, {.reset_flags = glirps::VoiceControlFlag::gate}));
+	const glirps::ParameterBlock restored = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_TRUE(authored.voices.at(1).gate_on);
+	EXPECT_TRUE(closed.voices.at(0).gate_on);
+	EXPECT_FALSE(closed.voices.at(1).gate_on);
+	EXPECT_TRUE(restored.voices.at(1).gate_on);
+}
+
+// A field named in both `flags` and `reset_flags` resets, so an attempt to
+// close the gate with a reset in the same call leaves it open.
+TEST(SynthVoiceControlTests, UpdateControlParams_VoiceGateFlaggedAndReset_Resets)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	glirps::VoiceControl control = gateControl(false);
+	control.reset_flags = glirps::VoiceControlFlag::gate;
+
+	// ACT
+	sound.update(voiceParams(0, control));
+
+	// ASSERT
+	EXPECT_TRUE(sound.nextBlock().voices.at(0).gate_on);
+}
+
+// The per-voice gate is ANDed with the instance gate: opening it never
+// opens a voice while the instance gate is closed.
+TEST(SynthVoiceControlTests, UpdateControlParams_OpenVoiceGateWithInstanceGateClosed_StaysClosed)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	glirps::synthSetGate(sound.synth(), sound.instance(), false);
+
+	// ACT
+	sound.update(voiceParams(0, gateControl(true)));
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FALSE(block.voices.at(0).gate_on);
+}
+
+// The instance gate reopening does not open a voice whose own gate is closed.
+TEST(SynthVoiceControlTests, UpdateControlParams_ClosedVoiceGateWithInstanceGateReopened_StaysClosed)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	sound.update(voiceParams(0, gateControl(false)));
+	glirps::synthSetGate(sound.synth(), sound.instance(), false);
+	static_cast<void>(sound.nextBlock());
+
+	// ACT
+	glirps::synthSetGate(sound.synth(), sound.instance(), true);
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FALSE(block.voices.at(0).gate_on);
+}
+
+// The per-voice gate is ANDed with the voice's `gate` table too: opening it
+// does not override a table that holds the gate closed.
+TEST(SynthVoiceControlTests, UpdateControlParams_OpenVoiceGateOverClosedGateTable_StaysClosed)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.voice_storage.at(0).tables.has_gate = true;
+	storage.voice_storage.at(0).tables.gate
+		= glirps::test_support::makeBoolTable(storage, std::vector<bool>(16, false), 0);
+	program = storage.program;
+	const StartedInstance sound(program);
+
+	// ACT
+	sound.update(voiceParams(0, gateControl(true)));
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FALSE(block.voices.at(0).gate_on);
+}
+
+// On a one-shot instance, which `synthSetGate` cannot touch, a voice's gate
+// closes early and reopens while the instance gate is still open, but it
+// cannot hold the voice open past `release_subtick`.
+TEST(SynthVoiceControlTests, UpdateControlParams_VoiceGateOnOneShot_ClosesEarlyAndCannotOutlastInstanceGate)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.program.gate.has_release_subtick = true;
+	storage.program.gate.release_subtick = 6U * glirps::subticks_per_base_tick;
+	program = storage.program;
+	const StartedInstance sound(program);
+
+	// ACT
+	const glirps::ParameterBlock first = stepTick(sound);
+	sound.update(voiceParams(0, gateControl(false)));
+	const glirps::ParameterBlock closed = stepTick(sound);
+	sound.update(voiceParams(0, gateControl(true)));
+	const glirps::ParameterBlock reopened = stepTick(sound);
+	for (int t = 0; t < 4; ++t)
+		static_cast<void>(stepTick(sound));
+	const glirps::ParameterBlock after_release = stepTick(sound);
+
+	// ASSERT
+	EXPECT_TRUE(first.voices.at(0).gate_on);
+	EXPECT_FALSE(closed.voices.at(0).gate_on);
+	EXPECT_TRUE(reopened.voices.at(0).gate_on);
+	EXPECT_FALSE(after_release.voices.at(0).gate_on);
+}
+
+// `synthStart` can start a voice with its gate closed: the base block is
+// silent and the first evaluated block is gated off. Opening the gate then
+// starts the voice.
+TEST(SynthVoiceControlTests, Start_VoiceGateClosed_StartsSilentThenOpens)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance closed(program, voiceParams(0, gateControl(false)));
+
+	// ACT
+	const float base_peak = renderBaseBlockPeak(closed.synth());
+	const glirps::ParameterBlock held = stepTick(closed);
+	closed.update(voiceParams(0, gateControl(true)));
+	const glirps::ParameterBlock opened = stepTick(closed);
+	const float opened_peak = peakOf(renderTickSamples(closed, 2));
+
+	// ASSERT
+	EXPECT_LT(base_peak, 1.0e-4f);
+	EXPECT_FALSE(held.voices.at(0).gate_on);
+	EXPECT_TRUE(opened.voices.at(0).gate_on);
+	EXPECT_GT(opened_peak, 0.0f);
+}
+
+// Closing a voice's gate releases its envelope and opening it starts a new
+// attack: the voice falls silent, then sounds again.
+TEST(SynthVoiceControlTests, Render_VoiceGateClosedThenOpened_ReleasesThenRetriggers)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 2));
+
+	// ACT
+	sound.update(voiceParams(0, gateControl(false)));
+	static_cast<void>(stepTick(sound));
+	static_cast<void>(stepTick(sound));
+	const std::vector<float> silent = renderTickSamples(sound, 2);
+	sound.update(voiceParams(0, gateControl(true)));
+	const float sounding = peakOf(renderTickSamples(sound, 2));
+
+	// ASSERT
+	EXPECT_LT(peakOf(silent), 1.0e-3f);
+	EXPECT_GT(sounding, 0.01f);
+}
+
+// Closing every voice's gate while the instance gate stays open releases
+// the envelopes but does not complete the instance: it completes only after
+// the instance gate closes.
+TEST(SynthVoiceControlTests, UpdateControlParams_AllVoiceGatesClosed_CompletesOnlyAfterInstanceGateCloses)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeVoicesProgram(storage, 2);
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 2));
+	glirps::ControlParams close_all = voiceParams(0, gateControl(false));
+	close_all.voices.at(1) = gateControl(false);
+
+	// ACT
+	sound.update(close_all);
+	for (int t = 0; t < 20; ++t)
+		static_cast<void>(stepTick(sound));
+	const bool complete_with_instance_gate_open = glirps::synthIsComplete(sound.synth(), sound.instance());
+	glirps::synthSetGate(sound.synth(), sound.instance(), false);
+	for (int t = 0; t < 4; ++t)
+		static_cast<void>(stepTick(sound));
+	const bool complete_after_instance_gate_closed = glirps::synthIsComplete(sound.synth(), sound.instance());
+
+	// ASSERT
+	EXPECT_FALSE(complete_with_instance_gate_open);
+	EXPECT_TRUE(complete_after_instance_gate_closed);
+}

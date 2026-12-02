@@ -16,7 +16,8 @@ namespace glirps_js
 			| glirps::ControlFlag::filter_modes;
 		constexpr std::uint32_t all_voice_control_flags = glirps::VoiceControlFlag::pitch_cents
 			| glirps::VoiceControlFlag::pulse_width | glirps::VoiceControlFlag::gain_multiplier
-			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter;
+			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter
+			| glirps::VoiceControlFlag::gate;
 
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
@@ -345,6 +346,7 @@ namespace glirps_js
 			voice.gain_multiplier = reader.real();
 			voice.waveform = reader.choice(glirps::Waveform::noise);
 			voice.bypass_filter = reader.flag();
+			voice.gate = reader.flag();
 		}
 		return reader.ok() && reader.atEnd();
 	}

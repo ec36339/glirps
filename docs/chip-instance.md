@@ -41,7 +41,7 @@ It owns no table position and no tick rate. Those live on the [control side](glo
 
 An onset delay or `VoiceProgram::start_subtick` keeps a voice inactive: its gate is off and its tables are not evaluated. `synthRelease` is allowed in any state.
 
-The *instance gate* is the one set by `GateProgram::release_subtick` or `synthSetGate`.
+The *instance gate* is the one set by `GateProgram::release_subtick` or `synthSetGate`. `synthSetGate` has no effect on a one-shot instance, and an instance gate applies to every voice. Each voice also has a [per-voice gate](#per-voice-control), which `ControlParams` sets live. A voice sounds while its `gate` table, the instance gate, and its per-voice gate are all open.
 
 Two details govern when **Complete** is reached:
 
@@ -49,6 +49,8 @@ Two details govern when **Complete** is reached:
 2. `synthRender` marks an instance complete only after the instance gate has closed and every voice has finished. If a block with a gated-on voice was emitted, one must also have been applied. An instance that never gates a voice on completes without sounding.
 
 A sound whose `GateProgram::release_subtick` is absent never reaches **Complete** on its own. Whatever triggered it must close the gate.
+
+Completion follows the instance gate, not the voice gates. If the controls close every voice's per-voice gate while the instance gate stays open, every envelope releases and the instance falls silent, but it does not complete: it holds its slot until the instance gate closes or the consumer releases it.
 
 Completion is reported for the whole instance. A voice that finishes ahead of the others does not return its voice slot to the pool: all of an instance's voice slots, like its instance slot, are freed together when the consumer releases it.
 
@@ -200,7 +202,7 @@ These fields of the whole instance can be driven this way:
 
 An override replaces the authored value, or the current value of its table. The table keeps running underneath, so a reset returns to wherever the table has got to.
 
-Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control retriggers an envelope or restarts a table.
+Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control restarts a table, and only a voice's `gate` can retrigger an envelope.
 
 `synthUpdateControlParams`'s `reset_flags` names fields to instead restore to their authored state: `pitch_cents` to 0, `cutoff_hz`, `resonance_q` and `filter_modes` to the shared filter's authored or table values (clearing the override), and `gain_multiplier` to 1. A field named in both `flags` and `reset_flags` in the same call resets; the `flags` value for that field is ignored. `synthStart` does not read `reset_flags`, since a freshly started instance already begins at the authored state it would restore. The values passed to `synthStart` also apply to the base block it renders from until the first evaluated block arrives.
 
@@ -219,7 +221,11 @@ Discrete values override until reset:
 - **`waveform`** replaces the authored waveform, or the current value of a `waveform` table. A value that is not a `Waveform` enumerator is ignored.
 - **`bypass_filter`** replaces the voice's [filter routing](#filter-routing) either way. Switching a sounding voice can click.
 
-A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, and `waveform` and `bypass_filter` to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+The voice's gate is a control too:
+
+- **`gate`** is ANDed with the instance gate and the voice's `gate` table, the same rule the instance gate follows. Where a voice has no `gate` table, it acts like the gate bit of the reference chip. False releases the voice's envelope, and true gates it on again with a new attack, as any gate edge does. It works on sustained and one-shot instances alike, and `synthStart` can start a voice with its gate closed. Opening it never makes a voice sound that the instance gate or the `gate` table holds closed. Closing every voice's gate while the instance gate stays open leaves a silent instance that holds its slot, as [described above](#lifetime-states).
+
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate` to true, and `waveform` and `bypass_filter` to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
 
 ## Instance determinism
 

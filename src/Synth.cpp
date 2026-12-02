@@ -798,6 +798,9 @@ namespace glirps::impl
 			// `bypass_filter_active` is true.
 			bool bypass_filter = false;
 			bool bypass_filter_active = false;
+			// ANDed with the voice's other gates. True is the authored state:
+			// the instance gate and the `gate` table decide alone.
+			bool gate = true;
 
 			// Applies `control`'s flagged fields, ignoring a non-finite value.
 			// With `honour_resets`, a field named in `reset_flags` is restored
@@ -832,6 +835,10 @@ namespace glirps::impl
 					bypass_filter = control.bypass_filter;
 					bypass_filter_active = true;
 				}
+				if ((resets & VoiceControlFlag::gate) != 0)
+					gate = true;
+				else if ((control.flags & VoiceControlFlag::gate) != 0)
+					gate = control.gate;
 			}
 
 			// The voice's waveform, given its evaluated one.
@@ -1262,7 +1269,7 @@ namespace glirps::impl
 			// instance started with a nonzero onset delay, whose every voice
 			// holds inactive until `evaluateTick` reaches the delayed tick, so
 			// onset lands on the base control grid.
-			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0;
+			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0 && external.gate;
 			// No block carries the envelope, so it is clamped here.
 			render_slot.renderer->setVoiceEnvelopeSeconds(i,
 				clampToRange(voice.envelope.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
@@ -1484,7 +1491,7 @@ namespace glirps::impl
 					program.base_pitch.cents,
 					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents
 						+ external.pitch_cents);
-				const bool gate_on = voice_active && chip_gate_on && state.gate_on;
+				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
 				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);

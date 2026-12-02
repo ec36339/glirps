@@ -335,6 +335,7 @@ function showVoice(): void {
 	}
 	voiceSelect('voiceWaveform').value = shown.waveform ?? '';
 	voiceSelect('voiceBypassFilter').value = shown.bypassFilter === undefined ? '' : String(shown.bypassFilter);
+	voiceSelect('voiceGate').value = shown.gate === undefined ? '' : String(shown.gate);
 }
 
 for (const name of voiceNumbers) {
@@ -355,6 +356,11 @@ voiceSelect('voiceBypassFilter').onchange = () => {
 	const value = voiceSelect('voiceBypassFilter').value;
 	if (value === '') resetVoice(['bypassFilter']);
 	else changeVoice({ bypassFilter: value === 'true' });
+};
+voiceSelect('voiceGate').onchange = () => {
+	const value = voiceSelect('voiceGate').value;
+	if (value === '') resetVoice(['gate']);
+	else changeVoice({ gate: value === 'true' });
 };
 
 /** Returns the named controls of the chosen voice, or all of them, to the program's. */

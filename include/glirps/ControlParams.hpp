@@ -41,12 +41,17 @@ namespace glirps
 		inline static constexpr std::uint32_t waveform = 1U << 3;
 		/// `bypass_filter` is applied: overrides this voice's filter routing.
 		inline static constexpr std::uint32_t bypass_filter = 1U << 4;
+		/// `gate` is applied: gates this voice, ANDed with the instance gate
+		/// and the voice's `gate` table.
+		inline static constexpr std::uint32_t gate = 1U << 5;
 	};
 
 	/// External control of one voice, as one entry of `ControlParams::voices`.
 	/// Its own `flags` and `reset_flags` work as those of `ControlParams` do.
-	/// None of its values retriggers an envelope or restarts a table: the
-	/// voice's tables keep running, and the values apply on top of them.
+	/// None of its values restarts a table: the voice's tables keep running,
+	/// and the values apply on top of them. Only `gate` can retrigger an
+	/// envelope, as any gate edge does: closing it releases the envelope and
+	/// opening it again starts a new attack.
 	struct VoiceControl
 	{
 		/// `VoiceControlFlag` bits naming the fields to apply.
@@ -73,6 +78,15 @@ namespace glirps
 		/// `VoiceProgram::bypass_filter` until a reset: true routes the voice
 		/// around the shared filter, false through it.
 		bool bypass_filter = false;
+		/// Per-voice gate, ANDed with the instance gate and the voice's `gate`
+		/// table, so a voice sounds only while all three are open. False
+		/// releases the voice's envelope, true lets it gate on again. A
+		/// reset restores true, the authored state, in which the instance gate
+		/// and the `gate` table decide alone. Closing every voice's gate while
+		/// the instance gate stays open leaves a silent instance that holds its
+		/// slot until it is released, since an instance completes only after
+		/// its instance gate closes.
+		bool gate = true;
 	};
 
 	/// The flagged external-control aggregate both `synthStart` and

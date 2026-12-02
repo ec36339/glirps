@@ -51,6 +51,8 @@ namespace glirps_js
 					voice.waveform = change.waveform;
 				if ((change.flags & glirps::VoiceControlFlag::bypass_filter) != 0)
 					voice.bypass_filter = change.bypass_filter;
+				if ((change.flags & glirps::VoiceControlFlag::gate) != 0)
+					voice.gate = change.gate;
 				voice.flags &= ~change.reset_flags;
 			}
 		}

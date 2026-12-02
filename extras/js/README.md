@@ -76,9 +76,11 @@ Differences from the C++ library:
 | `voices[i].pulseWidth` | Added to the pulse width of voice `i` |
 | `voices[i].gainMultiplier` | A multiplier of the gain of voice `i`, on top of `gainMultiplier`. 0 silences the voice without ending it |
 | `voices[i].waveform`, `voices[i].bypassFilter` | Replace the waveform and the filter routing of voice `i` |
+| `voices[i].gate` | Opens or closes the gate of voice `i`, in addition to the sound's gate and the voice's `tables.gate` |
 
-- A control keeps its value until it is reset. Its tables and envelopes run on, and the value applies on top of them: none of these controls restarts an envelope or a table.
+- A control keeps its value until it is reset. Its tables and envelopes run on, and the value applies on top of them: none of these controls restarts a table, and only `gate` retriggers an envelope, as any gate edge does.
 - `resetControls(['voices'])` resets everything that is set for all voices. `resetVoiceControls(i, names)` resets some or all of one voice.
+- The gate of a voice works on every sound, held or not, and a sound can start with it closed. It is combined with the sound's gate and the voice's `tables.gate`, so opening it never makes a voice sound that either holds closed. A sound ends only after its own gate closes, see `SoundInstance.setGate`, so closing the gates of all its voices leaves a silent sound that keeps its slot until its gate closes or it is stopped.
 - Switching a voice in or out of the shared filter, or switching a waveform, takes effect at once, with no smoothing, so it may click.
 - The ranges are in [`limits`](lib/limits.ts). At most 4 voices can be named, and an entry for a voice that the program does not have is ignored.
 

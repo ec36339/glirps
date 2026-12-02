@@ -225,6 +225,41 @@ describe('per-voice controls', () => {
 		close();
 	});
 
+	test('the gate of one voice, until it is reset', async () => {
+		const { sound, next, close } = await playing(duo);
+		const both = rms(await next());
+		const single = rms((await play(tone, { seconds: 0.4 })).samples.subarray(0.1 * rate));
+		sound.updateControls({ voices: [undefined, { gate: false }] });
+		near(rms(await next()), single, single * 0.05);
+		assert.equal(sound.result, undefined);
+		// Opening it starts a new attack.
+		sound.updateControls({ voices: [undefined, { gate: true }] });
+		near(rms(await next()), both, both * 0.05);
+		sound.updateControls({ voices: [{ gate: false }, { gate: false }] });
+		assert.ok(silent(await next()));
+		// The voices' own gates close the sound's gate no more than they hold it open.
+		assert.equal(sound.result, undefined);
+		sound.resetVoiceControls(0, ['gate']);
+		near(rms(await next()), single, single * 0.05);
+		sound.resetControls(['voices']);
+		near(rms(await next()), both, both * 0.05);
+		close();
+	});
+
+	test('the gate of a voice on a timed sound, which still ends at its release time', async () => {
+		const timedTone: SoundProgram = { ...timed({ waveform: 'triangle' }, 640), basePitch: { semitone: 45 } };
+		const { sound, next, close } = await playing(timedTone);
+		await next(0.1, 0);
+		sound.updateControls({ voices: [{ gate: false }] });
+		assert.ok(silent(await next(0.2, 0.1)));
+		sound.updateControls({ voices: [{ gate: true }] });
+		assert.ok(peak(await next(0.1, 0.05)) > 0.1);
+		// After its release time, an open voice gate does not hold the sound open.
+		await next(1, 0);
+		assert.equal(sound.result?.reason, 'completed');
+		close();
+	});
+
 	test('a reset of one voice keeps the others, and a reset of all voices does not', async () => {
 		const { sound, next, close } = await playing(duo);
 		const single = rms((await play(tone, { seconds: 0.4 })).samples.subarray(0.1 * rate));
@@ -366,7 +401,7 @@ describe('the arguments of the per-voice and filter controls', () => {
 			}
 			for (const controls of [
 				{ filterModes: 'lowpass' }, { voices: {} }, { voices: [null] }, { voices: [1] },
-				{ voices: [{ pitch: 1 }] }, { voices: [{ pitchCents: '1' }] }, { voices: [{ bypassFilter: 1 }] },
+				{ voices: [{ pitch: 1 }] }, { voices: [{ pitchCents: '1' }] }, { voices: [{ bypassFilter: 1 }] }, { voices: [{ gate: 1 }] },
 				{ resonanceQ: '1' },
 			]) {
 				assert.throws(() => sound.updateControls(controls as never), TypeError, JSON.stringify(controls));

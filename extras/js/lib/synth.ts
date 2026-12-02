@@ -114,6 +114,17 @@ export interface VoiceControls {
 	 * voice around the shared filter, false through it.
 	 */
 	readonly bypassFilter?: boolean;
+	/**
+	 * Opens or closes the voice's gate. It is combined with the sound's gate and
+	 * the voice's `tables.gate`, and the voice sounds only while all of them are
+	 * open, so opening it never makes a voice sound that either of the others
+	 * holds closed. Closing it releases the voice's envelope, and opening it
+	 * again starts a new attack. It works on a held sound and on one that ends by
+	 * itself alike, and a sound can start with the gate closed. A sound whose
+	 * voices all have a closed gate does not end until its own gate closes, see
+	 * `SoundInstance.setGate`, or it is stopped. Reset, it is open.
+	 */
+	readonly gate?: boolean;
 }
 
 /** Live controls of one sound. An omitted control keeps its value. */
@@ -335,7 +346,7 @@ const voiceControlLimits = {
 	gainMultiplier: 'gainMultiplier',
 } as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
 const voiceControlNames =
-	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter'] as readonly (keyof VoiceControls)[];
+	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate'] as readonly (keyof VoiceControls)[];
 const allVoiceControlFlags = Object.values(voiceControlFlags).reduce((all, flag) => all | flag, 0);
 const maxVoices = limits.voices.max;
 
@@ -350,7 +361,7 @@ function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
-		bypassFilter: false, ...changes,
+		bypassFilter: false, gate: true, ...changes,
 	};
 }
 
@@ -420,7 +431,13 @@ function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceC
 		bypassFilter = controls.bypassFilter;
 		flags |= voiceControlFlags.bypassFilter;
 	}
-	return noVoiceControls({ flags, ...values, waveform, bypassFilter });
+	let gate = true;
+	if (controls.gate !== undefined) {
+		if (typeof controls.gate !== 'boolean') throw new TypeError(`${name}.gate must be a boolean`);
+		gate = controls.gate;
+		flags |= voiceControlFlags.gate;
+	}
+	return noVoiceControls({ flags, ...values, waveform, bypassFilter, gate });
 }
 
 /** The controls that reset the named controls, or all of them. */
