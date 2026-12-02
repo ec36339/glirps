@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 
 import { FakeContext } from './fake-audio.js';
-import { Synth, type SoundProgram, type StartOptions, type Voice } from '../lib/glirps.js';
+import { Synth, type CreateOptions, type SoundProgram, type StartOptions, type Voice } from '../lib/glirps.js';
 
-export async function createSynth(options: { sampleRate?: number; quantumFrames?: number } = {}) {
+export async function createSynth(options: { sampleRate?: number; quantumFrames?: number } = {},
+	create: CreateOptions = {}) {
 	const context = new FakeContext(options);
-	const synth = await Synth.create(context.asAudioContext());
+	const synth = await Synth.create(context.asAudioContext(), create);
 	const warnings: string[] = [];
 	synth.onError = (message) => warnings.push(message);
 	return { context, synth, warnings };

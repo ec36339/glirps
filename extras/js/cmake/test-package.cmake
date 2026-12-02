@@ -93,4 +93,4 @@ file(WRITE ${WORK_DIR}/tsconfig.json
 ")
 run(${NODE} ${TSC} --project ${WORK_DIR}/tsconfig.json)
 
-run(${NODE} --test test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js test/golden.test.js)
+run(${NODE} --test test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js test/golden.test.js test/buses.test.js)
