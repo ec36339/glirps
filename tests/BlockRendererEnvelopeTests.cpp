@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -38,7 +39,7 @@ TEST(BlockRendererEnvelopeTests, Envelope_GateOnThenOff_ProducesAudioThenComplet
 	glirps::blockRendererSetGate(renderer, 0, true);
 
 	// ACT: render while gated, then release and run to completion.
-	std::vector<float> gated_samples(glirps::sub_block_frame_count * 20);
+	std::vector<float> gated_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 20);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(gated_samples));
 	glirps::blockRendererSetGate(renderer, 0, false);
 
@@ -99,7 +100,7 @@ namespace
 			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
 		if (!created)
 			return render;
-		const glirps::BlockRendererHandle renderer = created.renderer;
+		glirps::BlockRendererHandle renderer = created.renderer;
 		glirps::blockRendererConfigureVoice(renderer,
 			0,
 			glirps::Waveform::pulse,

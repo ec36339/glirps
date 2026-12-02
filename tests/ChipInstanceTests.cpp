@@ -23,9 +23,7 @@ TEST(ChipInstanceTests, Triangle_UnityGains_PeaksAtNominalSourceLevel)
 	std::vector<float> samples(frame_count);
 	for (float& sample : samples)
 		sample = chip.advance();
-	const float peak = *std::max_element(samples.begin(),
-		samples.end(),
-		[](float a, float b) { return std::fabs(a) < std::fabs(b); });
+	const float peak = *std::ranges::max_element(samples, [](float a, float b) { return std::fabs(a) < std::fabs(b); });
 
 	// ASSERT
 	const float peak_dbfs = glirps::decibel_amplitude_scale * std::log10(std::fabs(peak) / glirps::full_scale);
@@ -105,7 +103,7 @@ TEST(ChipInstanceTests, SetVoiceParameters_PitchStep_ReachesTargetOnFirstSample)
 	ASSERT_TRUE(first_rising.has_value());
 	ASSERT_TRUE(second_rising.has_value());
 
-	const float spacing = static_cast<float>(*second_rising - *first_rising);
+	const float spacing = static_cast<float>(second_rising.value_or(0u) - first_rising.value_or(0u));
 	EXPECT_NEAR(spacing, 48000.0f / 4400.0f, 2.0f);
 }
 

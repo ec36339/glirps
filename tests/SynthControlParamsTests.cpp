@@ -28,7 +28,7 @@ TEST(SynthControlParamsTests, UpdateControlParams_GainMultiplier_SilencesAndRest
 	const glirps::CreateResult created = glirps::synthCreate(1, 4);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
 	const glirps::StartResult started = glirps::synthStart(synth, program, 0);
 	ASSERT_TRUE(started);
@@ -82,7 +82,7 @@ TEST(SynthControlParamsTests, UpdateControlParams_FlaggedZeroCutoffThenReset_Flo
 	const glirps::CreateResult created = glirps::synthCreate(1, 4);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
 	glirps::synthSetGritScale(synth, 0.0f);
 	const glirps::StartResult started = glirps::synthStart(synth, program, 0);

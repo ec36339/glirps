@@ -34,7 +34,7 @@ TEST(BlockRendererVoiceTests, ConfigureVoice_Render_ProducesNonSilentAudio)
 		test_seed);
 
 	// ACT
-	std::vector<float> samples(glirps::sub_block_frame_count * 20);
+	std::vector<float> samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 20);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(samples));
 
 	// ASSERT
@@ -127,7 +127,7 @@ TEST(BlockRendererVoiceTests, SeedVoiceNoise_DifferentSeeds_ProduceDifferentOutp
 	glirps::BlockRendererHandle renderer = created.renderer;
 	glirps::blockRendererConfigureVoice(renderer, 0, glirps::Waveform::noise, test_frequency_hz, 0.5f, 1.0f, test_seed);
 	glirps::blockRendererSetGate(renderer, 0, true);
-	std::vector<float> first_seed_samples(glirps::sub_block_frame_count * 4);
+	std::vector<float> first_seed_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 4);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(first_seed_samples));
 
 	// ACT: reconfigure back to the construction state, then render the same
@@ -137,7 +137,7 @@ TEST(BlockRendererVoiceTests, SeedVoiceNoise_DifferentSeeds_ProduceDifferentOutp
 	glirps::blockRendererConfigureVoice(renderer, 0, glirps::Waveform::noise, test_frequency_hz, 0.5f, 1.0f, test_seed);
 	glirps::blockRendererSeedVoiceNoise(renderer, 0, test_seed + 1);
 	glirps::blockRendererSetGate(renderer, 0, true);
-	std::vector<float> second_seed_samples(glirps::sub_block_frame_count * 4);
+	std::vector<float> second_seed_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 4);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(second_seed_samples));
 
 	// ASSERT

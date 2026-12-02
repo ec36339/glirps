@@ -51,7 +51,7 @@ TEST(SynthLifecycleTests, OneShotLifecycle_RunToCompletion_ProducesAudioThenComp
 	const glirps::CreateResult created = glirps::synthCreate(8, 32);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
 
 	// ACT
@@ -152,7 +152,7 @@ namespace
 		if (!created)
 			return render;
 		const glirps::SynthOwner synth_owner(created.synth);
-		const glirps::SynthHandle synth = synth_owner.get();
+		glirps::SynthHandle synth = synth_owner.get();
 		glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
 		const glirps::StartResult started = glirps::synthStart(synth, program, 0);
 		if (!started)
@@ -222,8 +222,8 @@ TEST(SynthLifecycleTests, EvaluateTick_VoiceFilterBypass_BlocksCarryEachVoicesVa
 	blocks.resize(written);
 	for (const glirps::ParameterBlock& block : blocks)
 	{
-		EXPECT_FALSE(block.voices[0].bypass_filter);
-		EXPECT_TRUE(block.voices[1].bypass_filter);
+		EXPECT_FALSE(block.voices.at(0).bypass_filter);
+		EXPECT_TRUE(block.voices.at(1).bypass_filter);
 	}
 }
 

@@ -38,7 +38,7 @@ TEST(SynthAllocationTests, Render_OneCall_AllocatesNothing)
 	const glirps::CreateResult created = glirps::synthCreate(8, 32);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz_synth_allocation, test_oversampling_factor_synth_allocation);
 	ASSERT_TRUE(glirps::synthStart(synth, program, 0));
 	std::vector<float> output(256, 0.0f);
@@ -65,7 +65,7 @@ TEST(SynthAllocationTests, Render_SeveralConsecutiveCalls_AllocatesNothing)
 	const glirps::CreateResult created = glirps::synthCreate(8, 32);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz_synth_allocation, test_oversampling_factor_synth_allocation);
 	ASSERT_TRUE(glirps::synthStart(synth, program, 0));
 	std::vector<float> output(256, 0.0f);
@@ -92,7 +92,7 @@ TEST(SynthAllocationTests, Start_OneCall_AllocatesNothing)
 	const glirps::CreateResult created = glirps::synthCreate(8, 32);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz_synth_allocation, test_oversampling_factor_synth_allocation);
 
 	// ACT
@@ -117,7 +117,7 @@ TEST(SynthAllocationTests, UpdateControlParams_EveryControl_AllocatesNothing)
 	const glirps::CreateResult created = glirps::synthCreate(8, 32);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz_synth_allocation, test_oversampling_factor_synth_allocation);
 	const glirps::StartResult started = glirps::synthStart(synth, program, 0);
 	ASSERT_TRUE(started);

@@ -20,7 +20,6 @@
 namespace
 {
 	using glirps::test_support::frames_per_base_tick;
-	using glirps::test_support::makeSegmentTable;
 	using glirps::test_support::peakOf;
 	using glirps::test_support::TestProgramStorage;
 
