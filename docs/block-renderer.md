@@ -6,7 +6,7 @@ To play whole sounds from sound programs, use the synth instead. Both are descri
 
 The functions are declared in `glirps_render.hpp`. The optional `glirps_handles.hpp` provides `BlockRendererOwner`, which destroys the handle on scope exit.
 
-## Creating one
+## Creating a block renderer
 
 `blockRendererCreate` takes the output sample rate, the oversampling factor, and an optional [environment](INDEX.md#environment-allocation-and-logging). It returns the handle, or a falsy result if allocation failed. `blockRendererDestroy` frees the renderer.
 
@@ -22,7 +22,7 @@ The `source_index` argument of `blockRendererSetRingModSource` and `blockRendere
 
 Each voice is one oscillator, one envelope, and one gain, as described in [the chip instance manual](chip-instance.md#voices). All voices share one output gain and one filter, which each voice goes through or [bypasses](chip-instance.md#filter-routing).
 
-## Driving it
+## Driving the block renderer
 
 There are two ways to change what the renderer sounds like, and they can be mixed.
 

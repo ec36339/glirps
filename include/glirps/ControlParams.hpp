@@ -99,7 +99,7 @@ namespace glirps
 		float gain_multiplier = 1.0f;
 		/// Filter resonance override, clamped to
 		/// `[resonance_q_floor, resonance_q_ceiling]` like an authored value.
-		float resonance_q = 0.707f;
+		float resonance_q = default_resonance_q;
 		/// Filter modes override. All four false passes the filter's input
 		/// through unfiltered, as for authored modes.
 		FilterModeSet filter_modes{};

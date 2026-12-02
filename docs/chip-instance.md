@@ -80,7 +80,8 @@ Frequency is the one value no sound program holds. It is assembled every tick fr
 3. The current `VoiceTables::arpeggio` value, in semitones.
 4. The current `VoiceTables::pitch_offset` value, in fractional semitones.
 5. The accumulated `VoiceTables::pitch_slide`, in cents.
-6. The external `pitch_cents` of the instance and of the voice, in cents, when the consumer supplies them (see [External per-tick control](#external-per-tick-control)).
+6. The external `pitch_cents` of the instance, in cents, when the consumer supplies it (see [External per-tick control](#external-per-tick-control)).
+7. The external `pitch_cents` of the voice, in cents, when the consumer supplies it (see [External per-tick control](#external-per-tick-control)).
 
 The sum of the base note, variation, and arpeggio is clamped to the `Pitch::semitone` range before the cent offsets are added. The result is clamped to the range from zero to half the sample rate.
 

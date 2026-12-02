@@ -153,7 +153,7 @@ The samples are mono floats where 1.0 is full scale. The program writes them unc
 }
 ```
 
-## Run it
+## Run the program
 
 The program prints:
 
