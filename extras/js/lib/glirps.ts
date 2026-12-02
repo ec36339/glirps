@@ -41,5 +41,6 @@ export {
 	type SoundInstance,
 	type StartOptions,
 	type SynthErrorCode,
+	type VoiceControls,
 } from './synth.js';
 export { validateProgram, type ValidationResult } from './validate.js';

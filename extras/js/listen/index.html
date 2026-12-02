@@ -54,7 +54,46 @@
 <label><span>Gain <output id="gainMultiplierValue"></output></span>
 	<input id="gainMultiplier" type="range" min="0" max="2" step="0.01" value="1">
 </label>
+<label><span>Resonance <output id="resonanceQValue">as is</output></span>
+	<input id="resonanceQ" type="range" min="0.5" max="20" step="0.1" value="0.7">
+</label>
+<fieldset id="filterModes">
+	<legend>Filter modes</legend>
+	<label><input id="filterModesOverride" type="checkbox"> Override the modes</label>
+	<label><input type="checkbox" data-mode="lowpass" checked> lowpass</label>
+	<label><input type="checkbox" data-mode="bandpass"> bandpass</label>
+	<label><input type="checkbox" data-mode="highpass"> highpass</label>
+	<label><input type="checkbox" data-mode="notch"> notch</label>
+</fieldset>
 <p><button id="reset" type="button">Reset controls</button></p>
+
+<h2>Live controls of one voice of the held sounds</h2>
+<p>'two voices' has two voices to try these on. Switching the waveform or the filter routing of a sounding voice may click.</p>
+<label><span>Voice</span>
+	<select id="voice"><option>0</option><option>1</option><option>2</option><option>3</option></select>
+</label>
+<label><span>Pitch <output id="voicePitchCentsValue"></output></span>
+	<input id="voicePitchCents" type="range" min="-2400" max="2400" step="1" value="0">
+</label>
+<label><span>Pulse width <output id="voicePulseWidthValue"></output></span>
+	<input id="voicePulseWidth" type="range" min="-0.5" max="0.5" step="0.01" value="0">
+</label>
+<label><span>Gain <output id="voiceGainMultiplierValue"></output></span>
+	<input id="voiceGainMultiplier" type="range" min="0" max="2" step="0.01" value="1">
+</label>
+<label><span>Waveform</span>
+	<select id="voiceWaveform">
+		<option value="">as is</option><option>triangle</option><option>sawtooth</option><option>pulse</option>
+		<option>noise</option>
+	</select>
+</label>
+<label><span>Filter routing</span>
+	<select id="voiceBypassFilter">
+		<option value="">as is</option><option value="false">through the filter</option>
+		<option value="true">around the filter</option>
+	</select>
+</label>
+<p><button id="resetVoice" type="button">Reset this voice</button></p>
 
 <pre id="log"></pre>
 <script type="module" src="listen.js"></script>

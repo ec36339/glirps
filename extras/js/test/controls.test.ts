@@ -9,6 +9,7 @@ import type { Controls, SoundProgram } from '../lib/glirps.js';
 const rate = 48000;
 const tone: SoundProgram = { gate: 'held', basePitch: { semitone: 45 }, voices: [{ waveform: 'triangle' }] };
 const saw: SoundProgram = { gate: 'held', voices: [{ waveform: 'sawtooth' }] };
+const silent = (samples: Float32Array) => peak(samples) < 1e-6;
 const near = (value: number, expected: number, tolerance: number) =>
 	assert.ok(Math.abs(value - expected) <= tolerance, `${value} is not ${expected}`);
 const frequency = (samples: Float32Array) => risingCrossings(samples) / (samples.length / rate);
@@ -147,6 +148,339 @@ describe('live controls', () => {
 		assert.throws(() => synth.start(program, { at: Infinity }), RangeError);
 		close();
 	});
+});
+
+describe('per-voice controls', () => {
+	const pulse: SoundProgram = { gate: 'held', basePitch: { semitone: 45 }, voices: [{ waveform: 'pulse' }] };
+	const duo: SoundProgram = {
+		gate: 'held', basePitch: { semitone: 45 }, voices: [{ waveform: 'triangle' }, { waveform: 'triangle' }],
+	};
+	const mean = (samples: Float32Array) => samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+
+	test('the pitch of one voice, until it is reset', async () => {
+		const { sound, next, close } = await playing(duo);
+		sound.updateControls({ voices: [{ gainMultiplier: 0 }, undefined] });
+		near(frequency(await next()), 220, 5);
+		sound.updateControls({ voices: [undefined, { pitchCents: 1200 }] });
+		// Voice 0 is silent, so voice 1 is the only one heard.
+		near(frequency(await next()), 440, 5);
+		sound.updateControls({ voices: [{ gainMultiplier: 1 }, { gainMultiplier: 0 }] });
+		near(frequency(await next()), 220, 5);
+		sound.updateControls({ voices: [{ pitchCents: 1200 }] });
+		near(frequency(await next()), 440, 5);
+		sound.resetVoiceControls(0, ['pitchCents']);
+		near(frequency(await next()), 220, 5);
+		close();
+	});
+
+	test('the pulse width of one voice, until it is reset', async () => {
+		const { sound, next, close } = await playing(pulse);
+		near(mean(await next()), 0, 0.01);
+		sound.updateControls({ voices: [{ pulseWidth: 0.4 }] });
+		assert.ok(mean(await next()) > 0.15);
+		sound.updateControls({ voices: [{ pulseWidth: -0.4 }] });
+		assert.ok(mean(await next()) < -0.15);
+		sound.resetVoiceControls(0, ['pulseWidth']);
+		near(mean(await next()), 0, 0.01);
+		close();
+	});
+
+	test('the gain of one voice, which does not end the sound', async () => {
+		const { sound, next, close } = await playing(duo);
+		sound.updateControls({ voices: [{ gainMultiplier: 0 }, { gainMultiplier: 0 }] });
+		assert.ok(silent(await next()));
+		assert.equal(sound.result, undefined);
+		// One of the two voices is back, which is what a single voice sounds like.
+		const single = rms((await play(tone, { seconds: 0.4 })).samples.subarray(0.1 * rate));
+		sound.resetVoiceControls(0, ['gainMultiplier']);
+		near(rms(await next()), single, single * 0.05);
+		close();
+	});
+
+	test('the waveform of one voice, until it is reset', async () => {
+		const { sound, next, close } = await playing(tone);
+		near(frequency(await next()), 220, 5);
+		sound.updateControls({ voices: [{ waveform: 'noise' }] });
+		assert.ok(frequency(await next()) > 500);
+		sound.updateControls({ voices: [{ waveform: 'sawtooth' }] });
+		near(frequency(await next()), 220, 5);
+		sound.resetVoiceControls(0, ['waveform']);
+		near(frequency(await next()), 220, 5);
+		close();
+	});
+
+	test('the routing of one voice around the shared filter', async () => {
+		const { sound, next, close } = await playing(saw);
+		const open = rms(await next());
+		sound.updateControls({ cutoffHz: 60 });
+		assert.ok(rms(await next()) < open * 0.2);
+		sound.updateControls({ voices: [{ bypassFilter: true }] });
+		near(rms(await next()), open, open * 0.05);
+		sound.updateControls({ voices: [{ bypassFilter: false }] });
+		assert.ok(rms(await next()) < open * 0.2);
+		sound.updateControls({ voices: [{ bypassFilter: true }] });
+		await next();
+		sound.resetVoiceControls(0, ['bypassFilter']);
+		assert.ok(rms(await next()) < open * 0.2);
+		close();
+	});
+
+	test('a reset of one voice keeps the others, and a reset of all voices does not', async () => {
+		const { sound, next, close } = await playing(duo);
+		const single = rms((await play(tone, { seconds: 0.4 })).samples.subarray(0.1 * rate));
+		sound.updateControls({ voices: [{ gainMultiplier: 0 }, { gainMultiplier: 0 }] });
+		assert.ok(silent(await next()));
+		sound.resetVoiceControls(1);
+		near(rms(await next()), single, single * 0.05);
+		sound.resetVoiceControls(0, []);
+		near(rms(await next()), single, single * 0.05);
+		sound.updateControls({ voices: [{ gainMultiplier: 0 }, { gainMultiplier: 0 }] });
+		assert.ok(silent(await next()));
+		sound.resetControls(['pitchCents']);
+		assert.ok(silent(await next()));
+		sound.resetControls(['voices']);
+		assert.ok(peak(await next()) > 0.1);
+		close();
+	});
+
+	test('do not restart the envelope', async () => {
+		// A slow attack: a retrigger would start the rise again, and be much quieter.
+		const slow: SoundProgram = { gate: 'held', voices: [{ waveform: 'triangle', envelope: { attackSeconds: 1 } }] };
+		const changed = await playing(slow);
+		const reference = await playing({ ...slow, voices: [{ ...slow.voices[0], waveform: 'sawtooth' }] });
+		await changed.next(0.6, 0);
+		await reference.next(0.6, 0);
+		changed.sound.updateControls({ voices: [{ waveform: 'sawtooth' }] });
+		const after = rms(await changed.next(0.3, 0.1));
+		near(after, rms(await reference.next(0.3, 0.1)), after * 0.1);
+		changed.sound.updateControls({ voices: [{ bypassFilter: true }] });
+		assert.ok(rms(await changed.next(0.3, 0.1)) > after * 0.9);
+		changed.close();
+		reference.close();
+	});
+});
+
+describe('filter controls', () => {
+	test('the resonance, until it is reset', async () => {
+		// A cutoff at the second harmonic.
+		const { sound, next, close } = await playing({ ...saw, basePitch: { semitone: 45 } });
+		sound.updateControls({ cutoffHz: 440 });
+		const plain = rms(await next());
+		sound.updateControls({ resonanceQ: 20 });
+		assert.ok(rms(await next()) > plain * 3);
+		sound.resetControls(['resonanceQ']);
+		near(rms(await next()), plain, plain * 0.1);
+		close();
+	});
+
+	test('the modes, until they are reset', async () => {
+		const { sound, next, close } = await playing(saw);
+		const open = rms(await next());
+		sound.updateControls({ cutoffHz: 5000, filterModes: ['highpass'] });
+		assert.ok(rms(await next()) < open * 0.3);
+		// No mode passes the sound through the filter unfiltered, whatever the cutoff.
+		sound.updateControls({ cutoffHz: 60, filterModes: [] });
+		near(rms(await next()), open, open * 0.05);
+		sound.resetControls(['filterModes']);
+		assert.ok(rms(await next()) < open * 0.2);
+		sound.resetControls(['cutoffHz']);
+		near(rms(await next()), open, open * 0.05);
+		close();
+	});
+
+	test('all controls, with the resonance and the modes', async () => {
+		const { sound, next, close } = await playing(saw);
+		const open = rms(await next());
+		sound.updateControls({ cutoffHz: 60, resonanceQ: 10, filterModes: ['bandpass'],
+			voices: [{ pitchCents: 1200 }] });
+		await next();
+		sound.resetControls();
+		const samples = await next();
+		near(rms(samples), open, open * 0.05);
+		near(frequency(samples), 130, 3);
+		close();
+	});
+});
+
+describe('controls for a sound that has yet to start', () => {
+	/** Sounds that stopped hold the engine's slots until it renders. */
+	async function waiting(program: SoundProgram, controls: Controls) {
+		const { context, synth, warnings } = await createSynth();
+		const loaded = await synth.loadProgram(program);
+		for (let i = 0; i < 40; ++i) synth.start(loaded).stop();
+		const sound = synth.start(loaded, { controls });
+		return { context, synth, warnings, sound };
+	}
+
+	test('keep the controls of the voices, and apply them at the start', async () => {
+		const { context, synth, sound, warnings } = await waiting(tone,
+			{ voices: [{ pitchCents: 1200, waveform: 'noise' }] });
+		sound.updateControls({ voices: [{ gainMultiplier: 0.5, bypassFilter: true }] });
+		sound.resetVoiceControls(0, ['waveform']);
+		const samples = await context.render(0.5);
+		near(frequency(between(samples, 0.1, 0.5)), 440, 5);
+		assert.equal(sound.result, undefined);
+		assert.deepEqual(warnings, []);
+		synth.close();
+	});
+
+	test('keep the resonance and the modes', async () => {
+		const open = rms(between((await play(saw)).samples, 0.1, 0.5));
+		const { context, synth, sound, warnings } = await waiting(saw,
+			{ cutoffHz: 5000, filterModes: ['highpass'], resonanceQ: 20 });
+		sound.updateControls({ resonanceQ: 0.5 });
+		const filtered = rms(between(await context.render(0.5), 0.1, 0.5));
+		assert.ok(filtered < open * 0.3);
+		sound.resetControls(['filterModes']);
+		await context.render(0.1);
+		assert.ok(rms(between(await context.render(0.3), 0, 0.3)) > open * 0.5);
+		assert.deepEqual(warnings, []);
+		synth.close();
+	});
+
+	test('let a reset win over a value of the same call, and restore the earlier ones', async () => {
+		const { context, synth, sound, warnings } = await waiting(tone,
+			{ pitchCents: 1200, voices: [{ pitchCents: 1200 }, undefined, undefined, { pitchCents: 100 }] });
+		sound.updateControls({ voices: [{ pitchCents: 600 }] });
+		sound.resetControls(['pitchCents', 'voices']);
+		const samples = await context.render(0.5);
+		near(frequency(between(samples, 0.1, 0.5)), 220, 5);
+		assert.deepEqual(warnings, []);
+		synth.close();
+	});
+});
+
+describe('the arguments of the per-voice and filter controls', () => {
+	test('are checked, also once the sound has ended', async () => {
+		const { context, sound, close } = await playing(tone);
+		const check = () => {
+			for (const controls of [
+				{ resonanceQ: 0.4 }, { resonanceQ: 21 }, { resonanceQ: NaN },
+				{ filterModes: ['lowpass', 'lowpass'] }, { filterModes: ['band'] }, { filterModes: [undefined] },
+				{ voices: [{}, {}, {}, {}, {}] },
+				{ voices: [{ pitchCents: 4801 }] }, { voices: [undefined, { pulseWidth: 1.1 }] },
+				{ voices: [{ gainMultiplier: -1 }] }, { voices: [{ gainMultiplier: NaN }] },
+				{ voices: [{ waveform: 'sine' }] },
+			]) {
+				assert.throws(() => sound.updateControls(controls as never), RangeError, JSON.stringify(controls));
+			}
+			for (const controls of [
+				{ filterModes: 'lowpass' }, { voices: {} }, { voices: [null] }, { voices: [1] },
+				{ voices: [{ pitch: 1 }] }, { voices: [{ pitchCents: '1' }] }, { voices: [{ bypassFilter: 1 }] },
+				{ resonanceQ: '1' },
+			]) {
+				assert.throws(() => sound.updateControls(controls as never), TypeError, JSON.stringify(controls));
+			}
+			assert.throws(() => sound.updateControls({ voices: [{ pitchCents: 5000 }] }),
+				/controls.voices\[0\].pitchCents must be from -4800 to 4800/);
+			for (const voice of [-1, 4, 0.5, NaN]) {
+				assert.throws(() => sound.resetVoiceControls(voice), RangeError, String(voice));
+			}
+			for (const bad of ['0', undefined, null]) {
+				assert.throws(() => sound.resetVoiceControls(bad as never), TypeError, String(bad));
+			}
+			assert.throws(() => sound.resetVoiceControls(0, ['pitch'] as never), TypeError);
+			assert.throws(() => sound.resetVoiceControls(0, 'pitchCents' as never), TypeError);
+			assert.throws(() => sound.resetVoiceControls(0, [], { at: -1 }), RangeError);
+			assert.throws(() => sound.resetControls(['voice'] as never), TypeError);
+		};
+		check();
+		sound.stop();
+		await context.render(0.1);
+		check();
+		sound.updateControls({ voices: [{ pitchCents: 1 }], resonanceQ: 1 });
+		sound.resetVoiceControls(0);
+		await context.render(0.1);
+		close();
+	});
+
+	test('are checked when a sound starts', async () => {
+		const { synth, program, close } = await playing(tone);
+		assert.throws(() => synth.start(program, { controls: { voices: [{ pulseWidth: 2 }] } }),
+			/options.controls.voices\[0\].pulseWidth must be from -1 to 1/);
+		assert.throws(() => synth.start(program, { controls: { filterModes: ['x' as never] } }), RangeError);
+		assert.throws(() => synth.start(program, { controls: { voices: 1 as never } }), TypeError);
+		close();
+	});
+
+	test('may name a voice that the program does not have', async () => {
+		const { sound, next, close } = await playing(tone);
+		sound.updateControls({ voices: [undefined, { gainMultiplier: 0 }, undefined, { waveform: 'noise' }] });
+		near(frequency(await next()), 220, 5);
+		close();
+	});
+});
+
+describe('the latency of a control', () => {
+	// The longest time, in samples, from a call to the first sample that differs
+	// from the same sound without the call, over every position of the call
+	// within a base tick that the harness can produce. The numbers are exact:
+	// the harness renders offline, so nothing here depends on time.
+	//
+	// LATENCY BUDGET. `budget` is above the delays measured when it was set,
+	// with 128-frame quanta at 48 kHz: at most 900 samples (18.8 ms) for a
+	// shared control, and 928 (19.3 ms) for a control of a voice. It is one base
+	// tick, the delay that the README promises. A failure means that a control
+	// now takes longer to be heard. Do not raise the budget to make the test
+	// pass: raising it takes a developer decision.
+	const budget = 960;
+	/** How much later than a shared control a control of a voice may be heard: a block of the engine. */
+	const voiceExtra = 64;
+	const baseTickFrames = rate / 50;
+	/** The smallest difference that counts: a thousandth of full scale. */
+	const audible = 1e-3;
+
+	/**
+	 * What each call made at a position of the base tick is followed by, for a
+	 * sound that is called with `silence` and with `restore` after it, or is left
+	 * alone.
+	 */
+	async function followers(tickMultiplier: number, calls?: { silence: Controls; restore: Controls }) {
+		const { context, synth, warnings } = await createSynth();
+		const sound = synth.start(await synth.loadProgram({ ...saw, grit: { tickMultiplier } }));
+		await context.render(0.2);
+		const quantum = context.quantumFrames;
+		/** Half a quantum, which renders exactly one. */
+		const oneQuantum = quantum / 2 / rate;
+		const rendered: Float32Array[] = [];
+		// The sound started at frame 0, so its base ticks are at multiples of
+		// `baseTickFrames`. Quanta of 128 frames reach every multiple of 64 within a tick.
+		for (let position = 0; position < baseTickFrames; position += quantum / 2) {
+			while (context.frame % baseTickFrames !== position) await context.render(oneQuantum);
+			if (calls) sound.updateControls(calls.silence);
+			rendered.push(await context.render(0.1));
+			if (calls) sound.updateControls(calls.restore);
+			await context.render(0.1);
+		}
+		assert.deepEqual(warnings, []);
+		synth.close();
+		return rendered;
+	}
+
+	/** The delay of each position, in samples. */
+	async function delays(tickMultiplier: number, silence: Controls, restore: Controls) {
+		const unchanged = await followers(tickMultiplier);
+		const changed = await followers(tickMultiplier, { silence, restore });
+		return changed.map((samples, i) =>
+			samples.findIndex((sample, j) => Math.abs(sample - (unchanged[i] as Float32Array)[j]!) > audible));
+	}
+
+	for (const tickMultiplier of [1, 16]) {
+		test(`of a shared and of a per-voice control, with a tick multiplier of ${tickMultiplier}`, async () => {
+			const shared = await delays(tickMultiplier, { gainMultiplier: 0 }, { gainMultiplier: 1 });
+			const perVoice = await delays(tickMultiplier,
+				{ voices: [{ gainMultiplier: 0 }] }, { voices: [{ gainMultiplier: 1 }] });
+			for (const [name, measured] of [['shared', shared], ['per-voice', perVoice]] as const) {
+				assert.ok(Math.min(...measured) >= 0, `a ${name} call changed nothing`);
+				const slowest = Math.max(...measured);
+				assert.ok(slowest <= budget, `${slowest} samples of a ${name} control is over the budget of ${budget}`);
+			}
+			shared.forEach((delay, i) => {
+				const extra = (perVoice[i] as number) - delay;
+				assert.ok(Math.abs(extra) <= voiceExtra, `a voice's control is ${extra} samples off at position ${i}`);
+			});
+		});
+	}
 });
 
 describe('scheduled calls', () => {
