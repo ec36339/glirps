@@ -67,6 +67,10 @@ namespace glirps::shims
 		/// @return True when the view holds no values.
 		[[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
 
+		// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): `Span` is the pointer and size that stand
+		// in for `std::span`, so its accessors index and step through the pointer on purpose. Indexed access
+		// checks its index with `assert` or `at()`.
+
 		/// Returns the value at `index`. `index` must be less than `size()`;
 		/// debug builds assert it.
 		/// @param index Position of the value.
@@ -114,6 +118,8 @@ namespace glirps::shims
 		/// @return Pointer one past the last value.
 		[[nodiscard]] constexpr T* end() const noexcept { return data_ + size_; }
 
+		// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+
 	private:
 		T* data_ = nullptr;
 		std::size_t size_ = 0;
@@ -134,6 +140,7 @@ namespace glirps::shims
 	template<std::ranges::contiguous_range Range>
 		requires(std::ranges::sized_range<Range>
 			&& (std::is_lvalue_reference_v<Range> || std::ranges::borrowed_range<Range>))
+	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): `range` only makes a view, so it must not be moved
 	[[nodiscard]] constexpr auto toSpan(Range&& range) noexcept
 	{
 		using Element = std::remove_pointer_t<decltype(std::ranges::data(range))>;

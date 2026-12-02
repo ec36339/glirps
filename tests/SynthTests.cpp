@@ -21,9 +21,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -70,6 +72,8 @@ namespace
 	class MockMixer : public glirps::impl::Mixer
 	{
 	public:
+		// NOLINTBEGIN(bugprone-exception-escape): gmock allocates and can throw inside these
+		// `noexcept` overrides. An exception would end the test run, as a failed check does.
 		MOCK_METHOD(std::uint32_t, getChannelCount, (), (const, noexcept, override));
 		MOCK_METHOD(void, beginBlock, (std::span<float> output, std::uint32_t frame_count), (noexcept, override));
 		MOCK_METHOD(void,
@@ -77,6 +81,7 @@ namespace
 			(glirps::ChipInstanceHandle instance, std::span<const float> mono),
 			(noexcept, override));
 		MOCK_METHOD(void, endBlock, (), (noexcept, override));
+		// NOLINTEND(bugprone-exception-escape)
 
 		std::span<float> output;
 		std::uint32_t frame_count = 0;
@@ -154,7 +159,7 @@ TEST(SynthTests, Start_WithEveryChipSlotTaken_ReturnsChipInstancesExhausted)
 	glirps::impl::Synth synth(2, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 
 	// ACT
@@ -185,7 +190,7 @@ TEST(SynthTests, Start_WithFreeSlotButTightVoicePool_ReturnsVoicesExhausted)
 	glirps::impl::Synth synth(2, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage one_voice_storage;
-	glirps::SoundProgram& one_voice = one_voice_storage.program;
+	const glirps::SoundProgram& one_voice = one_voice_storage.program;
 	glirps::test_support::resizeVoices(one_voice_storage, 1);
 	auto first = synth.start(one_voice, 0);
 	ASSERT_TRUE(first.has_value());
@@ -197,7 +202,7 @@ TEST(SynthTests, Start_WithFreeSlotButTightVoicePool_ReturnsVoicesExhausted)
 	std::vector<float> acknowledge_release(glirps::sub_block_frame_count, 0.0f);
 	synth.render(acknowledge_release);
 	glirps::test_support::TestProgramStorage four_voice_storage;
-	glirps::SoundProgram& four_voice = four_voice_storage.program;
+	const glirps::SoundProgram& four_voice = four_voice_storage.program;
 	glirps::test_support::resizeVoices(four_voice_storage, 4);
 
 	// ACT
@@ -217,15 +222,15 @@ TEST(SynthTests, Start_InvalidPrograms_RejectedAndNoSlotClaimed)
 	glirps::impl::Synth synth(2, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
-	glirps::test_support::TestProgramStorage empty_storage;
-	glirps::SoundProgram& empty = empty_storage.program;
+	const glirps::test_support::TestProgramStorage empty_storage;
+	const glirps::SoundProgram& empty = empty_storage.program;
 	glirps::test_support::TestProgramStorage too_many_storage;
-	glirps::SoundProgram& too_many = too_many_storage.program;
+	const glirps::SoundProgram& too_many = too_many_storage.program;
 	glirps::test_support::resizeVoices(too_many_storage, glirps::max_voices_per_instance + 1);
 	glirps::test_support::TestProgramStorage empty_table_storage;
-	glirps::SoundProgram& empty_table = empty_table_storage.program;
+	const glirps::SoundProgram& empty_table = empty_table_storage.program;
 	glirps::test_support::resizeVoices(empty_table_storage, 1);
 	empty_table_storage.voice_storage.at(0).tables.has_gain = true;
 	empty_table_storage.voice_storage.at(0).tables.gain
@@ -259,14 +264,14 @@ TEST(SynthTests, Start_WhenSlotAndVoicesBothExhausted_ReportsSlotCeiling)
 	glirps::impl::Synth synth(1, 1);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage one_voice_storage;
-	glirps::SoundProgram& one_voice = one_voice_storage.program;
+	const glirps::SoundProgram& one_voice = one_voice_storage.program;
 	glirps::test_support::resizeVoices(one_voice_storage, 1);
 	auto first = synth.start(one_voice, 0);
 	ASSERT_TRUE(first.has_value());
 
 	// ACT
 	glirps::test_support::TestProgramStorage two_voice_storage;
-	glirps::SoundProgram& two_voice = two_voice_storage.program;
+	const glirps::SoundProgram& two_voice = two_voice_storage.program;
 	glirps::test_support::resizeVoices(two_voice_storage, 2);
 	auto second = synth.start(two_voice, 0);
 
@@ -319,7 +324,7 @@ TEST(SynthTests, IsComplete_ReleasedHandle_IsTrueAndReleaseNoOp)
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 
 	auto first = synth.start(program, 0);
@@ -351,7 +356,7 @@ TEST(SynthTests, Render_SubstituteMixer_ReceivesOneSubmitPerInstancePerSubBlock)
 	glirps::impl::Synth synth(8, 8);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 
 	auto first = synth.start(program, 0);
@@ -411,7 +416,7 @@ TEST(SynthTests, Render_CallerSpanContents_AreOverwritten)
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 
 	auto handle = synth.start(program, 0);
@@ -419,11 +424,11 @@ TEST(SynthTests, Render_CallerSpanContents_AreOverwritten)
 
 	std::vector<float> output(128, 1.0f);
 	synth.render(output);
-	std::vector<float> first_render = output;
+	const std::vector<float> first_render = output;
 
 	// ACT: fill with a sentinel and render silence (release so nothing is live).
 	synth.release(*handle);
-	std::fill(output.begin(), output.end(), 1.0f);
+	std::ranges::fill(output, 1.0f);
 	synth.render(output);
 
 	// ASSERT
@@ -446,7 +451,7 @@ TEST(SynthTests, Render_DenormalGuard_EnablesFtZAndRestoresCallerMode)
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 	ASSERT_TRUE(synth.start(program, 0).has_value());
 
@@ -490,7 +495,7 @@ TEST(SynthTests, Render_NonWholeSubBlockCount_IsRejectedOrZeroFilled)
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 	ASSERT_TRUE(synth.start(program, 0).has_value());
 
@@ -556,7 +561,7 @@ TEST(SynthTests, ApplyBlock_ReleasedHandle_IsIgnored)
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 	program_storage.voice_storage.at(0).waveform = glirps::Waveform::triangle;
 
@@ -604,7 +609,7 @@ TEST(SynthTests, Configure_WithLiveInstances_DiscardsAndReportsComplete)
 	glirps::impl::Synth synth(2, 8);
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
-	glirps::SoundProgram& program = program_storage.program;
+	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
 
 	auto first = synth.start(program, 0);
@@ -1516,7 +1521,7 @@ TEST(SynthTests, EvaluateTick_TableOfSeveralHundredValues_LoadsAndRendersWithout
 		gain_rows.at(i) = 1.0f - static_cast<float>(i % 2) * 0.5f;
 	program_storage.voice_storage.at(0).tables.has_gain = true;
 	program_storage.voice_storage.at(0).tables.gain
-		= glirps::test_support::makeFloatTable(program_storage, std::move(gain_rows), 0);
+		= glirps::test_support::makeFloatTable(program_storage, gain_rows, 0);
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -1544,7 +1549,7 @@ TEST(SynthTests, EvaluateTick_GritScaleZeroVsOne_ProducesDifferentSampleBuffers)
 	program.base_pitch.cents = 37;
 	program_storage.voice_storage.at(0).gain = 0.6789f;
 	program.filter.cutoff_hz = 5000.37f;
-	program.filter.resonance_q = 3.14159f;
+	program.filter.resonance_q = std::numbers::pi_v<float>;
 
 	const auto render_at_scale = [&](float grit_scale)
 	{
@@ -1639,8 +1644,8 @@ TEST(SynthTests, EvaluateTick_OneShotReleaseSubtick_WithMultiplier_ReleasesAtTim
 	}
 
 	// ASSERT: the first 6 base ticks (24 blocks) gate on, the seventh off.
-	std::vector<bool> expected(6 * blocks_per_tick, true);
-	expected.resize(base_ticks * blocks_per_tick, false);
+	std::vector<bool> expected(6 * static_cast<std::size_t>(blocks_per_tick), true);
+	expected.resize(static_cast<std::size_t>(base_ticks) * blocks_per_tick, false);
 	EXPECT_EQ(gates, expected);
 }
 
@@ -1709,7 +1714,7 @@ TEST(SynthTests, IsComplete_TrueOnceLastVoiceEnvelopeFinishes_NotBefore)
 	// ACT & ASSERT: rendering through attack, decay, and into sustain, the
 	// instance is not complete. The frame count is a whole number of
 	// sub-blocks, since `render` consumes whole sub-blocks.
-	std::vector<float> sustaining(75 * glirps::sub_block_frame_count);
+	std::vector<float> sustaining(75 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(sustaining);
 	EXPECT_FALSE(synth.isComplete(*handle));
 
@@ -1723,7 +1728,7 @@ TEST(SynthTests, IsComplete_TrueOnceLastVoiceEnvelopeFinishes_NotBefore)
 	std::array<glirps::ParameterBlock, 1> blocks;
 	ASSERT_EQ(synth.evaluateTick(*handle, blocks), 1u);
 	synth.applyBlock(blocks.at(0));
-	std::vector<float> releasing(180 * glirps::sub_block_frame_count);
+	std::vector<float> releasing(180 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(releasing);
 
 	// ASSERT
@@ -1807,7 +1812,7 @@ namespace
 		auto program = sustainedTriangleProgram(program_storage);
 		program_storage.voice_storage.at(0).waveform = glirps::Waveform::noise;
 		auto handle = synth.start(program, seed);
-		std::vector<float> output(4 * glirps::sub_block_frame_count);
+		std::vector<float> output(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 		synth.render(output);
 		return output;
 	}
@@ -1945,7 +1950,7 @@ TEST(SynthTests, ReusedSlotRendersIdenticallyToFreshInstance)
 	program_storage.voice_storage.at(0).waveform = glirps::Waveform::noise;
 	auto handle = synth.start(program, 42);
 	ASSERT_TRUE(handle.has_value());
-	std::vector<float> first(4 * glirps::sub_block_frame_count);
+	std::vector<float> first(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(first);
 	synth.release(*handle);
 	std::vector<float> acknowledge_release(glirps::sub_block_frame_count, 0.0f);
@@ -1954,7 +1959,7 @@ TEST(SynthTests, ReusedSlotRendersIdenticallyToFreshInstance)
 	// ACT
 	auto second_handle = synth.start(program, 42);
 	ASSERT_TRUE(second_handle.has_value());
-	std::vector<float> second(4 * glirps::sub_block_frame_count);
+	std::vector<float> second(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(second);
 
 	// ASSERT
@@ -1986,7 +1991,7 @@ TEST(SynthTests, ReusedSlotWithFewerVoicesMatchesFreshRenderAndCompletes)
 	glirps::test_support::setVoices(four_voice_storage, four_voice, four_voices);
 	auto wide = synth.start(four_voice, 1);
 	ASSERT_TRUE(wide.has_value());
-	std::vector<float> discarded(2 * glirps::sub_block_frame_count);
+	std::vector<float> discarded(2 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(discarded);
 	synth.release(*wide);
 	std::vector<float> acknowledge_release(glirps::sub_block_frame_count, 0.0f);
@@ -2000,14 +2005,14 @@ TEST(SynthTests, ReusedSlotWithFewerVoicesMatchesFreshRenderAndCompletes)
 		.release_seconds = 0.002f};
 	auto narrow = synth.start(one_voice, 1);
 	ASSERT_TRUE(narrow.has_value());
-	std::vector<float> reused(4 * glirps::sub_block_frame_count);
+	std::vector<float> reused(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(reused);
 
 	glirps::impl::Synth fresh_synth(1, 32);
 	fresh_synth.configure(test_sample_rate_hz_synth);
 	auto fresh_handle = fresh_synth.start(one_voice, 1);
 	ASSERT_TRUE(fresh_handle.has_value());
-	std::vector<float> fresh(4 * glirps::sub_block_frame_count);
+	std::vector<float> fresh(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	fresh_synth.render(fresh);
 
 	// ACT
@@ -2017,7 +2022,7 @@ TEST(SynthTests, ReusedSlotWithFewerVoicesMatchesFreshRenderAndCompletes)
 	std::vector<glirps::ParameterBlock> release_blocks(synth.getBlocksPerBaseTick(*narrow));
 	std::ignore = synth.evaluateTick(*narrow, release_blocks);
 	synth.applyBlock(release_blocks.at(0));
-	std::vector<float> tail(2 * glirps::sub_block_frame_count);
+	std::vector<float> tail(2 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(tail);
 
 	// ASSERT
@@ -2179,21 +2184,21 @@ TEST(SynthTests, Configure_OversamplingFactor_IsHonored)
 	default_synth.configure(test_sample_rate_hz_synth);
 	auto default_handle = default_synth.start(program, 7);
 	ASSERT_TRUE(default_handle.has_value());
-	std::vector<float> default_out(4 * glirps::sub_block_frame_count);
+	std::vector<float> default_out(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	default_synth.render(default_out);
 
 	glirps::impl::Synth explicit_synth(1, 4);
 	explicit_synth.configure(test_sample_rate_hz_synth, glirps::default_oversampling_factor);
 	auto explicit_handle = explicit_synth.start(program, 7);
 	ASSERT_TRUE(explicit_handle.has_value());
-	std::vector<float> explicit_out(4 * glirps::sub_block_frame_count);
+	std::vector<float> explicit_out(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	explicit_synth.render(explicit_out);
 
 	glirps::impl::Synth low_synth(1, 4);
 	low_synth.configure(test_sample_rate_hz_synth, 1);
 	auto low_handle = low_synth.start(program, 7);
 	ASSERT_TRUE(low_handle.has_value());
-	std::vector<float> low_out(4 * glirps::sub_block_frame_count);
+	std::vector<float> low_out(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	low_synth.render(low_out);
 
 	// ACT & ASSERT
@@ -2357,7 +2362,7 @@ TEST(SynthTests, Render_RingModSourceRouting_ProducesDifferentOutputThanUnrouted
 			.decay_seconds = 0.006f,
 			.sustain_level = 1.0f,
 			.release_seconds = 0.006f};
-		glirps::VoiceProgram modulator = carrier;
+		const glirps::VoiceProgram modulator = carrier;
 		if (routed)
 		{
 			carrier.has_ring_mod_source = true;
@@ -2815,7 +2820,7 @@ TEST(SynthTests, Render_OnsetDelay_ProducesSilenceUntilTheDelayElapses)
 	const auto program = sustainedTriangleProgram(program_storage);
 	auto handle = synth.start(program, 0, 2);
 	ASSERT_TRUE(handle.has_value());
-	std::vector<float> block(glirps::sub_block_frame_count * 4, 0.0f);
+	std::vector<float> block(static_cast<std::size_t>(glirps::sub_block_frame_count) * 4, 0.0f);
 
 	// ACT: before any tick, across the held tick, then across the tick the
 	// delay elapses on.
@@ -2863,7 +2868,7 @@ TEST(SynthTests, IsComplete_ShortOneShotWithDeferredOnset_StaysIncompleteUntilIt
 	auto handle = synth.start(program, 0, 1);
 	ASSERT_TRUE(handle.has_value());
 
-	std::vector<float> block(glirps::sub_block_frame_count * 4, 0.0f);
+	std::vector<float> block(static_cast<std::size_t>(glirps::sub_block_frame_count) * 4, 0.0f);
 
 	// ACT: evaluate both ticks without applying either, then render.
 	std::array<glirps::ParameterBlock, 1> gate_on_blocks;

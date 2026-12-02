@@ -51,11 +51,14 @@ namespace glirps::test_support
 		TrackingAllocator& operator=(TrackingAllocator&&) = delete;
 
 		// Frees any block a failed test left behind.
+		// NOLINTBEGIN(cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc): this test allocator is the
+		// `malloc`/`free` pair behind the `AllocatorCallbacks` under test, and it tracks every block itself.
 		~TrackingAllocator()
 		{
 			for (const Block& block : std::span(blocks).first(block_count))
 				std::free(block.raw);
 		}
+		// NOLINTEND(cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc)
 
 		[[nodiscard]] std::size_t getLiveCount() const noexcept { return allocate_calls - deallocate_calls; }
 
@@ -69,6 +72,9 @@ namespace glirps::test_support
 			};
 		}
 
+		// NOLINTBEGIN(bugprone-exception-escape, cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc,
+		// cppcoreguidelines-pro-type-reinterpret-cast): see the destructor. `at()` cannot fail, because
+		// `block_count` is checked against the size first. The cast reads the address to check its alignment.
 		static void* allocate(void* context, std::size_t size, std::size_t alignment) noexcept
 		{
 			auto& self = *static_cast<TrackingAllocator*>(context);
@@ -92,7 +98,11 @@ namespace glirps::test_support
 			self.blocks.at(self.block_count++) = Block{.memory = memory, .raw = raw, .size = size, .alignment = alignment};
 			return memory;
 		}
+		// NOLINTEND(bugprone-exception-escape, cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc,
+		// cppcoreguidelines-pro-type-reinterpret-cast)
 
+		// NOLINTBEGIN(bugprone-exception-escape, cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc): see
+		// `allocate`. `block_count` is at least 1 where `at()` runs, because a block was found.
 		static void deallocate(void* context, void* memory, std::size_t size, std::size_t alignment) noexcept
 		{
 			auto& self = *static_cast<TrackingAllocator*>(context);
@@ -110,6 +120,7 @@ namespace glirps::test_support
 			}
 			self.mismatched_free = true;
 		}
+		// NOLINTEND(bugprone-exception-escape, cppcoreguidelines-owning-memory, cppcoreguidelines-no-malloc)
 	};
 
 	struct LogRecord
@@ -141,6 +152,9 @@ namespace glirps::test_support
 			};
 		}
 
+		// NOLINTBEGIN(bugprone-exception-escape, cppcoreguidelines-pro-bounds-pointer-arithmetic): the test
+		// ends if recording throws, as a failed check does. `message[length]` is read to record whether the
+		// message is zero-terminated, which the tests check.
 		static void log(void* context, LogSeverity severity, const char* message, std::size_t length) noexcept
 		{
 			auto& self = *static_cast<RecordingLog*>(context);
@@ -148,5 +162,6 @@ namespace glirps::test_support
 				.message = std::string(message, length),
 				.terminated = message[length] == '\0'});
 		}
+		// NOLINTEND(bugprone-exception-escape, cppcoreguidelines-pro-bounds-pointer-arithmetic)
 	};
 }

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -47,7 +48,7 @@ TEST(BlockRendererParameterBlockTests, ApplyBaseBlockThenApplyBlock_GateRelease_
 
 	// ACT: render while gated, then apply a block with the gate released and
 	// run to completion.
-	std::vector<float> gated_samples(glirps::sub_block_frame_count * 5);
+	std::vector<float> gated_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 5);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(gated_samples));
 
 	const glirps::ParameterBlock release_block
@@ -86,7 +87,7 @@ TEST(BlockRendererParameterBlockTests, ApplyBlock_VoiceFilterBypass_SetsRouting)
 		const glirps::BlockRendererCreateResult created
 			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
 		EXPECT_TRUE(created);
-		std::vector<float> samples(glirps::sub_block_frame_count * 20);
+		std::vector<float> samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 20);
 		if (!created)
 			return samples;
 		glirps::blockRendererSetVoiceFilterBypass(created.renderer, 0, setter_bypass);

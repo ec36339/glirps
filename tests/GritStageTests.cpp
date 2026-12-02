@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 
 namespace
 {
@@ -79,7 +80,7 @@ namespace
 	{
 		glirps::ParameterBlock block{};
 		block.cutoff_hz = 5000.37f;
-		block.resonance_q = 3.14159f;
+		block.resonance_q = std::numbers::pi_v<float>;
 		block.output_gain = 0.6789f;
 		block.voice_count = 1;
 		block.voices.at(0).frequency_hz = 261.6256f;
@@ -111,7 +112,7 @@ namespace
 TEST(GritStageTests, ApplyGrit_TwoCutoffsWithinOneStep_CollapseToSameValue)
 {
 	// ARRANGE
-	glirps::GritProfile profile{};
+	const glirps::GritProfile profile{};
 	glirps::ParameterBlock block_a{};
 	block_a.voice_count = 1;
 	block_a.cutoff_hz = cutoff_mid_bucket_1000_a_hz;
@@ -132,7 +133,7 @@ TEST(GritStageTests, ApplyGrit_TwoCutoffsWithinOneStep_CollapseToSameValue)
 TEST(GritStageTests, ApplyGrit_ScaleZero_IsIdentityTransform)
 {
 	// ARRANGE
-	glirps::GritProfile profile{};
+	const glirps::GritProfile profile{};
 	glirps::ParameterBlock block = arbitraryBlock();
 	const glirps::ParameterBlock original = block;
 
@@ -183,7 +184,7 @@ TEST(GritStageTests, ApplyGrit_ReferenceBitDepth_PitchStepMatchesSidResolution)
 	using glirps::impl::detail::sid_pitch_reference_range_hz;
 
 	// ARRANGE
-	glirps::GritProfile profile{};
+	const glirps::GritProfile profile{};
 	glirps::ParameterBlock lower{};
 	lower.voice_count = 1;
 	lower.voices.at(0).frequency_hz = wobble_base_frequency_hz;
@@ -222,7 +223,7 @@ TEST(GritStageTests, ApplyGrit_ReferenceBitDepth_VoiceGainFinerThanOutputGain)
 	using glirps::impl::detail::sid_envelope_dac_bits;
 
 	// ARRANGE
-	glirps::GritProfile profile{};
+	const glirps::GritProfile profile{};
 	glirps::ParameterBlock lower{};
 	lower.output_gain = gain_delta_lower;
 	lower.voice_count = 1;
