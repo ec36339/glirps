@@ -2,6 +2,8 @@
 
 #include "Layout.hpp"
 
+#include <algorithm>
+
 namespace glirps_js
 {
 	namespace
@@ -56,12 +58,13 @@ namespace glirps_js
 		}
 	}
 
-	bool Engine::create(std::uint32_t sample_rate_hz, std::uint32_t oversampling)
+	bool Engine::create(std::uint32_t sample_rate_hz, std::uint32_t oversampling, std::uint32_t bus_count)
 	{
 		// Above the default factor, configuring can allocate, and a failed
 		// allocation ends the program.
 		if (synth_ != nullptr || sample_rate_hz < min_sample_rate_hz || sample_rate_hz > max_sample_rate_hz
-			|| oversampling < 1 || oversampling > glirps::default_oversampling_factor)
+			|| oversampling < 1 || oversampling > glirps::default_oversampling_factor || bus_count < 1
+			|| bus_count > max_buses)
 			return false;
 		const glirps::CreateResult created
 			= glirps::synthCreate(max_instances, max_instances * glirps::max_voices_per_instance);
@@ -69,7 +72,16 @@ namespace glirps_js
 			return false;
 		synth_ = created.synth;
 		sample_rate_hz_ = sample_rate_hz;
+		bus_count_ = bus_count;
 		glirps::synthConfigure(synth_, sample_rate_hz, oversampling);
+		// The synth keeps a copy of the callbacks, and the engine lives as long as
+		// the module, so `this` stays valid.
+		mixer_.context = this;
+		mixer_.get_channel_count = &Engine::mixerChannelCount;
+		mixer_.begin_block = &Engine::mixerBeginBlock;
+		mixer_.submit_instance = &Engine::mixerSubmitInstance;
+		mixer_.end_block = &Engine::mixerEndBlock;
+		glirps::synthSetMixer(synth_, &mixer_);
 		return true;
 	}
 
@@ -104,9 +116,13 @@ namespace glirps_js
 		return true;
 	}
 
-	int Engine::start(std::uint32_t program_id, std::uint64_t seed, const glirps::ControlParams& controls)
+	int Engine::start(std::uint32_t program_id,
+		std::uint64_t seed,
+		std::uint32_t bus,
+		const glirps::ControlParams& controls)
 	{
-		if (program_id >= max_programs || !programs_.at(program_id).used || programs_.at(program_id).disposed)
+		if (program_id >= max_programs || !programs_.at(program_id).used || programs_.at(program_id).disposed
+			|| bus >= bus_count_)
 			return result_invalid;
 		for (Sound& sound : sounds_)
 		{
@@ -116,6 +132,7 @@ namespace glirps_js
 			sound.state = SoundState::playing;
 			sound.token = next_token_;
 			sound.program = program_id;
+				sound.bus = bus;
 			sound.seed = seed;
 			sound.waiting_controls = controls;
 			glirps::StartError error{};
@@ -184,7 +201,7 @@ namespace glirps_js
 		return 0;
 	}
 
-	void Engine::render(std::span<float, glirps::sub_block_frame_count> output)
+	void Engine::render(std::span<float> output)
 	{
 		advanceControl();
 		glirps::synthRender(synth_, glirps::shims::Span<float>(output.data(), output.size()));
@@ -192,6 +209,34 @@ namespace glirps_js
 			if (sound.state == SoundState::playing && sound.started)
 				sound.frames += glirps::sub_block_frame_count;
 	}
+
+	std::uint32_t Engine::mixerChannelCount(void* context) noexcept
+	{
+		// Reads only what never changes, as the core requires of this callback.
+		return static_cast<const Engine*>(context)->bus_count_;
+	}
+
+	void Engine::mixerBeginBlock(void* context, glirps::shims::Span<float> output, std::uint32_t frame_count) noexcept
+	{
+		Engine& engine = *static_cast<Engine*>(context);
+		engine.mix_output_ = output;
+		engine.mix_frames_ = frame_count;
+		std::fill(output.begin(), output.end(), 0.0F);
+	}
+
+	void Engine::mixerSubmitInstance(void* context,
+		glirps::ChipInstanceHandle instance,
+		glirps::shims::Span<const float> mono) noexcept
+	{
+		Engine& engine = *static_cast<Engine*>(context);
+		const std::uint32_t buses = engine.bus_count_;
+		const std::uint32_t bus = engine.instance_bus_.at(instance.getSlot().get());
+		const std::size_t frames = std::min<std::size_t>(engine.mix_frames_, mono.size());
+		for (std::size_t frame = 0; frame < frames; ++frame)
+			engine.mix_output_[frame * buses + bus] += mono[frame];
+	}
+
+	void Engine::mixerEndBlock(void*) noexcept {}
 
 	Engine::Sound* Engine::findPlaying(int token)
 	{
@@ -214,6 +259,7 @@ namespace glirps_js
 			return false;
 		}
 		sound.instance = started.instance;
+		instance_bus_.at(started.instance.getSlot().get()) = static_cast<std::uint8_t>(sound.bus);
 		sound.started = true;
 		if (!sound.gate_on)
 			glirps::synthSetGate(synth_, sound.instance, false);

@@ -35,7 +35,7 @@ export interface Stats {
  */
 export type SoundCommand = { readonly sound: number; readonly at?: number } & (
 	| { readonly type: 'start'; readonly program: number; readonly seedLow: number; readonly seedHigh: number;
-		readonly controls: ControlImage }
+		readonly bus: number; readonly controls: ControlImage }
 	| { readonly type: 'updateControls'; readonly controls: ControlImage }
 	| { readonly type: 'resetControls'; readonly controls: ControlImage }
 	| { readonly type: 'setGate'; readonly on: boolean }
@@ -44,7 +44,7 @@ export type SoundCommand = { readonly sound: number; readonly at?: number } & (
 
 export type ToWorklet =
 	| { readonly type: 'init'; readonly request: number; readonly wasmBinary: ArrayBuffer;
-		readonly oversampling: number }
+		readonly oversampling: number; readonly buses: number }
 	| { readonly type: 'load'; readonly request: number; readonly program: Float64Array }
 	| { readonly type: 'dispose'; readonly program: number }
 	| SoundCommand

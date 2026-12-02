@@ -16,6 +16,7 @@ import {
 import { checkProgram } from './validate.js';
 
 const defaultOversampling = 4;
+const defaultBuses = 1;
 const initialOutputGain = 0.5;
 
 /**
@@ -47,6 +48,13 @@ export interface CreateOptions {
 	 * 1 to 16. Higher values reduce aliasing and cost more CPU time. Default 4.
 	 */
 	readonly oversampling?: number;
+	/**
+	 * How many mono output buses the synth has, an integer from 1 to 16: more
+	 * than one lets the application place sounds apart, for example with a
+	 * `StereoPannerNode` or a `PannerNode` on each bus. It cannot change later.
+	 * Default 1.
+	 */
+	readonly buses?: number;
 	/**
 	 * Replaces the location of the bundled wasm file, or provides its contents.
 	 * It must be the file this JavaScript was built with. A buffer is copied,
@@ -84,6 +92,11 @@ export interface StartOptions extends ScheduleOptions {
 	 * number must be a safe integer. Default 0.
 	 */
 	readonly seed?: number | bigint;
+	/**
+	 * The bus the sound is heard on, an integer from 0 to `busCount - 1`. The
+	 * sounds of a bus are summed. It cannot change while the sound plays. Default 0.
+	 */
+	readonly bus?: number;
 	/** Live controls that apply from the start. */
 	readonly controls?: Controls;
 }
@@ -145,7 +158,7 @@ export interface Controls {
  * or disappear.
  */
 export interface DebugStats {
-	/** The highest level of a sample the engine rendered. */
+	/** The highest level of a sample the engine rendered, on any bus. */
 	readonly peak: number;
 	/** Rendered samples that were not finite numbers. */
 	readonly nonFinite: number;
@@ -486,17 +499,26 @@ function splitSeed(seed: unknown): { seedLow: number; seedHigh: number } {
 	return { seedLow: Number(value & 0xffffffffn), seedHigh: Number(value >> 32n) };
 }
 
-function readCreateOptions(options: CreateOptions): { oversampling: number; wasm: URL | ArrayBuffer } {
-	checkOptions(options, 'options', ['oversampling', 'wasm']);
-	const { oversampling = defaultOversampling, wasm = new URL('./glirps-engine.wasm', import.meta.url) } = options;
-	if (!Number.isInteger(checkNumber(oversampling, 'oversampling', 'oversampling'))) {
-		throw new RangeError('oversampling must be an integer');
-	}
+/** A whole number within the limits of `limit`. */
+function checkInteger(value: unknown, name: string, limit: LimitName): number {
+	if (!Number.isInteger(checkNumber(value, name, limit))) throw new RangeError(`${name} must be an integer`);
+	return value as number;
+}
+
+function readCreateOptions(options: CreateOptions): { oversampling: number; buses: number; wasm: URL | ArrayBuffer } {
+	checkOptions(options, 'options', ['oversampling', 'buses', 'wasm']);
+	const {
+		oversampling = defaultOversampling,
+		buses = defaultBuses,
+		wasm = new URL('./glirps-engine.wasm', import.meta.url),
+	} = options;
+	checkInteger(oversampling, 'oversampling', 'oversampling');
+	checkInteger(buses, 'buses', 'buses');
 	if (!(wasm instanceof URL) && !(wasm instanceof ArrayBuffer)) {
 		throw new TypeError('wasm must be a URL or an ArrayBuffer');
 	}
 	// Copied now, so later changes to the caller's buffer have no effect.
-	return { oversampling, wasm: wasm instanceof ArrayBuffer ? wasm.slice(0) : wasm };
+	return { oversampling, buses, wasm: wasm instanceof ArrayBuffer ? wasm.slice(0) : wasm };
 }
 
 async function fetchWasm(url: URL): Promise<ArrayBuffer> {
@@ -519,12 +541,18 @@ async function checkWasm(binary: ArrayBuffer): Promise<void> {
 
 /** Plays sound programs through an `AudioContext`. */
 export class Synth {
-	/** The master output. Connect it yourself. Its gain starts at 0.5. */
+	/**
+	 * Bus 0, the same object as `bus(0)`: connect it yourself. It receives the
+	 * sounds that name no bus. Its gain starts at 0.5.
+	 */
 	readonly output: GainNode;
+	/** The number of buses, as `CreateOptions.buses` set it. */
+	readonly busCount: number;
 	/** Receives problems that no call can report. By default they go to the console. */
 	onError: (message: string) => void = (message) => console.error(`glirps: ${message}`);
 
 	readonly #node: AudioWorkletNode;
+	readonly #buses: readonly GainNode[];
 	readonly #sounds = new Map<number, Sound>();
 	readonly #requests = new Map<number, Request>();
 	#nextSound = 1;
@@ -543,19 +571,20 @@ export class Synth {
 	 * stays open.
 	 */
 	static async create(context: AudioContext, options: CreateOptions = {}): Promise<Synth> {
-		const { oversampling, wasm } = readCreateOptions(options);
+		const { oversampling, buses, wasm } = readCreateOptions(options);
 		const wasmBinary = wasm instanceof URL ? await fetchWasm(wasm) : wasm;
 		await checkWasm(wasmBinary);
 
 		let synth: Synth;
 		try {
 			await context.audioWorklet.addModule(new URL('./worklet.js', import.meta.url));
-			synth = new Synth(context);
+			synth = new Synth(context, buses);
 		} catch (error) {
 			throw new SynthError('workletLoad', 'could not load the audio worklet', error);
 		}
 		try {
-			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling }), [wasmBinary]);
+			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling, buses }),
+					[wasmBinary]);
 		} catch (error) {
 			synth.close();
 			throw new SynthError('engineStart', 'could not start the engine', error);
@@ -564,13 +593,37 @@ export class Synth {
 		return synth;
 	}
 
-	private constructor(context: AudioContext) {
-		this.#node = new AudioWorkletNode(context, processorName, { numberOfInputs: 0, outputChannelCount: [1] });
+	private constructor(context: AudioContext, buses: number) {
+		this.#node = new AudioWorkletNode(context, processorName,
+			{ numberOfInputs: 0, numberOfOutputs: buses, outputChannelCount: Array<number>(buses).fill(1) });
 		this.#node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => this.#receive(data);
 		this.#node.onprocessorerror = () => this.#shutDown('failed', 'the audio processor stopped');
-		this.output = context.createGain();
-		this.output.gain.value = initialOutputGain;
-		this.#node.connect(this.output);
+		// Each output of the node is one bus, which the application connects on.
+		this.#buses = Array.from({ length: buses }, (_, i) => {
+			const bus = context.createGain();
+			bus.gain.value = initialOutputGain;
+			this.#node.connect(bus, i);
+			return bus;
+		});
+		this.output = this.#buses[0] as GainNode;
+		this.busCount = buses;
+	}
+
+	/**
+	 * Returns bus `i`, a gain node that carries the sounds started on it, mono.
+	 * Connect it to the destination or to a panner. Throws unless `i` is an
+	 * integer from 0 to `busCount - 1`.
+	 */
+	bus(i: number): GainNode {
+		return this.#buses[this.#checkBus(i, 'i')] as GainNode;
+	}
+
+	#checkBus(bus: unknown, name: string): number {
+		if (typeof bus !== 'number') throw new TypeError(`${name} must be a number`);
+		if (!Number.isInteger(bus) || bus < 0 || bus >= this.busCount) {
+			throw new RangeError(`${name} must be an integer from 0 to ${this.busCount - 1}`);
+		}
+		return bus;
 	}
 
 	/**
@@ -599,16 +652,17 @@ export class Synth {
 			throw new TypeError('program must be a program that this synth loaded');
 		}
 		if (program.disposed) throw new TypeError('the program is disposed');
-		checkOptions(options, 'options', ['seed', 'controls', 'at']);
-		const { seed = 0, controls = {} } = options;
+		checkOptions(options, 'options', ['seed', 'bus', 'controls', 'at']);
+		const { seed = 0, bus = 0, controls = {} } = options;
 		const { seedLow, seedHigh } = splitSeed(seed);
+		this.#checkBus(bus, 'options.bus');
 		const values = readControls(controls, 'options.controls');
 		const when = checkTime(options.at);
 
 		const id = this.#nextSound++;
 		const sound = new Sound(id, program.held, (message) => this.#send(message));
 		this.#sounds.set(id, sound);
-		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh,
+		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, bus,
 			controls: encodeControls(values), ...when });
 		return sound;
 	}
@@ -695,7 +749,7 @@ export class Synth {
 		this.#sounds.clear();
 		this.#requests.clear();
 		this.#node.disconnect();
-		this.output.disconnect();
+		for (const bus of this.#buses) bus.disconnect();
 		for (const sound of sounds) sound.end({ reason, message });
 		for (const { reject } of requests) reject(new Error(this.#closed));
 		if (reason === 'failed' && this.#ready) this.onError(message);

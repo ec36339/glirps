@@ -33,8 +33,10 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	/** The page's sound ids and the engine's tokens, both ways. */
 	readonly #tokens = new Map<number, number>();
 	readonly #sounds = new Map<number, number>();
-	/** The last sub-block, and how much of it has been output. */
-	readonly #block = new Float32Array(subBlockFrames);
+	/** The mono output buses, which the engine renders interleaved by frame. */
+	#buses = 1;
+	/** The last sub-block, interleaved, and how many of its frames have been output. */
+	#block = new Float32Array(subBlockFrames);
 	#blockOffset = subBlockFrames;
 	/** Ordered by frame, and then by arrival. */
 	#queue: Scheduled[] = [];
@@ -53,9 +55,9 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
 		if (this.#closed) return false;
 		const engine = this.#engine;
-		const channels = outputs[0];
-		const first = channels?.[0];
-		if (!engine || !channels || !first) return true;
+		const first = outputs[0]?.[0];
+		if (!engine || !first) return true;
+		const buses = this.#buses;
 		try {
 			// A render quantum need not be a whole number of sub-blocks, so
 			// what is left of one is kept for the next call.
@@ -68,8 +70,18 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 					this.#renderSubBlock(engine);
 				}
 				const count = Math.min(first.length - written, subBlockFrames - this.#blockOffset);
-				const samples = this.#block.subarray(this.#blockOffset, this.#blockOffset + count);
-				for (const channel of channels) channel.set(samples, written);
+				// Each output is one bus, and holds the same signal in every channel.
+				for (let bus = 0; bus < buses; ++bus) {
+					const channels = outputs[bus];
+					const lead = channels?.[0];
+					if (!channels || !lead) continue;
+					for (let k = 0; k < count; ++k) {
+						lead[written + k] = this.#block[(this.#blockOffset + k) * buses + bus] as number;
+					}
+					for (const channel of channels) {
+						if (channel !== lead) channel.set(lead.subarray(written, written + count), written);
+					}
+				}
 				this.#blockOffset += count;
 				written += count;
 			}
@@ -82,7 +94,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	#renderSubBlock(engine: EngineModule): void {
 		const start = engine._gjs_render() >> 2;
 		// The heap views are read anew, as memory growth replaces them.
-		this.#block.set(engine.HEAPF32.subarray(start, start + subBlockFrames));
+		this.#block.set(engine.HEAPF32.subarray(start, start + subBlockFrames * this.#buses));
 		this.#blockOffset = 0;
 		for (const sample of this.#block) {
 			if (Number.isFinite(sample)) this.#stats.peak = Math.max(this.#stats.peak, Math.abs(sample));
@@ -218,7 +230,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	}
 
 	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>): void {
-		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh,
+		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh, command.bus,
 			this.#writeControls(engine, command.controls));
 		if (token > 0) {
 			this.#tokens.set(command.sound, token);
@@ -235,9 +247,12 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		const warn = (text: string) => this.#post({ type: 'warning', message: text });
 		try {
 			const engine = await createEngineModule({ wasmBinary: message.wasmBinary, print: warn, printErr: warn });
-			if (engine._gjs_create(sampleRate, message.oversampling) !== 0) {
+			if (engine._gjs_create(sampleRate, message.oversampling, message.buses) !== 0) {
 				throw new Error(`the engine cannot run at ${sampleRate} Hz`);
 			}
+			this.#buses = message.buses;
+			this.#block = new Float32Array(subBlockFrames * message.buses);
+			this.#blockOffset = subBlockFrames;
 			this.#engine = engine;
 			this.#post({ type: 'reply', request: message.request, result: 0 });
 		} catch (error) {

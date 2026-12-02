@@ -2,6 +2,7 @@
 // code, worklet script, and wasm run in Node. Rendering happens when a test
 // asks for it, and messages are delivered as structured clones.
 
+import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 interface Port {
@@ -31,13 +32,38 @@ function portPair(): [Port, Port] {
 	return [first, second];
 }
 
+interface NodeOptions {
+	readonly numberOfInputs?: number;
+	readonly numberOfOutputs?: number;
+	readonly outputChannelCount?: readonly number[];
+}
+
+export interface FakeGain {
+	readonly gain: { value: number };
+	/** False after `disconnect`. */
+	connected: boolean;
+	connect(): void;
+	disconnect(): void;
+}
+
 class FakeWorkletNode {
 	readonly port: Port;
 	onprocessorerror: (() => void) | null = null;
 	readonly processor: Processor;
 	connected = false;
+	readonly numberOfInputs: number;
+	readonly numberOfOutputs: number;
+	/** The channels of each output. */
+	readonly outputChannelCount: readonly number[];
+	/** What each output is connected to, by output index. */
+	readonly destinations: unknown[] = [];
 
-	constructor(context: FakeContext) {
+	constructor(context: FakeContext, _name?: string, options: NodeOptions = {}) {
+		// The defaults are those of the Web Audio API.
+		this.numberOfInputs = options.numberOfInputs ?? 1;
+		this.numberOfOutputs = options.numberOfOutputs ?? 1;
+		this.outputChannelCount = options.outputChannelCount ?? Array<number>(this.numberOfOutputs).fill(1);
+		assert.equal(this.outputChannelCount.length, this.numberOfOutputs);
 		const [page, worklet] = portPair();
 		this.port = page;
 		if (!processorType) throw new Error('no processor is registered');
@@ -46,11 +72,14 @@ class FakeWorkletNode {
 		context.nodes.push(this);
 	}
 
-	connect(): void {
+	connect(destination?: unknown, output = 0): void {
+		assert.ok(Number.isInteger(output) && output >= 0 && output < this.numberOfOutputs, 'no such output');
+		this.destinations[output] = destination;
 		this.connected = true;
 	}
 
 	disconnect(): void {
+		this.destinations.length = 0;
 		this.connected = false;
 	}
 }
@@ -106,32 +135,57 @@ export class FakeContext {
 		},
 	};
 
-	createGain() {
-		return { gain: { value: 1 }, connect() {}, disconnect() {} };
+	createGain(): FakeGain {
+		const gain: FakeGain = {
+			gain: { value: 1 },
+			connected: true,
+			connect() {},
+			disconnect() {
+				gain.connected = false;
+			},
+		};
+		return gain;
 	}
 
 	asAudioContext(): AudioContext {
 		return this as unknown as AudioContext;
 	}
 
-	/** Renders at least `seconds` of the newest synth's output. */
+	/** Renders at least `seconds` of the newest synth's first bus. */
 	async render(seconds: number): Promise<Float32Array> {
+		return (await this.renderBuses(seconds))[0] as Float32Array;
+	}
+
+	/**
+	 * Renders at least `seconds` of the newest synth, and returns the samples of
+	 * each of its outputs, one array per bus. An output with more channels than
+	 * one has the same samples in every channel, which is checked.
+	 */
+	async renderBuses(seconds: number): Promise<Float32Array[]> {
 		const node = this.nodes.at(-1);
 		if (!node) throw new Error('there is no synth');
 		globals['sampleRate'] = this.sampleRate;
 		globals['currentFrame'] = this.frame;
 		const quanta = Math.ceil((seconds * this.sampleRate) / this.quantumFrames);
-		const output = new Float32Array(quanta * this.quantumFrames);
+		const frames = quanta * this.quantumFrames;
+		const buses = Array.from({ length: node.numberOfOutputs }, () => new Float32Array(frames));
+		// The channels after the first of an output, which only get compared.
+		const extra = node.outputChannelCount.map((count) =>
+			Array.from({ length: count - 1 }, () => new Float32Array(frames)));
 		await settle();
 		for (let i = 0; i < quanta; ++i) {
-			const block = output.subarray(i * this.quantumFrames, (i + 1) * this.quantumFrames);
+			const range = (samples: Float32Array) =>
+				samples.subarray(i * this.quantumFrames, (i + 1) * this.quantumFrames);
 			globals['currentFrame'] = this.frame;
-			node.processor.process([], [[block]]);
+			node.processor.process([], buses.map((bus, b) => [range(bus), ...(extra[b] ?? []).map(range)]));
 			this.frame += this.quantumFrames;
 			globals['currentFrame'] = this.frame;
 			// Ends of sounds reach the page between render quanta.
 			await settle();
 		}
-		return output;
+		buses.forEach((bus, b) => {
+			for (const channel of extra[b] ?? []) assert.deepEqual(channel, bus, `the channels of bus ${b} differ`);
+		});
+		return buses;
 	}
 }
