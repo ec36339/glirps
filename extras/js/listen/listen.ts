@@ -251,8 +251,10 @@ for (const name of Object.keys(sounds)) {
 function applyPan(bus: number): void {
 	const pan = Number(slider(`pan${bus}`).value);
 	element(`pan${bus}Value`).textContent = String(pan);
-	void starting?.then(({ panners }) => {
-		(panners[bus] as StereoPannerNode).pan.value = pan;
+	// A jump of the pan is audible as crackle while the slider moves, so the
+	// pan glides to its new value.
+	void starting?.then(({ context, panners }) => {
+		(panners[bus] as StereoPannerNode).pan.setTargetAtTime(pan, context.currentTime, 0.02);
 	});
 }
 
