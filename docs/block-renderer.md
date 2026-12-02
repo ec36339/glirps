@@ -55,18 +55,20 @@ The block's `target` field names a synth instance and is not used here. A block 
 
 ## Envelope presets
 
-`blockRendererSetVoiceEnvelope` takes three indices, 0 to 15, for attack, decay, and release. They select from 16 presets. The attack time is the time to reach 99% of full level, as for `EnvelopeSpec::attack_seconds`. The decay and release times of an index are three times its attack time.
+`blockRendererSetVoiceEnvelope` takes three indices, 0 to 15, for attack, decay, and release. They select from 16 presets: the envelope rates of the reference chip, from Table 2 of the MOS 6581 datasheet.[^6581-datasheet] The attack time is the time to reach 99% of full level, as for `EnvelopeSpec::attack_seconds`. The decay and release times of an index are three times its attack time.
 
 | Index | Attack | Decay and release | Index | Attack | Decay and release |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 2 ms | 6 ms | 8 | 167 ms | 501 ms |
-| 1 | 3.48 ms | 10.4 ms | 9 | 290 ms | 870 ms |
-| 2 | 6.04 ms | 18.1 ms | 10 | 504 ms | 1.51 s |
-| 3 | 10.5 ms | 31.5 ms | 11 | 876 ms | 2.63 s |
-| 4 | 18.3 ms | 54.9 ms | 12 | 1.52 s | 4.56 s |
-| 5 | 31.7 ms | 95.1 ms | 13 | 2.65 s | 7.95 s |
-| 6 | 55.2 ms | 165.6 ms | 14 | 4.60 s | 13.8 s |
-| 7 | 95.9 ms | 287.7 ms | 15 | 8.00 s | 24.0 s |
+| 0 | 2 ms | 6 ms | 8 | 100 ms | 300 ms |
+| 1 | 8 ms | 24 ms | 9 | 250 ms | 750 ms |
+| 2 | 16 ms | 48 ms | 10 | 500 ms | 1.5 s |
+| 3 | 24 ms | 72 ms | 11 | 800 ms | 2.4 s |
+| 4 | 38 ms | 114 ms | 12 | 1 s | 3 s |
+| 5 | 56 ms | 168 ms | 13 | 3 s | 9 s |
+| 6 | 68 ms | 204 ms | 14 | 5 s | 15 s |
+| 7 | 80 ms | 240 ms | 15 | 8 s | 24 s |
+
+The datasheet's times are for a 1 MHz clock. Only the times are the chip's. The shapes are GLIRPS's own: on the chip, decay and release fall at a fixed speed, so a decay to a high sustain level ends sooner than the table says. Here each time is the time to reach the target, whatever the levels.
 
 An index of 16 or more is ignored, and the envelope keeps its previous settings. The attack, decay, and release shapes and the meaning of the sustain level are the ones in [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 
@@ -85,3 +87,5 @@ A block renderer belongs to one thread at a time. See the [block renderer API re
 ## Renderer determinism
 
 Noise is the only random source. It comes from each voice's seed, so the same calls with the same seeds produce the same samples in one process, as for [the synth](INDEX.md#determinism).
+
+[^6581-datasheet]: MOS Technology, Inc., *6581 Sound Interface Device (SID)*, preliminary data sheet, Commodore Semiconductor Group, Norristown, PA, October 1982 (dated 10/82), 12 pages. Table 2, "Envelope Rates", page 5. A scan is in `6581.zip` in the Commodore chip documentation archive at zimmers.net: <https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip>.

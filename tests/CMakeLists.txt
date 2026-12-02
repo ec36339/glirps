@@ -36,6 +36,7 @@ set(glirps_test_sources
 	DecimatorTests.cpp
 	EnvelopeAccuracyTests.cpp
 	EnvelopeCrossRateTests.cpp
+	EnvelopeRateCounterDelayTests.cpp
 	EnvelopeTests.cpp
 	EnvironmentTests.cpp
 	GoldenHashTests.cpp
