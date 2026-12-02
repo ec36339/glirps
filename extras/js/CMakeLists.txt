@@ -78,6 +78,7 @@ endif()
 set(glirps_js_lib_dir ${CMAKE_CURRENT_BINARY_DIR}/lib)
 
 add_executable(glirps_engine
+	native/BusMixer.cpp
 	native/Engine.cpp
 	native/ProgramReader.cpp
 	native/exports.cpp)
