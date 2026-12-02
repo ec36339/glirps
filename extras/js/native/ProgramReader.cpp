@@ -11,6 +11,13 @@ namespace glirps_js
 {
 	namespace
 	{
+		constexpr std::uint32_t all_control_flags = glirps::ControlFlag::pitch_cents | glirps::ControlFlag::cutoff_hz
+			| glirps::ControlFlag::gain_multiplier | glirps::ControlFlag::resonance_q
+			| glirps::ControlFlag::filter_modes;
+		constexpr std::uint32_t all_voice_control_flags = glirps::VoiceControlFlag::pitch_cents
+			| glirps::VoiceControlFlag::pulse_width | glirps::VoiceControlFlag::gain_multiplier
+			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter;
+
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
 		class Reader
@@ -309,6 +316,36 @@ namespace glirps_js
 
 		program.voices = data.voices.data();
 		program.voice_count = voice_count;
+		return reader.ok() && reader.atEnd();
+	}
+
+	bool readControls(std::span<const double> values, glirps::ControlParams& controls)
+	{
+		Reader reader(values);
+		controls = glirps::ControlParams{};
+
+		controls.flags = reader.within(0, all_control_flags);
+		controls.reset_flags = reader.within(0, all_control_flags);
+		controls.pitch_cents = reader.real();
+		controls.cutoff_hz = reader.real();
+		controls.gain_multiplier = reader.real();
+		controls.resonance_q = reader.real();
+		const std::uint32_t modes = reader.within(0, 15);
+		controls.filter_modes = glirps::FilterModeSet{.lowpass = (modes & 1U) != 0,
+			.bandpass = (modes & 2U) != 0,
+			.highpass = (modes & 4U) != 0,
+			.notch = (modes & 8U) != 0};
+
+		for (glirps::VoiceControl& voice : controls.voices)
+		{
+			voice.flags = reader.within(0, all_voice_control_flags);
+			voice.reset_flags = reader.within(0, all_voice_control_flags);
+			voice.pitch_cents = reader.real();
+			voice.pulse_width = reader.real();
+			voice.gain_multiplier = reader.real();
+			voice.waveform = reader.choice(glirps::Waveform::noise);
+			voice.bypass_filter = reader.flag();
+		}
 		return reader.ok() && reader.atEnd();
 	}
 }

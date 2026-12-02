@@ -1,6 +1,16 @@
 // A page for checking the binding by ear.
 
-import { Synth, waveforms, type Controls, type SoundInstance, type SoundProgram } from '../lib/glirps.js';
+import {
+	Synth,
+	filterModes,
+	waveforms,
+	type Controls,
+	type FilterMode,
+	type SoundInstance,
+	type SoundProgram,
+	type VoiceControls,
+	type Waveform,
+} from '../lib/glirps.js';
 
 const sounds: Record<string, SoundProgram> = {
 	'pluck': {
@@ -68,6 +78,26 @@ const sounds: Record<string, SoundProgram> = {
 			tables: { gain: { values: [0, 1, 0], intervalSubticks: 1200, mode: 'linear', loop: true } },
 		}],
 	},
+	// For the controls of one voice.
+	'two voices': {
+		basePitch: { semitone: 40 },
+		gate: 'held',
+		filter: { cutoffHz: 1800, resonanceQ: 3 },
+		voices: [
+			{
+				waveform: 'pulse',
+				pulseWidth: 0.4,
+				gain: 0.5,
+				envelope: { attackSeconds: 0.05, releaseSeconds: 0.4 },
+			},
+			{
+				waveform: 'sawtooth',
+				gain: 0.5,
+				envelope: { attackSeconds: 0.05, releaseSeconds: 0.4 },
+				tables: { pitchOffset: { values: [7] } },
+			},
+		],
+	},
 	'random arpeggio': {
 		basePitch: { semitone: 45 },
 		gate: 'held',
@@ -106,8 +136,19 @@ interface Audio {
 let starting: Promise<Audio> | undefined;
 /** The held sounds that are playing, by name. */
 const playing = new Map<string, SoundInstance>();
-/** The live controls that have been moved. */
+/** The live controls of the sound that have been moved, other than the filter modes and the voices'. */
 let controls: Controls = {};
+/** The filter modes, while they are overridden. */
+let modes: readonly FilterMode[] | undefined;
+/** The live controls that have been moved, for each of the four voices. */
+let voiceControls: VoiceControls[] = [{}, {}, {}, {}];
+
+/** All the live controls that have been moved, for a sound that starts. */
+const movedControls = (): Controls => ({
+	...controls,
+	...(modes && { filterModes: modes }),
+	voices: voiceControls,
+});
 let seed = 0;
 
 async function createAudio(): Promise<Audio> {
@@ -138,7 +179,7 @@ function showPlaying(name: string): void {
 async function play(name: string, { synth }: Audio, soundSeed: number): Promise<void> {
 	const definition = sounds[name] as SoundProgram;
 	const program = await synth.loadProgram({ ...definition, grit: { tickMultiplier: multiplier() } });
-	const sound = synth.start(program, { seed: soundSeed, ...(program.held ? { controls } : {}) });
+	const sound = synth.start(program, { seed: soundSeed, ...(program.held ? { controls: movedControls() } : {}) });
 	// The sound carries on without its program.
 	program.dispose();
 	if (program.held) {
@@ -221,7 +262,7 @@ applyGritScale();
 
 // --- Live controls
 
-const controlNames = ['pitchCents', 'cutoffHz', 'gainMultiplier'] as const;
+const controlNames = ['pitchCents', 'cutoffHz', 'gainMultiplier', 'resonanceQ'] as const;
 
 for (const name of controlNames) {
 	slider(name).oninput = () => {
@@ -232,14 +273,103 @@ for (const name of controlNames) {
 	};
 }
 
+/** The modes that are checked. */
+const modeBox = (mode: FilterMode) => slider('filterModes').querySelector<HTMLInputElement>(`[data-mode="${mode}"]`);
+const checkedModes = (): FilterMode[] => filterModes.filter((mode) => modeBox(mode)?.checked);
+
+function applyModes(): void {
+	if (slider('filterModesOverride').checked) {
+		modes = checkedModes();
+		for (const sound of playing.values()) sound.updateControls({ filterModes: modes });
+	} else {
+		modes = undefined;
+		for (const sound of playing.values()) sound.resetControls(['filterModes']);
+	}
+}
+
+slider('filterModesOverride').onchange = applyModes;
+for (const mode of filterModes) {
+	const box = modeBox(mode);
+	if (box) box.onchange = applyModes;
+}
+
 element('reset').onclick = () => {
 	controls = {};
+	modes = undefined;
+	voiceControls = [{}, {}, {}, {}];
 	for (const sound of playing.values()) sound.resetControls();
 	slider('pitchCents').value = '0';
 	slider('cutoffHz').value = '2000';
 	slider('gainMultiplier').value = '1';
-	for (const name of controlNames) element(`${name}Value`).textContent = name === 'cutoffHz' ? 'as is' : '';
+	slider('resonanceQ').value = '0.7';
+	for (const name of controlNames) {
+		element(`${name}Value`).textContent = name === 'cutoffHz' || name === 'resonanceQ' ? 'as is' : '';
+	}
+	slider('filterModesOverride').checked = false;
+	showVoice();
 };
+
+// --- Live controls of one voice
+
+const voiceNumbers = ['pitchCents', 'pulseWidth', 'gainMultiplier'] as const;
+const voiceDefaults = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1 };
+const voice = () => Number((element('voice') as HTMLSelectElement).value);
+const voiceSelect = (id: string) => element(id) as HTMLSelectElement;
+const voiceSlider = (name: (typeof voiceNumbers)[number]) =>
+	slider(`voice${name.charAt(0).toUpperCase()}${name.slice(1)}`);
+
+/** Changes the controls of the chosen voice, here and in the playing sounds. */
+function changeVoice(changes: VoiceControls): void {
+	const chosen = voice();
+	voiceControls = voiceControls.map((old, i) => (i === chosen ? { ...old, ...changes } : old));
+	const voices = Array.from({ length: voiceControls.length }, (_, i) => (i === chosen ? changes : undefined));
+	for (const sound of playing.values()) sound.updateControls({ voices });
+}
+
+/** Shows the controls of the chosen voice. */
+function showVoice(): void {
+	const shown = voiceControls[voice()] as VoiceControls;
+	for (const name of voiceNumbers) {
+		voiceSlider(name).value = String(shown[name] ?? voiceDefaults[name]);
+		element(`${voiceSlider(name).id}Value`).textContent = shown[name] === undefined ? '' : String(shown[name]);
+	}
+	voiceSelect('voiceWaveform').value = shown.waveform ?? '';
+	voiceSelect('voiceBypassFilter').value = shown.bypassFilter === undefined ? '' : String(shown.bypassFilter);
+}
+
+for (const name of voiceNumbers) {
+	voiceSlider(name).oninput = () => {
+		const value = Number(voiceSlider(name).value);
+		element(`${voiceSlider(name).id}Value`).textContent = String(value);
+		changeVoice({ [name]: value });
+	};
+}
+
+voiceSelect('voice').onchange = showVoice;
+voiceSelect('voiceWaveform').onchange = () => {
+	const waveform = voiceSelect('voiceWaveform').value as Waveform | '';
+	if (waveform === '') resetVoice(['waveform']);
+	else changeVoice({ waveform });
+};
+voiceSelect('voiceBypassFilter').onchange = () => {
+	const value = voiceSelect('voiceBypassFilter').value;
+	if (value === '') resetVoice(['bypassFilter']);
+	else changeVoice({ bypassFilter: value === 'true' });
+};
+
+/** Returns the named controls of the chosen voice, or all of them, to the program's. */
+function resetVoice(names?: readonly (keyof VoiceControls)[]): void {
+	const chosen = voice();
+	voiceControls = voiceControls.map((old, i) => {
+		if (i !== chosen) return old;
+		if (names === undefined) return {};
+		return Object.fromEntries(Object.entries(old).filter(([name]) => !names.includes(name as keyof VoiceControls)));
+	});
+	for (const sound of playing.values()) sound.resetVoiceControls(chosen, names);
+	showVoice();
+}
+
+element('resetVoice').onclick = () => resetVoice();
 
 // --- Scheduled notes
 

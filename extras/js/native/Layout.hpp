@@ -33,6 +33,21 @@ namespace glirps_js
 	inline constexpr std::uint32_t program_segment_size = 4;
 	inline constexpr std::uint32_t program_value_size = 2;
 
+	// The live controls of a sound arrive as a flat array of numbers too, the
+	// image of a `glirps::ControlParams`. Values the flags do not name are
+	// ignored.
+	//
+	// Shared part: flags, reset flags (`glirps::ControlFlag` bits), pitch in
+	// cents, cutoff, gain multiplier, resonance, filter mode bits (as in the
+	// program header).
+	inline constexpr std::uint32_t controls_shared_size = 7;
+	// Then one entry for each of `glirps::max_voices_per_instance` voices:
+	// flags, reset flags (`glirps::VoiceControlFlag` bits), pitch in cents,
+	// pulse width offset, gain multiplier, waveform, bypass filter.
+	inline constexpr std::uint32_t controls_voice_size = 7;
+	inline constexpr std::size_t controls_size
+		= controls_shared_size + std::size_t{glirps::max_voices_per_instance} * controls_voice_size;
+
 	// What a table drives: the tables of `VoiceTables` in their order, then
 	// those of `FilterTables`.
 	enum class TableTarget : std::uint8_t

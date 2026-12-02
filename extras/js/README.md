@@ -64,6 +64,24 @@ Differences from the C++ library:
 - A change to a playing sound's gate or live controls, and a new grit scale, are heard from the sound's next base tick, up to 20 ms later, whatever its tick multiplier.
 - `context.suspend()` pauses everything the context plays, along with its clock, so waiting calls keep their places. To pause some sounds and not others, give them an `AudioContext` and a synth of their own.
 
+## Live controls
+
+`SoundInstance.updateControls` changes a playing sound without restarting it, and `resetControls` and `resetVoiceControls` return controls to the program's own values. `StartOptions.controls` applies them from the start, and calls on a sound that is still waiting for a free slot are kept until it starts.
+
+| Control | Effect |
+| --- | --- |
+| `pitchCents`, `gainMultiplier` | Added to the pitch of the sound, and a multiplier of its output gain |
+| `cutoffHz`, `resonanceQ`, `filterModes` | Replace the shared filter's cutoff, resonance, and modes. No mode passes the sound through the filter unfiltered |
+| `voices[i].pitchCents` | Added to the pitch of voice `i`, on top of `pitchCents` |
+| `voices[i].pulseWidth` | Added to the pulse width of voice `i` |
+| `voices[i].gainMultiplier` | A multiplier of the gain of voice `i`, on top of `gainMultiplier`. 0 silences the voice without ending it |
+| `voices[i].waveform`, `voices[i].bypassFilter` | Replace the waveform and the filter routing of voice `i` |
+
+- A control keeps its value until it is reset. Its tables and envelopes run on, and the value applies on top of them: none of these controls restarts an envelope or a table.
+- `resetControls(['voices'])` resets everything that is set for all voices. `resetVoiceControls(i, names)` resets some or all of one voice.
+- Switching a voice in or out of the shared filter, or switching a waveform, takes effect at once, with no smoothing, so it may click.
+- The ranges are in [`limits`](lib/limits.ts). At most 4 voices can be named, and an entry for a voice that the program does not have is ignored.
+
 ## Grit
 
 Two things give a sound its lo-fi character:

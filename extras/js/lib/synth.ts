@@ -1,14 +1,14 @@
 // The page's side of the binding. The engine runs in the audio worklet.
 
 import { wasmSha256 } from './build-info.js';
-import { encodeProgram } from './encode.js';
-import { limits, type LimitName, type ValueRange } from './limits.js';
-import type { SoundProgram } from './program.js';
+import { encodeControls, encodeProgram, type CheckedControls, type CheckedVoiceControls } from './encode.js';
+import { defaults, limits, type LimitName, type ValueRange } from './limits.js';
+import { filterModes, waveforms, type FilterMode, type SoundProgram, type Waveform } from './program.js';
 import {
 	controlFlags,
 	engineFull,
 	processorName,
-	type ControlValues,
+	voiceControlFlags,
 	type FromWorklet,
 	type SoundCommand,
 	type ToWorklet,
@@ -88,6 +88,34 @@ export interface StartOptions extends ScheduleOptions {
 	readonly controls?: Controls;
 }
 
+/**
+ * Live controls of one voice. An omitted control keeps its value. None of them
+ * restarts an envelope or a table: the voice's tables run on, and the values
+ * apply on top of them.
+ */
+export interface VoiceControls {
+	/** Added to the voice's pitch, on top of `Controls.pitchCents`, -4800 to 4800 cents. */
+	readonly pitchCents?: number;
+	/**
+	 * Added to the voice's pulse width, -1 to 1. The sum is limited to the range
+	 * of a pulse width.
+	 */
+	readonly pulseWidth?: number;
+	/**
+	 * Multiplies the voice's gain, 0 to 4, and stacks with
+	 * `Controls.gainMultiplier`. 1 leaves the level as it is, and 0 silences the
+	 * voice without ending it.
+	 */
+	readonly gainMultiplier?: number;
+	/** Replaces the voice's waveform, whatever its tables do, until it is reset. */
+	readonly waveform?: Waveform;
+	/**
+	 * Replaces the voice's `bypassFilter` until it is reset: true routes the
+	 * voice around the shared filter, false through it.
+	 */
+	readonly bypassFilter?: boolean;
+}
+
 /** Live controls of one sound. An omitted control keeps its value. */
 export interface Controls {
 	/** Added to the pitch, -4800 to 4800 cents. */
@@ -96,6 +124,20 @@ export interface Controls {
 	readonly cutoffHz?: number;
 	/** Multiplies the program's `outputGain`, 0 to 4. */
 	readonly gainMultiplier?: number;
+	/** Replaces the filter's resonance, 0.5 to 20. */
+	readonly resonanceQ?: number;
+	/**
+	 * Replaces the filter's modes. Each mode may occur once. An empty array
+	 * passes the sound through the filter unfiltered.
+	 */
+	readonly filterModes?: readonly FilterMode[];
+	/**
+	 * The controls of each voice: the entry at index `i` is for voice `i` of the
+	 * program. An entry that is `undefined` or empty, or a missing one, changes
+	 * nothing. There are at most 4. An entry for a voice that the program does
+	 * not have is ignored.
+	 */
+	readonly voices?: readonly (VoiceControls | undefined)[];
 }
 
 /**
@@ -142,9 +184,17 @@ export interface SoundInstance {
 	updateControls(controls: Controls, options?: ScheduleOptions): void;
 	/**
 	 * Returns the named controls, or all of them, to the program's own values,
-	 * from the sound's next base tick.
+	 * from the sound's next base tick. `'voices'` stands for all controls of
+	 * all voices.
 	 */
 	resetControls(names?: readonly (keyof Controls)[], options?: ScheduleOptions): void;
+	/**
+	 * Returns the named controls of one voice, or all of them, to the program's
+	 * own values, from the sound's next base tick. `resetControls(['voices'])`
+	 * does the same for every voice. Throws if `voice` is not an integer from 0
+	 * to 3.
+	 */
+	resetVoiceControls(voice: number, names?: readonly (keyof VoiceControls)[], options?: ScheduleOptions): void;
 	/**
 	 * Opens or closes the gate of a held sound, from its next base tick. A sound
 	 * that has ended cannot be opened again. Throws unless the program is held.
@@ -206,15 +256,26 @@ class Sound implements SoundInstance {
 	updateControls(controls: Controls, options: ScheduleOptions = {}): void {
 		const values = readControls(controls, 'controls');
 		const when = readSchedule(options);
-		if (!this.#result && values.flags !== 0) {
-			this.#send({ type: 'updateControls', sound: this.#id, controls: values, ...when });
+		if (!this.#result && changesControls(values, 'flags')) {
+			this.#send({ type: 'updateControls', sound: this.#id, controls: encodeControls(values), ...when });
 		}
 	}
 
 	resetControls(names?: readonly (keyof Controls)[], options: ScheduleOptions = {}): void {
-		const flags = readControlNames(names);
+		const values = readControlNames(names);
 		const when = readSchedule(options);
-		if (!this.#result && flags !== 0) this.#send({ type: 'resetControls', sound: this.#id, flags, ...when });
+		if (!this.#result && changesControls(values, 'resetFlags')) {
+			this.#send({ type: 'resetControls', sound: this.#id, controls: encodeControls(values), ...when });
+		}
+	}
+
+	resetVoiceControls(voice: number, names?: readonly (keyof VoiceControls)[],
+		options: ScheduleOptions = {}): void {
+		const values = readVoiceControlNames(voice, names);
+		const when = readSchedule(options);
+		if (!this.#result && changesControls(values, 'resetFlags')) {
+			this.#send({ type: 'resetControls', sound: this.#id, controls: encodeControls(values), ...when });
+		}
 	}
 
 	setGate(on: boolean, options: ScheduleOptions = {}): void {
@@ -261,37 +322,143 @@ function checkNumber(value: unknown, name: string, limit: LimitName): number {
 	return value;
 }
 
-const controlLimits: Readonly<Record<keyof Controls, LimitName>> = {
+const controlLimits = {
 	pitchCents: 'pitchCentsControl',
 	cutoffHz: 'cutoffHz',
 	gainMultiplier: 'gainMultiplier',
-};
-const controlNames = Object.keys(controlLimits) as readonly (keyof Controls)[];
+	resonanceQ: 'resonanceQ',
+} as const satisfies Partial<Record<keyof Controls, LimitName>>;
+const controlNames = [...Object.keys(controlLimits), 'filterModes', 'voices'] as readonly (keyof Controls)[];
+const voiceControlLimits = {
+	pitchCents: 'pitchCentsControl',
+	pulseWidth: 'pulseWidthOffset',
+	gainMultiplier: 'gainMultiplier',
+} as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
+const voiceControlNames =
+	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter'] as readonly (keyof VoiceControls)[];
+const allVoiceControlFlags = Object.values(voiceControlFlags).reduce((all, flag) => all | flag, 0);
+const maxVoices = limits.voices.max;
 
-function readControls(controls: Controls, name: string): ControlValues {
+/** The controls of a call that changes none: its values are those of no change. */
+function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
+	return {
+		flags: 0, resetFlags: 0, pitchCents: 0, cutoffHz: 0, gainMultiplier: 1,
+		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, voices: [], ...changes,
+	};
+}
+
+function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
+	return {
+		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
+		bypassFilter: false, ...changes,
+	};
+}
+
+/** Whether the call applies or resets any control, named by its flags field. */
+function changesControls(controls: CheckedControls, field: 'flags' | 'resetFlags'): boolean {
+	return controls[field] !== 0 || controls.voices.some((voice) => voice !== undefined && voice[field] !== 0);
+}
+
+function readControls(controls: Controls, name: string): CheckedControls {
 	checkOptions(controls, name, controlNames);
 	let flags = 0;
-	const values = { pitchCents: 0, cutoffHz: 0, gainMultiplier: 1 };
-	for (const control of controlNames) {
+	const values = { pitchCents: 0, cutoffHz: 0, gainMultiplier: 1, resonanceQ: defaults.filter.resonanceQ };
+	for (const control of Object.keys(controlLimits) as (keyof typeof controlLimits)[]) {
 		const value: unknown = controls[control];
 		if (value === undefined) continue;
 		values[control] = checkNumber(value, `${name}.${control}`, controlLimits[control]);
 		flags |= controlFlags[control];
 	}
-	return { flags, ...values };
+	let filterModeBits = 0;
+	if (controls.filterModes !== undefined) {
+		filterModeBits = readFilterModes(controls.filterModes, `${name}.filterModes`);
+		flags |= controlFlags.filterModes;
+	}
+	const voices = controls.voices === undefined ? [] : readVoices(controls.voices, `${name}.voices`);
+	return noControls({ flags, ...values, filterModes: filterModeBits, voices });
 }
 
-/** The bits of the named controls, or of all of them. */
-function readControlNames(names: readonly (keyof Controls)[] = controlNames): number {
-	if (!Array.isArray(names)) throw new TypeError('names must be an array');
+/** One bit for each of `filterModes`, as the engine reads them. */
+function readFilterModes(modes: unknown, name: string): number {
+	if (!Array.isArray(modes)) throw new TypeError(`${name} must be an array`);
+	let bits = 0;
+	for (const mode of modes as readonly unknown[]) {
+		const index = (filterModes as readonly unknown[]).indexOf(mode);
+		if (index < 0) throw new RangeError(`${name} must hold only ${filterModes.join(', ')}`);
+		if ((bits & (1 << index)) !== 0) throw new RangeError(`${name} must not repeat a mode`);
+		bits |= 1 << index;
+	}
+	return bits;
+}
+
+function readVoices(voices: unknown, name: string): (CheckedVoiceControls | undefined)[] {
+	if (!Array.isArray(voices)) throw new TypeError(`${name} must be an array`);
+	if (voices.length > maxVoices) throw new RangeError(`${name} must have at most ${maxVoices} entries`);
+	return (voices as readonly unknown[]).map((voice, i) =>
+		voice === undefined ? undefined : readVoiceControls(voice as VoiceControls, `${name}[${i}]`));
+}
+
+function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceControls {
+	checkOptions(controls, name, voiceControlNames);
 	let flags = 0;
+	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1 };
+	for (const control of Object.keys(voiceControlLimits) as (keyof typeof voiceControlLimits)[]) {
+		const value: unknown = controls[control];
+		if (value === undefined) continue;
+		values[control] = checkNumber(value, `${name}.${control}`, voiceControlLimits[control]);
+		flags |= voiceControlFlags[control];
+	}
+	let waveform = 0;
+	if (controls.waveform !== undefined) {
+		waveform = (waveforms as readonly unknown[]).indexOf(controls.waveform);
+		if (waveform < 0) throw new RangeError(`${name}.waveform must be one of ${waveforms.join(', ')}`);
+		flags |= voiceControlFlags.waveform;
+	}
+	let bypassFilter = false;
+	if (controls.bypassFilter !== undefined) {
+		if (typeof controls.bypassFilter !== 'boolean') throw new TypeError(`${name}.bypassFilter must be a boolean`);
+		bypassFilter = controls.bypassFilter;
+		flags |= voiceControlFlags.bypassFilter;
+	}
+	return noVoiceControls({ flags, ...values, waveform, bypassFilter });
+}
+
+/** The controls that reset the named controls, or all of them. */
+function readControlNames(names: readonly (keyof Controls)[] = controlNames): CheckedControls {
+	if (!Array.isArray(names)) throw new TypeError('names must be an array');
+	let resetFlags = 0;
+	let allVoices = false;
 	for (const name of names as readonly unknown[]) {
 		if (!(controlNames as readonly unknown[]).includes(name)) {
 			throw new TypeError(`names must hold only ${controlNames.join(', ')}`);
 		}
-		flags |= controlFlags[name as keyof Controls];
+		if (name === 'voices') allVoices = true;
+		else resetFlags |= controlFlags[name as keyof typeof controlFlags];
 	}
-	return flags;
+	const voices = allVoices
+		? Array.from({ length: maxVoices }, () => noVoiceControls({ resetFlags: allVoiceControlFlags }))
+		: [];
+	return noControls({ resetFlags, voices });
+}
+
+/** The controls that reset the named controls of one voice, or all of them. */
+function readVoiceControlNames(voice: number,
+	names: readonly (keyof VoiceControls)[] = voiceControlNames): CheckedControls {
+	if (typeof voice !== 'number') throw new TypeError('voice must be a number');
+	if (!Number.isInteger(voice) || voice < 0 || voice >= maxVoices) {
+		throw new RangeError(`voice must be an integer from 0 to ${maxVoices - 1}`);
+	}
+	if (!Array.isArray(names)) throw new TypeError('names must be an array');
+	let resetFlags = 0;
+	for (const name of names as readonly unknown[]) {
+		if (!(voiceControlNames as readonly unknown[]).includes(name)) {
+			throw new TypeError(`names must hold only ${voiceControlNames.join(', ')}`);
+		}
+		resetFlags |= voiceControlFlags[name as keyof typeof voiceControlFlags];
+	}
+	const voices: (CheckedVoiceControls | undefined)[] = [];
+	voices[voice] = noVoiceControls({ resetFlags });
+	return noControls({ voices });
 }
 
 /** The checked `at`, as the field of a command. */
@@ -441,7 +608,8 @@ export class Synth {
 		const id = this.#nextSound++;
 		const sound = new Sound(id, program.held, (message) => this.#send(message));
 		this.#sounds.set(id, sound);
-		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, controls: values, ...when });
+		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh,
+			controls: encodeControls(values), ...when });
 		return sound;
 	}
 

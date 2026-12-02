@@ -40,3 +40,43 @@ export function encodeProgram(program: CheckedProgram): Float64Array {
 		program.tables.length, ...program.tables.flatMap(encodeTable),
 	]);
 }
+
+/** One voice's live controls, checked. A value counts only if its bit is in `flags`. @internal */
+export interface CheckedVoiceControls {
+	readonly flags: number;
+	readonly resetFlags: number;
+	readonly pitchCents: number;
+	readonly pulseWidth: number;
+	readonly gainMultiplier: number;
+	readonly waveform: number;
+	readonly bypassFilter: boolean;
+}
+
+/** A sound's live controls, checked. A value counts only if its bit is in `flags`. @internal */
+export interface CheckedControls {
+	readonly flags: number;
+	readonly resetFlags: number;
+	readonly pitchCents: number;
+	readonly cutoffHz: number;
+	readonly gainMultiplier: number;
+	readonly resonanceQ: number;
+	readonly filterModes: number;
+	/** At most one entry for each voice; a missing one changes nothing. */
+	readonly voices: readonly (CheckedVoiceControls | undefined)[];
+}
+
+/** The number of voices that the controls address, as in `Layout.hpp`. */
+const controlVoiceCount = 4;
+
+/** @internal */
+export function encodeControls(controls: CheckedControls): Float64Array {
+	const voices = Array.from({ length: controlVoiceCount }, (_, i) => controls.voices[i]);
+	return Float64Array.from([
+		controls.flags, controls.resetFlags, controls.pitchCents, controls.cutoffHz, controls.gainMultiplier,
+		controls.resonanceQ, controls.filterModes,
+		...voices.flatMap((voice) => voice === undefined
+			? [0, 0, 0, 0, 1, 0, 0]
+			: [voice.flags, voice.resetFlags, voice.pitchCents, voice.pulseWidth, voice.gainMultiplier,
+				voice.waveform, Number(voice.bypassFilter)]),
+	]);
+}
