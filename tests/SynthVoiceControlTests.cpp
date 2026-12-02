@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -1206,7 +1207,7 @@ namespace
 	[[nodiscard]] glirps::SoundProgram makeDecayingProgram(glirps::test_support::TestProgramStorage& storage,
 		bool no_rise)
 	{
-		glirps::SoundProgram program = makeSustainedProgram(storage);
+		static_cast<void>(makeSustainedProgram(storage));
 		storage.voice_storage.front().envelope = glirps::EnvelopeSpec{.attack_seconds = 0.002f,
 			.decay_seconds = 0.05f,
 			.sustain_level = 0.3f,
@@ -1289,7 +1290,7 @@ namespace
 	[[nodiscard]] glirps::SoundProgram
 	makeRoutedProgram(glirps::test_support::TestProgramStorage& storage, bool ring_mod, bool hard_sync)
 	{
-		glirps::SoundProgram program = makeSustainedProgram(storage);
+		static_cast<void>(makeSustainedProgram(storage));
 		glirps::VoiceProgram carrier = storage.voice_storage.front();
 		carrier.waveform = glirps::Waveform::sawtooth;
 		carrier.has_ring_mod_source = ring_mod;
@@ -1437,7 +1438,8 @@ TEST(SynthVoiceControlTests, Render_HardSyncOff_MatchesUnroutedAndChangesTheSoun
 	EXPECT_EQ(off_output, plain_output);
 	EXPECT_NE(routed_output, plain_output);
 	EXPECT_NE(toggled_output,
-		std::vector<float>(routed_output.begin() + 2 * frames_per_base_tick, routed_output.end()));
+		std::vector<float>(routed_output.begin() + static_cast<std::ptrdiff_t>(frames_per_base_tick) * 2,
+			routed_output.end()));
 }
 
 // Turning on a routing that the program gives no source has no effect.

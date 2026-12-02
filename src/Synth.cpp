@@ -770,6 +770,50 @@ namespace glirps::impl
 			return block_time < static_cast<ScaledTime>(gate.release_subtick) * multiplier;
 		}
 
+		// What an envelope override needs to apply a flagged value or a reset.
+		struct EnvelopeOverrideChange
+		{
+			std::uint32_t flag;
+			float floor;
+			float ceiling;
+			float control;
+			std::uint32_t flags;
+			std::uint32_t resets;
+		};
+
+		// An override of one authored envelope value, which replaces it while
+		// `active` is true. The value is clamped on storing.
+		struct EnvelopeOverride
+		{
+			float value;
+			bool active = false;
+
+			// Applies or resets the value as `change` says, ignoring a
+			// non-finite one. Returns whether the override changed.
+			bool update(const EnvelopeOverrideChange& change) noexcept
+			{
+				if ((change.resets & change.flag) != 0)
+				{
+					active = false;
+					return true;
+				}
+				if ((change.flags & change.flag) != 0 && std::isfinite(change.control))
+				{
+					value = clampToRange(change.control, change.floor, change.ceiling);
+					active = true;
+					return true;
+				}
+				return false;
+			}
+
+			// The value, given the authored one, clamped to the legal range
+			// like an authored value.
+			[[nodiscard]] float valueOr(float authored, float floor, float ceiling) const noexcept
+			{
+				return active ? value : clampToRange(authored, floor, ceiling);
+			}
+		};
+
 		// One voice's external control, set through `start` or
 		// `Synth::updateControlParams` from a `VoiceControl`. Each value
 		// applies on top of the voice's evaluated value and is never written
@@ -798,17 +842,11 @@ namespace glirps::impl
 			// program's sources set, are on. True is the authored state.
 			bool ring_mod = true;
 			bool hard_sync = true;
-			// Replace the voice's authored envelope times and sustain level
-			// while their `*_active` flag is true. The values are clamped on
-			// storing.
-			float attack_seconds = attack_seconds_floor;
-			float decay_seconds = fall_seconds_floor;
-			float sustain_level = sustain_level_ceiling;
-			float release_seconds = fall_seconds_floor;
-			bool attack_active = false;
-			bool decay_active = false;
-			bool sustain_active = false;
-			bool release_active = false;
+			// Replace the voice's authored envelope times and sustain level.
+			EnvelopeOverride attack{.value = attack_seconds_floor};
+			EnvelopeOverride decay{.value = fall_seconds_floor};
+			EnvelopeOverride sustain{.value = sustain_level_ceiling};
+			EnvelopeOverride release{.value = fall_seconds_floor};
 			// Whether an envelope field was applied or reset since the last
 			// `evaluateTick` that emitted a block, which has the renderer take
 			// the voice's envelope again.
@@ -859,23 +897,33 @@ namespace glirps::impl
 					hard_sync = true;
 				else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
 					hard_sync = control.hard_sync;
-				const EnvelopeFieldInput input{.resets = resets, .flags = control.flags};
-				applyEnvelopeField({VoiceControlFlag::attack_seconds, attack_seconds_floor, attack_seconds_ceiling},
-					input,
-					control.attack_seconds,
-					EnvelopeFieldState{attack_seconds, attack_active});
-				applyEnvelopeField({VoiceControlFlag::decay_seconds, fall_seconds_floor, fall_seconds_ceiling},
-					input,
-					control.decay_seconds,
-					EnvelopeFieldState{decay_seconds, decay_active});
-				applyEnvelopeField({VoiceControlFlag::sustain_level, sustain_level_floor, sustain_level_ceiling},
-					input,
-					control.sustain_level,
-					EnvelopeFieldState{sustain_level, sustain_active});
-				applyEnvelopeField({VoiceControlFlag::release_seconds, fall_seconds_floor, fall_seconds_ceiling},
-					input,
-					control.release_seconds,
-					EnvelopeFieldState{release_seconds, release_active});
+				const auto changes = [&](std::uint32_t flag, float floor, float ceiling, float value)
+				{
+					return EnvelopeOverrideChange{.flag = flag,
+						.floor = floor,
+						.ceiling = ceiling,
+						.control = value,
+						.flags = control.flags,
+						.resets = resets};
+				};
+				const std::array<bool, 4> changed{attack.update(changes(VoiceControlFlag::attack_seconds,
+													  attack_seconds_floor,
+													  attack_seconds_ceiling,
+													  control.attack_seconds)),
+					decay.update(changes(VoiceControlFlag::decay_seconds,
+						fall_seconds_floor,
+						fall_seconds_ceiling,
+						control.decay_seconds)),
+					sustain.update(changes(VoiceControlFlag::sustain_level,
+						sustain_level_floor,
+						sustain_level_ceiling,
+						control.sustain_level)),
+					release.update(changes(VoiceControlFlag::release_seconds,
+						fall_seconds_floor,
+						fall_seconds_ceiling,
+						control.release_seconds))};
+				if (std::ranges::any_of(changed, [](bool field_changed) { return field_changed; }))
+					envelope_dirty = true;
 			}
 
 			// The voice's envelope, given its authored one: each field is the
@@ -883,57 +931,13 @@ namespace glirps::impl
 			// range like an authored value.
 			[[nodiscard]] EnvelopeSpec envelopeOr(const EnvelopeSpec& authored) const noexcept
 			{
-				return EnvelopeSpec{.attack_seconds = attack_active
-						? attack_seconds
-						: clampToRange(authored.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
-					.decay_seconds = decay_active
-						? decay_seconds
-						: clampToRange(authored.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
-					.sustain_level = sustain_active
-						? sustain_level
-						: clampToRange(authored.sustain_level, sustain_level_floor, sustain_level_ceiling),
-					.release_seconds = release_active
-						? release_seconds
-						: clampToRange(authored.release_seconds, fall_seconds_floor, fall_seconds_ceiling)};
-			}
-
-			struct EnvelopeFieldRange
-			{
-				std::uint32_t flag;
-				float floor;
-				float ceiling;
-			};
-
-			struct EnvelopeFieldInput
-			{
-				std::uint32_t resets;
-				std::uint32_t flags;
-			};
-
-			struct EnvelopeFieldState
-			{
-				float& value;
-				bool& active;
-			};
-
-			// Applies or resets one envelope field, which marks the envelope
-			// dirty.
-			void applyEnvelopeField(const EnvelopeFieldRange& range,
-				const EnvelopeFieldInput& input,
-				float control,
-				EnvelopeFieldState state) noexcept
-			{
-				if ((input.resets & range.flag) != 0)
-				{
-					state.active = false;
-					envelope_dirty = true;
-				}
-				else if ((input.flags & range.flag) != 0 && std::isfinite(control))
-				{
-					state.value = clampToRange(control, range.floor, range.ceiling);
-					state.active = true;
-					envelope_dirty = true;
-				}
+				return EnvelopeSpec{.attack_seconds
+					= attack.valueOr(authored.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
+					.decay_seconds = decay.valueOr(authored.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
+					.sustain_level
+					= sustain.valueOr(authored.sustain_level, sustain_level_floor, sustain_level_ceiling),
+					.release_seconds
+					= release.valueOr(authored.release_seconds, fall_seconds_floor, fall_seconds_ceiling)};
 			}
 
 			// The voice's waveform, given its evaluated one.
