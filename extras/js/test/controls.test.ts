@@ -418,8 +418,8 @@ describe('the latency of a control', () => {
 	// the harness renders offline, so nothing here depends on time.
 	//
 	// LATENCY BUDGET. `budget` is above the delays measured when it was set,
-	// with 128-frame quanta at 48 kHz: at most 832 samples (17.3 ms) for a
-	// shared control, and 862 (18.0 ms) for a control of a voice. It is one base
+	// with 128-frame quanta at 48 kHz: at most 900 samples (18.8 ms) for a
+	// shared control, and 928 (19.3 ms) for a control of a voice. It is one base
 	// tick, the delay that the README promises. A failure means that a control
 	// now takes longer to be heard. Do not raise the budget to make the test
 	// pass: raising it takes a developer decision.
@@ -443,8 +443,9 @@ describe('the latency of a control', () => {
 		/** Half a quantum, which renders exactly one. */
 		const oneQuantum = quantum / 2 / rate;
 		const rendered: Float32Array[] = [];
-		// The sound started at frame 0, so its base ticks are at multiples of `baseTickFrames`.
-		for (let position = 0; position < baseTickFrames; position += quantum) {
+		// The sound started at frame 0, so its base ticks are at multiples of
+		// `baseTickFrames`. Quanta of 128 frames reach every multiple of 64 within a tick.
+		for (let position = 0; position < baseTickFrames; position += quantum / 2) {
 			while (context.frame % baseTickFrames !== position) await context.render(oneQuantum);
 			if (calls) sound.updateControls(calls.silence);
 			rendered.push(await context.render(0.1));
