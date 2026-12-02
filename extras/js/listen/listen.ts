@@ -254,7 +254,7 @@ function applyPan(bus: number): void {
 	// A jump of the pan is audible as crackle while the slider moves, so the
 	// pan glides to its new value.
 	void starting?.then(({ context, panners }) => {
-		(panners[bus] as StereoPannerNode).pan.setTargetAtTime(pan, context.currentTime, 0.02);
+		(panners[bus] as StereoPannerNode).pan.setTargetAtTime(pan, context.currentTime, 0.05);
 	});
 }
 
