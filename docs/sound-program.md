@@ -63,6 +63,7 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `bit_depths.resonance` | bits | `[1, 24]` | Quantization resolution of `resonance_q` |
 | `bit_depths.gain` | bits | `[1, 24]` | Resolution of `SoundProgram::output_gain` only. See [the grit lattice](parameter-blocks.md#the-grit-lattice) |
 | `enable_sid_adsr_delay_bug` | none | `false` or `true` | Whether the envelopes simulate the reference chip's ADSR delay bug. Default `false`. See [below](#the-sid-envelope-rate-counter-delay-bug) |
+| `enable_sid_sustain_no_rise` | none | `false` or `true` | Whether a sustain level that a live control raises above a voice's level makes it fall, as on the reference chip. Default `false`. See [below](#the-sid-sustain-no-rise-behavior) |
 
 #### The SID envelope rate counter delay bug
 
@@ -73,6 +74,14 @@ On the reference chip, a 15-bit rate counter, never reset, times each envelope s
 With `enable_sid_adsr_delay_bug` set, each voice's envelope models that counter at the 1 MHz clock of the MOS 6581 datasheet.[^6581-datasheet] A phase's rate period, in clock cycles, is its time in microseconds divided by 256, with decay and release taken at a third of their time, as in the datasheet's table. The decay starts without a delay, since the counter has just restarted with the attack's last step. A voice that has not sounded yet starts with the counter at zero. The grit scale does not affect this setting.
 
 The model follows the reSID emulator's description of the chip, in its `envelope.cc`.
+
+#### The SID sustain no-rise behavior
+
+This setting, which is off by default, simulates how the reference chip's envelope treats a sustain level that is raised while a voice sounds. It matters only when [a live control](chip-instance.md#per-voice-control) raises `VoiceControl::sustain_level`, since a program's sustain level never changes.
+
+On the chip, the envelope stops falling when its level equals the sustain level. A sustain raised above the level of a voice that decays or sustains is never equalled: the level keeps falling at the decay rate until it reaches silence, and stays there until the next gate on.[^reSID-sustain]
+
+Without `enable_sid_sustain_no_rise`, the level rises to the new sustain instead. With it, the level falls to silence in the decay time, as a decay to a silent sustain level does, and the voice stays gated on. A sustain that is later put at or below the level ends the fall. The grit scale does not affect this setting.
 
 ### `VoiceProgram`
 
@@ -217,4 +226,5 @@ A sound program is **not copied** when an instance starts. The instance holds a 
 
 Replacing or reloading the source a program was built from has no effect on an instance already running against it. The next start picks up the new program; the running one finishes on the old one.
 
+[^reSID-sustain]: In the reSID emulator's `envelope.h`, the decay/sustain state decrements the envelope counter whenever `envelope_counter != sustain_level[sustain]`, and the counter then stays at zero.
 [^6581-datasheet]: MOS Technology, Inc., *6581 Sound Interface Device (SID)*, preliminary data sheet, Commodore Semiconductor Group, Norristown, PA, October 1982 (dated 10/82), 12 pages. Table 2, "Envelope Rates", page 5. A scan is in `6581.zip` in the Commodore chip documentation archive at zimmers.net: <https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip>.

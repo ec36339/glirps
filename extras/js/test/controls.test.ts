@@ -295,6 +295,103 @@ describe('per-voice controls', () => {
 	});
 });
 
+describe('envelope controls', () => {
+	const envelope = (changes: object = {}, grit: object = {}): SoundProgram =>
+		({ ...held({ waveform: 'sawtooth', envelope: { sustainLevel: 0.8, ...changes } }), grit });
+
+	test('the sustain level, which does not restart the envelope', async () => {
+		const { sound, next, close } = await playing(envelope());
+		const full = rms(await next());
+		sound.updateControls({ voices: [{ sustainLevel: 0.2 }] });
+		near(rms(await next()), full * 0.25, full * 0.02);
+		assert.equal(sound.result, undefined);
+		sound.resetVoiceControls(0, ['sustainLevel']);
+		near(rms(await next()), full, full * 0.02);
+		close();
+	});
+
+	test('the release time, which applies to the next release', async () => {
+		const short = await playing(envelope());
+		const long = await playing(envelope());
+		await short.next(0.2, 0);
+		await long.next(0.2, 0);
+		long.sound.updateControls({ voices: [{ releaseSeconds: 20 }] });
+		await long.next(0.1, 0);
+		short.sound.setGate(false);
+		long.sound.setGate(false);
+		assert.ok(silent(await short.next(0.3, 0.2)));
+		assert.ok(rms(await long.next(0.3, 0.2)) > 0.1);
+		short.close();
+		long.close();
+	});
+
+	test('the attack time, which goes on from the level that the envelope has reached', async () => {
+		const slow = envelope({ attackSeconds: 1 });
+		const changed = await playing(slow);
+		const reference = await playing(slow);
+		await changed.next(0.2, 0);
+		await reference.next(0.2, 0);
+		changed.sound.updateControls({ voices: [{ attackSeconds: 8 }] });
+		const after = rms(await changed.next(0.2, 0));
+		const unchanged = rms(await reference.next(0.2, 0));
+		assert.ok(after > unchanged * 0.1, 'no restart');
+		assert.ok(after < unchanged * 0.85, 'slower');
+		changed.close();
+		reference.close();
+	});
+
+	test('the decay time, from the next gate on', async () => {
+		const quick = await playing(envelope({ sustainLevel: 0.2 }));
+		const slow = await playing(envelope({ sustainLevel: 0.2 }));
+		slow.sound.updateControls({ voices: [{ decaySeconds: 20 }] });
+		for (const { sound, next } of [quick, slow]) {
+			await next(0.2, 0);
+			sound.updateControls({ voices: [{ gate: false }] });
+			await next(0.2, 0);
+			sound.updateControls({ voices: [{ gate: true }] });
+		}
+		const decayed = rms(await quick.next(0.1, 0.05));
+		assert.ok(rms(await slow.next(0.1, 0.05)) > decayed * 2);
+		quick.close();
+		slow.close();
+	});
+
+	test('a raised sustain level lifts the level, or lets it fall as on the chip', async () => {
+		const decaying = { attackSeconds: 0.002, decaySeconds: 0.02, sustainLevel: 0.3 };
+		for (const noRise of [false, true]) {
+			const { sound, next, close } = await playing(envelope(decaying, { enableSidSustainNoRise: noRise }));
+			const before = rms(await next(0.3, 0.2));
+			sound.updateControls({ voices: [{ sustainLevel: 0.9 }] });
+			const after = rms(await next(0.4, 0.3));
+			if (noRise) assert.ok(silent(await next(0.1, 0)), 'silent');
+			else near(after, before * 3, before * 0.1);
+			sound.updateControls({ voices: [{ gate: false }] });
+			await next(0.1, 0);
+			sound.updateControls({ voices: [{ gate: true }] });
+			// Whatever it did, a new gate on sounds at the raised level.
+			near(rms(await next(0.3, 0.2)), before * 3, before * 0.1);
+			close();
+		}
+	});
+
+	test('keep the controls of a sound that has yet to start', async () => {
+		const full = rms(between((await play(envelope())).samples, 0.1, 0.5));
+		const { context, synth, sound, warnings } = await (async () => {
+			const created = await createSynth();
+			const loaded = await created.synth.loadProgram(envelope());
+			for (let i = 0; i < 40; ++i) created.synth.start(loaded).stop();
+			const waiting = created.synth.start(loaded, { controls: { voices: [{ sustainLevel: 0.4 }] } });
+			waiting.updateControls({ voices: [{ attackSeconds: 0.01, releaseSeconds: 0.5 }] });
+			return { ...created, sound: waiting };
+		})();
+		const samples = await context.render(0.5);
+		near(rms(between(samples, 0.1, 0.5)), full * 0.5, full * 0.03);
+		assert.equal(sound.result, undefined);
+		assert.deepEqual(warnings, []);
+		synth.close();
+	});
+});
+
 describe('filter controls', () => {
 	test('the resonance, until it is reset', async () => {
 		// A cutoff at the second harmonic.
@@ -395,6 +492,8 @@ describe('the arguments of the per-voice and filter controls', () => {
 				{ voices: [{}, {}, {}, {}, {}] },
 				{ voices: [{ pitchCents: 4801 }] }, { voices: [undefined, { pulseWidth: 1.1 }] },
 				{ voices: [{ gainMultiplier: -1 }] }, { voices: [{ gainMultiplier: NaN }] },
+				{ voices: [{ attackSeconds: 0.001 }] }, { voices: [{ decaySeconds: 25 }] },
+				{ voices: [{ sustainLevel: 1.1 }] }, { voices: [{ releaseSeconds: NaN }] },
 				{ voices: [{ waveform: 'sine' }] },
 			]) {
 				assert.throws(() => sound.updateControls(controls as never), RangeError, JSON.stringify(controls));
@@ -402,6 +501,7 @@ describe('the arguments of the per-voice and filter controls', () => {
 			for (const controls of [
 				{ filterModes: 'lowpass' }, { voices: {} }, { voices: [null] }, { voices: [1] },
 				{ voices: [{ pitch: 1 }] }, { voices: [{ pitchCents: '1' }] }, { voices: [{ bypassFilter: 1 }] }, { voices: [{ gate: 1 }] },
+				{ voices: [{ attackSeconds: '1' }] }, { voices: [{ sustainLevel: null }] },
 				{ resonanceQ: '1' },
 			]) {
 				assert.throws(() => sound.updateControls(controls as never), TypeError, JSON.stringify(controls));

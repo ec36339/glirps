@@ -17,7 +17,9 @@ namespace glirps_js
 		constexpr std::uint32_t all_voice_control_flags = glirps::VoiceControlFlag::pitch_cents
 			| glirps::VoiceControlFlag::pulse_width | glirps::VoiceControlFlag::gain_multiplier
 			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter
-			| glirps::VoiceControlFlag::gate;
+			| glirps::VoiceControlFlag::gate | glirps::VoiceControlFlag::attack_seconds
+			| glirps::VoiceControlFlag::decay_seconds | glirps::VoiceControlFlag::sustain_level
+			| glirps::VoiceControlFlag::release_seconds;
 
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
@@ -292,6 +294,7 @@ namespace glirps_js
 		program.grit.bit_depths.resonance = reader.integer<std::uint32_t>();
 		program.grit.bit_depths.gain = reader.integer<std::uint32_t>();
 		program.grit.enable_sid_adsr_delay_bug = reader.flag();
+		program.grit.enable_sid_sustain_no_rise = reader.flag();
 
 		const std::uint32_t modes = reader.within(0, 15);
 		program.filter.modes = glirps::FilterModeSet{.lowpass = (modes & 1U) != 0,
@@ -347,6 +350,10 @@ namespace glirps_js
 			voice.waveform = reader.choice(glirps::Waveform::noise);
 			voice.bypass_filter = reader.flag();
 			voice.gate = reader.flag();
+			voice.attack_seconds = reader.real();
+			voice.decay_seconds = reader.real();
+			voice.sustain_level = reader.real();
+			voice.release_seconds = reader.real();
 		}
 		return reader.ok() && reader.atEnd();
 	}

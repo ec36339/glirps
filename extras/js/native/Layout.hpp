@@ -16,9 +16,9 @@ namespace glirps_js
 	// Header: voice count, base semitone, base cents, release subtick (0 for a
 	// held sound), output gain; tick multiplier, stepping mode, and the bit
 	// depths of pitch, pulse width, cutoff, resonance, and gain, and the
-	// SID ADSR delay bug flag; filter mode bits, cutoff, resonance,
+	// SID ADSR delay bug flag, and the SID sustain no-rise flag; filter mode bits, cutoff, resonance,
 	// saturation; scale degree count.
-	inline constexpr std::uint32_t program_header_size = 18;
+	inline constexpr std::uint32_t program_header_size = 19;
 	inline constexpr std::uint32_t program_max_scale_size = 12;
 	// Voice: waveform, pulse width, gain, attack, decay, sustain, release,
 	// start subtick, ring mod source and hard sync source (-1 for none),
@@ -43,8 +43,9 @@ namespace glirps_js
 	inline constexpr std::uint32_t controls_shared_size = 7;
 	// Then one entry for each of `glirps::max_voices_per_instance` voices:
 	// flags, reset flags (`glirps::VoiceControlFlag` bits), pitch in cents,
-	// pulse width offset, gain multiplier, waveform, bypass filter, gate.
-	inline constexpr std::uint32_t controls_voice_size = 8;
+	// pulse width offset, gain multiplier, waveform, bypass filter, gate, attack
+	// seconds, decay seconds, sustain level, release seconds.
+	inline constexpr std::uint32_t controls_voice_size = 12;
 	inline constexpr std::size_t controls_size
 		= controls_shared_size + std::size_t{glirps::max_voices_per_instance} * controls_voice_size;
 

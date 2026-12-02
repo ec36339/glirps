@@ -44,6 +44,18 @@ namespace glirps
 		/// `gate` is applied: gates this voice, ANDed with the instance gate
 		/// and the voice's `gate` table.
 		inline static constexpr std::uint32_t gate = 1U << 5;
+		/// `attack_seconds` is applied: replaces this voice's envelope attack
+		/// time.
+		inline static constexpr std::uint32_t attack_seconds = 1U << 6;
+		/// `decay_seconds` is applied: replaces this voice's envelope decay
+		/// time.
+		inline static constexpr std::uint32_t decay_seconds = 1U << 7;
+		/// `sustain_level` is applied: replaces this voice's envelope sustain
+		/// level.
+		inline static constexpr std::uint32_t sustain_level = 1U << 8;
+		/// `release_seconds` is applied: replaces this voice's envelope release
+		/// time.
+		inline static constexpr std::uint32_t release_seconds = 1U << 9;
 	};
 
 	/// External control of one voice, as one entry of `ControlParams::voices`.
@@ -51,7 +63,8 @@ namespace glirps
 	/// None of its values restarts a table: the voice's tables keep running,
 	/// and the values apply on top of them. Only `gate` can retrigger an
 	/// envelope, as any gate edge does: closing it releases the envelope and
-	/// opening it again starts a new attack.
+	/// opening it again starts a new attack. The envelope fields change the
+	/// envelope's rates and sustain level while it keeps its phase and level.
 	struct VoiceControl
 	{
 		/// `VoiceControlFlag` bits naming the fields to apply.
@@ -87,6 +100,26 @@ namespace glirps
 		/// slot until it is released, since an instance completes only after
 		/// its instance gate closes.
 		bool gate = true;
+		/// Envelope attack time in seconds, replacing the authored
+		/// `EnvelopeSpec::attack_seconds` until a reset. Clamped to the range of
+		/// an authored value. The envelope keeps its phase and level: a voice in
+		/// its attack continues it at the new rate.
+		float attack_seconds = 0.002f;
+		/// Envelope decay time in seconds, replacing the authored
+		/// `EnvelopeSpec::decay_seconds` until a reset. Clamped to the range of
+		/// an authored value.
+		float decay_seconds = 0.006f;
+		/// Envelope sustain level, replacing the authored
+		/// `EnvelopeSpec::sustain_level` until a reset. Clamped to `[0, 1]`. A
+		/// voice in its sustain takes the new level from the next sample. In its
+		/// decay, or in its sustain when the level is raised, the level rises to
+		/// the new sustain, unless `GritProfile::enable_sid_sustain_no_rise` is
+		/// set.
+		float sustain_level = 1.0f;
+		/// Envelope release time in seconds, replacing the authored
+		/// `EnvelopeSpec::release_seconds` until a reset. Clamped to the range of
+		/// an authored value.
+		float release_seconds = 0.006f;
 	};
 
 	/// The flagged external-control aggregate both `synthStart` and

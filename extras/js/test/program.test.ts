@@ -49,6 +49,7 @@ describe('checkProgram', () => {
 				resonanceBits: 4,
 				gainBits: 4,
 				enableSidAdsrDelayBug: false,
+				enableSidSustainNoRise: false,
 			},
 			filter: { modes: 1, cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 			scale: [],
@@ -247,11 +248,13 @@ describe('checkProgram', () => {
 		assert.deepEqual(errorsOf(withTable('gain', 1)), ['voices[0].tables.gain: must be an object']);
 	});
 
-	test('accepts format versions 1 and 2 only', () => {
+	test('accepts format versions 1, 2, and 3 only', () => {
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 1 }), []);
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 2 }), []);
-		for (const bad of [0, 3, 1.5, '2', null]) {
-			assert.deepEqual(errorsOf({ ...held, formatVersion: bad }), ['formatVersion: must be 1 or 2'], String(bad));
+		assert.deepEqual(errorsOf({ ...held, formatVersion: 3 }), []);
+		for (const bad of [0, 4, 1.5, '2', null]) {
+			assert.deepEqual(errorsOf({ ...held, formatVersion: bad }),
+				['formatVersion: must be 1, 2, or 3'], String(bad));
 		}
 	});
 
@@ -263,6 +266,17 @@ describe('checkProgram', () => {
 		for (const bad of [0, 1, 'true', null]) {
 			assert.deepEqual(errorsOf(withVoice({}, { enableSidAdsrDelayBug: bad })),
 				['grit.enableSidAdsrDelayBug: must be true or false']);
+		}
+	});
+
+	test('takes the SID sustain no-rise setting', () => {
+		const noRise = (grit: object) => checkProgram(withVoice({}, grit)).grit.enableSidSustainNoRise;
+		assert.equal(noRise({}), false);
+		assert.equal(noRise({ enableSidSustainNoRise: true }), true);
+		assert.equal(noRise({ enableSidSustainNoRise: false }), false);
+		for (const bad of [0, 1, 'true', null]) {
+			assert.deepEqual(errorsOf(withVoice({}, { enableSidSustainNoRise: bad })),
+				['grit.enableSidSustainNoRise: must be true or false']);
 		}
 	});
 

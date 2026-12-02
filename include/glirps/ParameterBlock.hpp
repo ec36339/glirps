@@ -31,6 +31,18 @@ namespace glirps
 	inline constexpr float resonance_q_floor = 0.5f;
 	/// Highest legal filter resonance Q.
 	inline constexpr float resonance_q_ceiling = 20.0f;
+	/// Shortest legal envelope attack time, in seconds.
+	inline constexpr float attack_seconds_floor = 0.002f;
+	/// Longest legal envelope attack time, in seconds.
+	inline constexpr float attack_seconds_ceiling = 8.0f;
+	/// Shortest legal envelope decay or release time, in seconds.
+	inline constexpr float fall_seconds_floor = 0.006f;
+	/// Longest legal envelope decay or release time, in seconds.
+	inline constexpr float fall_seconds_ceiling = 24.0f;
+	/// Lowest legal envelope sustain level.
+	inline constexpr float sustain_level_floor = 0.0f;
+	/// Highest legal envelope sustain level.
+	inline constexpr float sustain_level_ceiling = 1.0f;
 
 	/// One voice's evaluated parameters for one effective tick.
 	struct VoiceParameters
@@ -49,6 +61,25 @@ namespace glirps
 		bool gate_on = false;
 		/// Whether this voice bypasses the shared filter on this tick.
 		bool bypass_filter = false;
+		/// Whether this block replaces the voice's envelope times and sustain
+		/// level. False leaves the envelope as it is, and the four fields
+		/// below are then ignored. @ref synthEvaluateTick sets it on the first
+		/// block after a live envelope control changes, so an envelope costs
+		/// nothing on the other blocks. A block the consumer builds starts out
+		/// false.
+		bool has_envelope = false;
+		/// Envelope attack time in seconds, within `[attack_seconds_floor,
+		/// attack_seconds_ceiling]`. Read only under `has_envelope`.
+		float attack_seconds = attack_seconds_floor;
+		/// Envelope decay time in seconds, within `[fall_seconds_floor,
+		/// fall_seconds_ceiling]`. Read only under `has_envelope`.
+		float decay_seconds = fall_seconds_floor;
+		/// Envelope sustain level, within `[sustain_level_floor,
+		/// sustain_level_ceiling]`. Read only under `has_envelope`.
+		float sustain_level = sustain_level_ceiling;
+		/// Envelope release time in seconds, within `[fall_seconds_floor,
+		/// fall_seconds_ceiling]`. Read only under `has_envelope`.
+		float release_seconds = fall_seconds_floor;
 	};
 
 	/// The evaluated and quantized parameters of one chip instance at one

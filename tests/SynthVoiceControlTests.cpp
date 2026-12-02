@@ -978,3 +978,305 @@ TEST(SynthVoiceControlTests, UpdateControlParams_AllVoiceGatesClosed_CompletesOn
 	EXPECT_FALSE(complete_with_instance_gate_open);
 	EXPECT_TRUE(complete_after_instance_gate_closed);
 }
+
+namespace
+{
+	[[nodiscard]] glirps::VoiceControl envelopeControl(std::uint32_t flag, const glirps::VoiceControl& values)
+	{
+		glirps::VoiceControl control = values;
+		control.flags = flag;
+		return control;
+	}
+
+	// Evaluates one base tick without applying it and returns every block.
+	[[nodiscard]] std::vector<glirps::ParameterBlock> evaluateBlocks(const StartedInstance& sound)
+	{
+		std::vector<glirps::ParameterBlock> blocks(glirps::synthGetBlocksPerBaseTick(sound.synth(), sound.instance()));
+		const std::uint32_t written
+			= glirps::synthEvaluateTick(sound.synth(), sound.instance(), glirps::shims::toSpan(blocks));
+		blocks.resize(written);
+		return blocks;
+	}
+}
+
+// An envelope field is carried by the first block after it changes, with the
+// voice's whole envelope, and by none after that.
+TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeField_FirstBlockCarriesEnvelopeOnce)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.voice_storage.front().envelope = glirps::EnvelopeSpec{.attack_seconds = 0.05f,
+		.decay_seconds = 0.2f,
+		.sustain_level = 0.5f,
+		.release_seconds = 0.3f};
+	program = storage.program;
+	const StartedInstance sound(program);
+
+	// ACT
+	const glirps::ParameterBlock before = sound.nextBlock();
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.25f})));
+	const glirps::ParameterBlock changed = sound.nextBlock();
+	const glirps::ParameterBlock after = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FALSE(before.voices.at(0).has_envelope);
+	EXPECT_TRUE(changed.voices.at(0).has_envelope);
+	EXPECT_FLOAT_EQ(changed.voices.at(0).sustain_level, 0.25f);
+	EXPECT_FLOAT_EQ(changed.voices.at(0).attack_seconds, 0.05f);
+	EXPECT_FLOAT_EQ(changed.voices.at(0).decay_seconds, 0.2f);
+	EXPECT_FLOAT_EQ(changed.voices.at(0).release_seconds, 0.3f);
+	EXPECT_FALSE(after.voices.at(0).has_envelope);
+}
+
+// Only the first of the blocks of a base tick carries a changed envelope.
+TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldWithTickMultiplier_OnlyFirstBlockCarriesIt)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.program.grit.tick_multiplier = 4;
+	program = storage.program;
+	const StartedInstance sound(program);
+
+	// ACT
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::release_seconds, {.release_seconds = 2.0f})));
+	const std::vector<glirps::ParameterBlock> blocks = evaluateBlocks(sound);
+
+	// ASSERT
+	ASSERT_EQ(blocks.size(), 4u);
+	EXPECT_TRUE(blocks.at(0).voices.at(0).has_envelope);
+	EXPECT_FALSE(blocks.at(1).voices.at(0).has_envelope);
+	EXPECT_FALSE(blocks.at(2).voices.at(0).has_envelope);
+	EXPECT_FALSE(blocks.at(3).voices.at(0).has_envelope);
+}
+
+// A reset brings back the authored envelope value, through a block, and a
+// field named in both `flags` and `reset_flags` resets.
+TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldThenReset_RestoresAuthoredValue)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.voice_storage.front().envelope.decay_seconds = 0.2f;
+	program = storage.program;
+	const StartedInstance sound(program);
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.decay_seconds = 3.0f})));
+	const glirps::ParameterBlock changed = sound.nextBlock();
+	glirps::VoiceControl reset = envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.decay_seconds = 5.0f});
+	reset.reset_flags = glirps::VoiceControlFlag::decay_seconds;
+
+	// ACT
+	sound.update(voiceParams(0, reset));
+	const glirps::ParameterBlock restored = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(changed.voices.at(0).decay_seconds, 3.0f);
+	EXPECT_TRUE(restored.voices.at(0).has_envelope);
+	EXPECT_FLOAT_EQ(restored.voices.at(0).decay_seconds, 0.2f);
+}
+
+// Envelope values are clamped to the range of an authored value, and a
+// non-finite one is ignored without a block.
+TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeOutOfRangeAndNonFinite_ClampedAndIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	const std::uint32_t all = glirps::VoiceControlFlag::attack_seconds | glirps::VoiceControlFlag::decay_seconds
+		| glirps::VoiceControlFlag::sustain_level | glirps::VoiceControlFlag::release_seconds;
+
+	// ACT
+	sound.update(voiceParams(0,
+		envelopeControl(all,
+			{.attack_seconds = 100.0f, .decay_seconds = 0.0f, .sustain_level = 2.0f, .release_seconds = 1.0e9f})));
+	const glirps::VoiceParameters clamped = sound.nextBlock().voices.at(0);
+	sound.update(voiceParams(0,
+		envelopeControl(all,
+			{.attack_seconds = std::numeric_limits<float>::quiet_NaN(),
+				.decay_seconds = std::numeric_limits<float>::infinity(),
+				.sustain_level = std::numeric_limits<float>::quiet_NaN(),
+				.release_seconds = -std::numeric_limits<float>::infinity()})));
+	const glirps::VoiceParameters ignored = sound.nextBlock().voices.at(0);
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(clamped.attack_seconds, glirps::attack_seconds_ceiling);
+	EXPECT_FLOAT_EQ(clamped.decay_seconds, glirps::fall_seconds_floor);
+	EXPECT_FLOAT_EQ(clamped.sustain_level, glirps::sustain_level_ceiling);
+	EXPECT_FLOAT_EQ(clamped.release_seconds, glirps::fall_seconds_ceiling);
+	EXPECT_FALSE(ignored.has_envelope);
+}
+
+// An envelope field changes the voice alone.
+TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeField_ChangesOneVoiceAlone)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeVoicesProgram(storage, 2);
+	const StartedInstance sound(program);
+
+	// ACT
+	sound.update(voiceParams(1, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.4f})));
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FALSE(block.voices.at(0).has_envelope);
+	EXPECT_TRUE(block.voices.at(1).has_envelope);
+}
+
+// `synthStart` takes the envelope controls: a slower attack is slower from the
+// first sample, and its `reset_flags` are not read.
+TEST(SynthVoiceControlTests, Start_EnvelopeControl_AppliedToTheVoice)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	glirps::VoiceControl slow = envelopeControl(glirps::VoiceControlFlag::attack_seconds, {.attack_seconds = 2.0f});
+	slow.reset_flags = glirps::VoiceControlFlag::attack_seconds;
+	const StartedInstance fast(program);
+	const StartedInstance slowed(program, voiceParams(0, slow));
+
+	// ACT
+	const float fast_peak = peakOf(renderTickSamples(fast, 3));
+	const float slow_peak = peakOf(renderTickSamples(slowed, 3));
+	const glirps::ParameterBlock first = slowed.nextBlock();
+
+	// ASSERT
+	EXPECT_GT(fast_peak, 0.1f);
+	EXPECT_LT(slow_peak, fast_peak * 0.1f);
+	EXPECT_FALSE(first.voices.at(0).has_envelope);
+}
+
+// A sustain level change moves the level of a sounding voice without gating
+// it again: no block closes the gate, and the output follows the new level.
+TEST(SynthVoiceControlTests, Render_SustainLevelChange_MovesLevelWithoutRetrigger)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.voice_storage.front().envelope.sustain_level = 0.8f;
+	program = storage.program;
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 6));
+	const float before = peakOf(renderTickSamples(sound, 2));
+
+	// ACT
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.2f})));
+	static_cast<void>(renderTickSamples(sound, 2));
+	const float after = peakOf(renderTickSamples(sound, 2));
+
+	// ASSERT
+	EXPECT_GT(before, 0.1f);
+	EXPECT_NEAR(after, before * 0.25f, before * 0.05f);
+}
+
+// A release time change applies to the release that follows: a long release
+// is still sounding well after a short one has ended.
+TEST(SynthVoiceControlTests, Render_ReleaseTimeChange_LengthensTheRelease)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance short_release(program);
+	const StartedInstance long_release(program);
+	long_release.update(
+		voiceParams(0, envelopeControl(glirps::VoiceControlFlag::release_seconds, {.release_seconds = 2.0f})));
+	static_cast<void>(renderTickSamples(short_release, 2));
+	const float full = peakOf(renderTickSamples(long_release, 3));
+
+	// ACT
+	glirps::synthSetGate(short_release.synth(), short_release.instance(), false);
+	glirps::synthSetGate(long_release.synth(), long_release.instance(), false);
+	static_cast<void>(renderTickSamples(short_release, 2));
+	static_cast<void>(renderTickSamples(long_release, 2));
+	const float short_tail = peakOf(renderTickSamples(short_release, 4));
+	const float long_tail = peakOf(renderTickSamples(long_release, 4));
+
+	// ASSERT
+	EXPECT_GT(full, 0.1f);
+	EXPECT_LT(short_tail, 1.0e-3f);
+	EXPECT_GT(long_tail, full * 0.4f);
+}
+
+namespace
+{
+	// A sustained voice that decays in 50 ms to a sustain of 0.3, with the
+	// sustain no-rise behavior as given.
+	[[nodiscard]] glirps::SoundProgram makeDecayingProgram(glirps::test_support::TestProgramStorage& storage,
+		bool no_rise)
+	{
+		glirps::SoundProgram program = makeSustainedProgram(storage);
+		storage.voice_storage.front().envelope = glirps::EnvelopeSpec{.attack_seconds = 0.002f,
+			.decay_seconds = 0.05f,
+			.sustain_level = 0.3f,
+			.release_seconds = 0.05f};
+		storage.program.grit.enable_sid_sustain_no_rise = no_rise;
+		return storage.program;
+	}
+}
+
+// By default a sustain level raised on a sounding voice lifts it to the new
+// level.
+TEST(SynthVoiceControlTests, Render_SustainRaised_Default_RaisesLevel)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeDecayingProgram(storage, false);
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 8));
+	const float before = peakOf(renderTickSamples(sound, 2));
+
+	// ACT
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.9f})));
+	static_cast<void>(renderTickSamples(sound, 4));
+	const float after = peakOf(renderTickSamples(sound, 2));
+
+	// ASSERT
+	EXPECT_GT(before, 0.03f);
+	EXPECT_GT(after, before * 2.0f);
+}
+
+// With `enable_sid_sustain_no_rise`, as on the reference chip, a raised
+// sustain level lets the voice fall to silence instead.
+TEST(SynthVoiceControlTests, Render_SustainRaised_NoRise_FallsToSilence)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeDecayingProgram(storage, true);
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 8));
+	const float before = peakOf(renderTickSamples(sound, 2));
+
+	// ACT
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.9f})));
+	static_cast<void>(renderTickSamples(sound, 6));
+	const float after = peakOf(renderTickSamples(sound, 4));
+
+	// ASSERT
+	EXPECT_GT(before, 0.03f);
+	EXPECT_LT(after, 1.0e-3f);
+}
+
+// A voice that fell to silence under no-rise sounds again at the raised
+// level after its gate closes and opens.
+TEST(SynthVoiceControlTests, Render_SustainRaisedNoRise_GateCycleSoundsAtRaisedLevel)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeDecayingProgram(storage, true);
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 8));
+	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.9f})));
+	static_cast<void>(renderTickSamples(sound, 10));
+
+	// ACT
+	sound.update(voiceParams(0, gateControl(false)));
+	static_cast<void>(renderTickSamples(sound, 3));
+	sound.update(voiceParams(0, gateControl(true)));
+	static_cast<void>(renderTickSamples(sound, 6));
+	const float level = peakOf(renderTickSamples(sound, 4));
+
+	// ASSERT: 0.9 of a full level, which peaks near 0.22.
+	EXPECT_GT(level, 0.15f);
+}

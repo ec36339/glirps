@@ -125,6 +125,24 @@ export interface VoiceControls {
 	 * `SoundInstance.setGate`, or it is stopped. Reset, it is open.
 	 */
 	readonly gate?: boolean;
+	/**
+	 * Replaces the voice's `envelope.attackSeconds` until it is reset,
+	 * 0.002 to 8. The envelope keeps its phase and level, so a voice in its
+	 * attack goes on at the new rate.
+	 */
+	readonly attackSeconds?: number;
+	/** Replaces the voice's `envelope.decaySeconds` until it is reset, 0.006 to 24. */
+	readonly decaySeconds?: number;
+	/**
+	 * Replaces the voice's `envelope.sustainLevel` until it is reset, 0 to 1. A
+	 * voice that sustains takes the new level from the next sample. If the level
+	 * is raised while the voice decays or sustains, it rises to the new sustain,
+	 * unless the program's `grit.enableSidSustainNoRise` is true: then, as on the
+	 * reference chip, it keeps falling to silence until the voice's next gate on.
+	 */
+	readonly sustainLevel?: number;
+	/** Replaces the voice's `envelope.releaseSeconds` until it is reset, 0.006 to 24. */
+	readonly releaseSeconds?: number;
 }
 
 /** Live controls of one sound. An omitted control keeps its value. */
@@ -344,6 +362,10 @@ const voiceControlLimits = {
 	pitchCents: 'pitchCentsControl',
 	pulseWidth: 'pulseWidthOffset',
 	gainMultiplier: 'gainMultiplier',
+	attackSeconds: 'attackSeconds',
+	decaySeconds: 'decaySeconds',
+	sustainLevel: 'sustainLevel',
+	releaseSeconds: 'releaseSeconds',
 } as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
 const voiceControlNames =
 	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate'] as readonly (keyof VoiceControls)[];
@@ -361,7 +383,7 @@ function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
-		bypassFilter: false, gate: true, ...changes,
+		bypassFilter: false, gate: true, ...defaults.envelope, ...changes,
 	};
 }
 
@@ -412,7 +434,7 @@ function readVoices(voices: unknown, name: string): (CheckedVoiceControls | unde
 function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceControls {
 	checkOptions(controls, name, voiceControlNames);
 	let flags = 0;
-	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1 };
+	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, ...defaults.envelope };
 	for (const control of Object.keys(voiceControlLimits) as (keyof typeof voiceControlLimits)[]) {
 		const value: unknown = controls[control];
 		if (value === undefined) continue;

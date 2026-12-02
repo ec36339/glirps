@@ -154,6 +154,12 @@ namespace glirps::impl
 				.envelope.setRatesInSeconds(attack_seconds, decay_seconds, release_seconds, sustain_level);
 		}
 
+		// Turns one voice's envelope sustain no-rise behavior on or off.
+		void setVoiceEnvelopeSustainNoRise(std::uint32_t voice_index, bool enabled) noexcept
+		{
+			voices_.at(voice_index).envelope.setSustainNoRise(enabled);
+		}
+
 		// Turns one voice's envelope rate counter delay on or off.
 		void setVoiceEnvelopeRateCounterDelay(std::uint32_t voice_index, bool enabled) noexcept
 		{

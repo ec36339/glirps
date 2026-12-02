@@ -118,6 +118,12 @@ The envelope has five phases:
   - `EnvelopeSpec::release_seconds` is the time to fall from the sustain level to 0.001 of full level (-60 dB), where the voice counts as silent.
   - With a [silent sustain level](#silent-sustain-levels), release is immediate.
 
+The envelope's times and sustain level can change while it runs. A change keeps the phase and the level, and [`ControlParams`](#per-voice-control) makes it. A phase that has begun goes on at its new rate from where it is. The sustain level gets its own rules:
+
+- In the sustain phase, the next sample takes the new level.
+- Raised during the decay, or in the sustain phase, the level rises to the new sustain. This is the default.
+- With `GritProfile::enable_sid_sustain_no_rise`, a sustain raised above the level, in the decay or the sustain phase, behaves as on the reference chip. The chip's envelope stops once its level equals the sustain level, and a raised sustain is never equalled, so it keeps falling. Here the level falls to silence in the time of the decay, as a decay to a silent sustain level does, and stays silent until the next gate on. The voice is still gated on, so it does not count as finished. A later change that puts the sustain at or below the level ends the fall: the level then falls to it, or holds, as usual.
+
 The gate is **edge-triggered**: repeating the same gate value does nothing. Closing a gate that never opened leaves the voice idle rather than starting a release from silence.
 
 Voice gain, cutoff, resonance, and output gain changes [ramp over one sub-block](parameter-blocks.md#applying-a-block).
@@ -225,7 +231,11 @@ The voice's gate is a control too:
 
 - **`gate`** is ANDed with the instance gate and the voice's `gate` table, the same rule the instance gate follows. Where a voice has no `gate` table, it acts like the gate bit of the reference chip. False releases the voice's envelope, and true gates it on again with a new attack, as any gate edge does. It works on sustained and one-shot instances alike, and `synthStart` can start a voice with its gate closed. Opening it never makes a voice sound that the instance gate or the `gate` table holds closed. Closing every voice's gate while the instance gate stays open leaves a silent instance that holds its slot, as [described above](#lifetime-states).
 
-A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate` to true, and `waveform` and `bypass_filter` to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+The envelope can be changed live, without a retrigger:
+
+- **`attack_seconds`**, **`decay_seconds`**, **`sustain_level`** and **`release_seconds`** replace the voice's authored `EnvelopeSpec` values until a reset. They are clamped to the same ranges as authored ones, and a non-finite value is ignored. The envelope keeps its phase and level, so a voice in its attack goes on at the new rate. Raising the sustain level is explained in [gain and the envelope](#gain-and-the-envelope). A voice's envelope is changed from the first block after the call, which carries all four values, see [parameter blocks](parameter-blocks.md).
+
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate` to true, and `waveform`, `bypass_filter` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
 
 ## Instance determinism
 

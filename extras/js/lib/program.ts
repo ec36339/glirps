@@ -33,11 +33,11 @@ export type SteppingMode = (typeof steppingModes)[number];
  */
 export interface SoundProgram {
 	/**
-	 * The version of this format, 1 or 2. Missing means 1. Version 2 adds
-	 * `grit.enableSidAdsrDelayBug`. A program of either version is read the
-	 * same way.
+	 * The version of this format, 1, 2, or 3. Missing means 1. Version 2 adds
+	 * `grit.enableSidAdsrDelayBug`, and version 3 `grit.enableSidSustainNoRise`.
+	 * A program of any version is read the same way.
 	 */
-	readonly formatVersion?: 1 | 2;
+	readonly formatVersion?: 1 | 2 | 3;
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
 	/**
@@ -108,6 +108,16 @@ export interface GritProfile {
 	 * in format version 2. Default false.
 	 */
 	readonly enableSidAdsrDelayBug?: boolean;
+	/**
+	 * Whether a raised sustain level behaves as on the reference chip. When
+	 * `VoiceControls.sustainLevel` raises the sustain of a voice above its level
+	 * while it decays or sustains, the chip's envelope never meets the new
+	 * level: it keeps falling to silence at the decay rate, and stays there
+	 * until the voice's next gate on. If true, so does the engine's. If false,
+	 * the level rises to the new sustain. The grit scale does not affect it. New
+	 * in format version 3. Default false.
+	 */
+	readonly enableSidSustainNoRise?: boolean;
 }
 
 /** Quantization resolutions in bits, integers from 1 to 24. */

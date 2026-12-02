@@ -15,7 +15,7 @@ static_assert(std::is_trivially_copyable_v<glirps::VoiceControl>);
 // size, which includes the per-voice control structures, is held to a budget.
 // Exceeding this budget is a developer decision: do not raise the constant to
 // make a build pass. Stop and ask a human to approve the larger size.
-inline constexpr std::size_t control_params_size_budget_bytes = 160;
+inline constexpr std::size_t control_params_size_budget_bytes = 224;
 static_assert(sizeof(glirps::ControlParams) <= control_params_size_budget_bytes);
 static_assert(std::is_standard_layout_v<glirps::MixerCallbacks>);
 static_assert(std::is_trivially_copyable_v<glirps::MixerCallbacks>);

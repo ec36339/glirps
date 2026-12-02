@@ -311,8 +311,12 @@ element('reset').onclick = () => {
 
 // --- Live controls of one voice
 
-const voiceNumbers = ['pitchCents', 'pulseWidth', 'gainMultiplier'] as const;
-const voiceDefaults = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1 };
+const voiceNumbers = ['pitchCents', 'pulseWidth', 'gainMultiplier', 'attackSeconds', 'decaySeconds', 'sustainLevel',
+	'releaseSeconds'] as const;
+const voiceDefaults = {
+	pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1,
+	releaseSeconds: 0.006,
+};
 const voice = () => Number((element('voice') as HTMLSelectElement).value);
 const voiceSelect = (id: string) => element(id) as HTMLSelectElement;
 const voiceSlider = (name: (typeof voiceNumbers)[number]) =>

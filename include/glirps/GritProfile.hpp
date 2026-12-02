@@ -65,5 +65,14 @@ namespace glirps
 		/// scale does not affect this setting. False leaves the envelopes
 		/// unchanged.
 		bool enable_sid_adsr_delay_bug = false;
+		/// Whether a raised sustain level behaves as on the reference chip.
+		/// When a live control (`VoiceControl::sustain_level`) raises a
+		/// voice's sustain above its current level while it decays or
+		/// sustains, the chip's envelope never matches the new level: it keeps
+		/// falling to silence at the decay rate and stays there until the next
+		/// gate on. True does the same. False, the default, lets the level
+		/// rise to the new sustain. The grit scale does not affect this
+		/// setting.
+		bool enable_sid_sustain_no_rise = false;
 	};
 }

@@ -68,7 +68,7 @@
 <p><button id="reset" type="button">Reset controls</button></p>
 
 <h2>Live controls of one voice of the held sounds</h2>
-<p>'two voices' has two voices to try these on. Switching the waveform or the filter routing of a sounding voice may click.</p>
+<p>'two voices' has two voices to try these on. Switching the waveform or the filter routing of a sounding voice may click. A new envelope time or sustain level changes the envelope where it is, and a gate that closes and opens again starts a new attack.</p>
 <label><span>Voice</span>
 	<select id="voice"><option>0</option><option>1</option><option>2</option><option>3</option></select>
 </label>
@@ -92,6 +92,18 @@
 		<option value="">as is</option><option value="false">through the filter</option>
 		<option value="true">around the filter</option>
 	</select>
+</label>
+<label><span>Attack time <output id="voiceAttackSecondsValue"></output></span>
+	<input id="voiceAttackSeconds" type="range" min="0.002" max="2" step="0.001" value="0.002">
+</label>
+<label><span>Decay time <output id="voiceDecaySecondsValue"></output></span>
+	<input id="voiceDecaySeconds" type="range" min="0.006" max="2" step="0.001" value="0.006">
+</label>
+<label><span>Sustain level <output id="voiceSustainLevelValue"></output></span>
+	<input id="voiceSustainLevel" type="range" min="0" max="1" step="0.01" value="1">
+</label>
+<label><span>Release time <output id="voiceReleaseSecondsValue"></output></span>
+	<input id="voiceReleaseSeconds" type="range" min="0.006" max="2" step="0.001" value="0.006">
 </label>
 <label><span>Gate</span>
 	<select id="voiceGate">
