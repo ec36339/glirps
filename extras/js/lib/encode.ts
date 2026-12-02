@@ -55,6 +55,8 @@ export interface CheckedVoiceControls {
 	readonly decaySeconds: number;
 	readonly sustainLevel: number;
 	readonly releaseSeconds: number;
+	readonly ringMod: boolean;
+	readonly hardSync: boolean;
 }
 
 /** A sound's live controls, checked. A value counts only if its bit is in `flags`. @internal */
@@ -80,9 +82,10 @@ export function encodeControls(controls: CheckedControls): Float64Array {
 		controls.flags, controls.resetFlags, controls.pitchCents, controls.cutoffHz, controls.gainMultiplier,
 		controls.resonanceQ, controls.filterModes,
 		...voices.flatMap((voice) => voice === undefined
-			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0]
+			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1]
 			: [voice.flags, voice.resetFlags, voice.pitchCents, voice.pulseWidth, voice.gainMultiplier,
 				voice.waveform, Number(voice.bypassFilter), Number(voice.gate),
-				voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds]),
+				voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
+				Number(voice.ringMod), Number(voice.hardSync)]),
 	]);
 }

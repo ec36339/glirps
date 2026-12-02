@@ -162,6 +162,7 @@ namespace glirps::impl
 		{
 			impl_->chip.setVoiceParameters(i, voice.waveform, voice.frequency_hz, voice.pulse_width, voice.gain);
 			impl_->chip.setVoiceFilterBypass(i, voice.bypass_filter);
+			impl_->chip.setVoiceRouting(i, voice.ring_mod_on, voice.hard_sync_on);
 			if (voice.has_envelope)
 				impl_->chip.setVoiceEnvelopeSeconds(i,
 					voice.attack_seconds,
@@ -182,6 +183,7 @@ namespace glirps::impl
 		{
 			impl_->chip.resetVoiceParameters(i, voice.waveform, voice.frequency_hz, voice.pulse_width, voice.gain);
 			impl_->chip.setVoiceFilterBypass(i, voice.bypass_filter);
+			impl_->chip.setVoiceRouting(i, voice.ring_mod_on, voice.hard_sync_on);
 			if (voice.has_envelope)
 				impl_->chip.setVoiceEnvelopeSeconds(i,
 					voice.attack_seconds,

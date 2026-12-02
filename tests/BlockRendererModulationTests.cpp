@@ -152,3 +152,60 @@ TEST(BlockRendererModulationTests, HardSync_OutOfRangeSource_TurnsRoutingOff)
 {
 	expectOutOfRangeSourceTurnsRoutingOff(&glirps::blockRendererSetHardSyncSource);
 }
+
+namespace
+{
+	// Renders voice 0 with voice 1, silent, as a possible source for `set_source`
+	// (none if `source_index` is `no_source_voice`), from a base block whose
+	// voice 0 has its routing flag as given.
+	std::vector<float> renderFromBlock(SourceSetter set_source, std::uint32_t source_index, bool routing_on)
+	{
+		const glirps::BlockRendererCreateResult created
+			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
+		std::vector<float> samples(std::size_t{glirps::sub_block_frame_count} * 20);
+		EXPECT_TRUE(created);
+		if (!created)
+			return samples;
+		glirps::blockRendererSetVoiceEnvelope(created.renderer, 0, 0, 0, 0, 1.0f);
+		set_source(created.renderer, 0, source_index);
+		glirps::ParameterBlock block;
+		block.voice_count = 2;
+		block.voices.at(0) = glirps::VoiceParameters{.waveform = glirps::Waveform::sawtooth,
+			.frequency_hz = test_frequency_hz,
+			.pulse_width = 0.5f,
+			.gain = 1.0f,
+			.gate_on = true,
+			.ring_mod_on = routing_on,
+			.hard_sync_on = routing_on};
+		block.voices.at(1) = glirps::VoiceParameters{.waveform = glirps::Waveform::triangle,
+			.frequency_hz = 331.0f,
+			.pulse_width = 0.5f,
+			.gain = 0.0f,
+			.gate_on = false};
+		glirps::blockRendererApplyBaseBlock(created.renderer, block);
+		glirps::blockRendererRender(created.renderer, glirps::shims::toSpan(samples));
+		glirps::blockRendererDestroy(created.renderer);
+		return samples;
+	}
+
+	// A block's routing flag turns a voice's routing off without losing its
+	// source: on is as before the flag existed, and off is as without a source.
+	void expectBlockFlagSwitchesRouting(SourceSetter set_source)
+	{
+		const std::vector<float> unrouted = renderFromBlock(set_source, glirps::no_source_voice, true);
+		const std::vector<float> routed = renderFromBlock(set_source, 1, true);
+		const std::vector<float> switched_off = renderFromBlock(set_source, 1, false);
+		EXPECT_NE(routed, unrouted);
+		EXPECT_EQ(switched_off, unrouted);
+	}
+}
+
+TEST(BlockRendererModulationTests, RingMod_BlockFlag_SwitchesRoutingWithoutLosingTheSource)
+{
+	expectBlockFlagSwitchesRouting(&glirps::blockRendererSetRingModSource);
+}
+
+TEST(BlockRendererModulationTests, HardSync_BlockFlag_SwitchesRoutingWithoutLosingTheSource)
+{
+	expectBlockFlagSwitchesRouting(&glirps::blockRendererSetHardSyncSource);
+}

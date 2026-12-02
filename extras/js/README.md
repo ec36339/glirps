@@ -77,6 +77,7 @@ Differences from the C++ library:
 | `voices[i].gainMultiplier` | A multiplier of the gain of voice `i`, on top of `gainMultiplier`. 0 silences the voice without ending it |
 | `voices[i].waveform`, `voices[i].bypassFilter` | Replace the waveform and the filter routing of voice `i` |
 | `voices[i].attackSeconds`, `decaySeconds`, `sustainLevel`, `releaseSeconds` | Replace the envelope times and the sustain level of voice `i`. The envelope goes on from its phase and level |
+| `voices[i].ringMod`, `voices[i].hardSync` | Turn the ring modulation and the hard sync of voice `i` on or off, against the source voice that the program names for it |
 | `voices[i].gate` | Opens or closes the gate of voice `i`, in addition to the sound's gate and the voice's `tables.gate` |
 
 - A control keeps its value until it is reset. Its tables and envelopes run on, and the value applies on top of them: none of these controls restarts a table, and only `gate` retriggers an envelope, as any gate edge does. The envelope times and sustain level change the envelope where it is.

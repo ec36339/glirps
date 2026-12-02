@@ -19,7 +19,8 @@ namespace glirps_js
 			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter
 			| glirps::VoiceControlFlag::gate | glirps::VoiceControlFlag::attack_seconds
 			| glirps::VoiceControlFlag::decay_seconds | glirps::VoiceControlFlag::sustain_level
-			| glirps::VoiceControlFlag::release_seconds;
+			| glirps::VoiceControlFlag::release_seconds | glirps::VoiceControlFlag::ring_mod
+			| glirps::VoiceControlFlag::hard_sync;
 
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
@@ -354,6 +355,8 @@ namespace glirps_js
 			voice.decay_seconds = reader.real();
 			voice.sustain_level = reader.real();
 			voice.release_seconds = reader.real();
+			voice.ring_mod = reader.flag();
+			voice.hard_sync = reader.flag();
 		}
 		return reader.ok() && reader.atEnd();
 	}

@@ -61,6 +61,15 @@ namespace glirps
 		bool gate_on = false;
 		/// Whether this voice bypasses the shared filter on this tick.
 		bool bypass_filter = false;
+		/// Whether the voice is ring-modulated on this tick, against the source
+		/// voice the block renderer has for it. False turns the modulation off
+		/// without losing the source, true turns it on again. A voice without a
+		/// source is not modulated either way. A block the consumer builds starts
+		/// out true, so that a voice with a source is modulated, as before.
+		bool ring_mod_on = true;
+		/// Whether the voice is hard-synced on this tick, against the source
+		/// voice the block renderer has for it. As for `ring_mod_on`.
+		bool hard_sync_on = true;
 		/// Whether this block replaces the voice's envelope times and sustain
 		/// level. False leaves the envelope as it is, and the four fields
 		/// below are then ignored. @ref synthEvaluateTick sets it on the first

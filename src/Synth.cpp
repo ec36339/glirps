@@ -794,6 +794,10 @@ namespace glirps::impl
 			// ANDed with the voice's other gates. True is the authored state:
 			// the instance gate and the `gate` table decide alone.
 			bool gate = true;
+			// Whether the voice's ring modulation and hard sync, which the
+			// program's sources set, are on. True is the authored state.
+			bool ring_mod = true;
+			bool hard_sync = true;
 			// Replace the voice's authored envelope times and sustain level
 			// while their `*_active` flag is true. The values are clamped on
 			// storing.
@@ -847,6 +851,14 @@ namespace glirps::impl
 					gate = true;
 				else if ((control.flags & VoiceControlFlag::gate) != 0)
 					gate = control.gate;
+				if ((resets & VoiceControlFlag::ring_mod) != 0)
+					ring_mod = true;
+				else if ((control.flags & VoiceControlFlag::ring_mod) != 0)
+					ring_mod = control.ring_mod;
+				if ((resets & VoiceControlFlag::hard_sync) != 0)
+					hard_sync = true;
+				else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
+					hard_sync = control.hard_sync;
 				const EnvelopeFieldInput input{.resets = resets, .flags = control.flags};
 				applyEnvelopeField({VoiceControlFlag::attack_seconds, attack_seconds_floor, attack_seconds_ceiling},
 					input,
@@ -1345,6 +1357,8 @@ namespace glirps::impl
 			base_voice.pulse_width = voice.pulse_width + external.pulse_width_offset;
 			base_voice.gain = voice.gain * external.gain_multiplier;
 			base_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
+			base_voice.ring_mod_on = external.ring_mod;
+			base_voice.hard_sync_on = external.hard_sync;
 			// Every voice gates on at start and renders from its program base
 			// values until a block replaces them, except a voice whose
 			// `start_subtick` is nonzero, which instead holds inactive (gated
@@ -1582,6 +1596,8 @@ namespace glirps::impl
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
 				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
 				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
+				block_voice.ring_mod_on = external.ring_mod;
+				block_voice.hard_sync_on = external.hard_sync;
 				// A changed envelope goes out once, on the first block of the
 				// call; the renderer keeps it until the next change.
 				if (t == 0 && external.envelope_dirty)

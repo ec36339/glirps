@@ -340,6 +340,8 @@ function showVoice(): void {
 	voiceSelect('voiceWaveform').value = shown.waveform ?? '';
 	voiceSelect('voiceBypassFilter').value = shown.bypassFilter === undefined ? '' : String(shown.bypassFilter);
 	voiceSelect('voiceGate').value = shown.gate === undefined ? '' : String(shown.gate);
+	voiceSelect('voiceRingMod').value = shown.ringMod === undefined ? '' : String(shown.ringMod);
+	voiceSelect('voiceHardSync').value = shown.hardSync === undefined ? '' : String(shown.hardSync);
 }
 
 for (const name of voiceNumbers) {
@@ -365,6 +367,16 @@ voiceSelect('voiceGate').onchange = () => {
 	const value = voiceSelect('voiceGate').value;
 	if (value === '') resetVoice(['gate']);
 	else changeVoice({ gate: value === 'true' });
+};
+voiceSelect('voiceRingMod').onchange = () => {
+	const value = voiceSelect('voiceRingMod').value;
+	if (value === '') resetVoice(['ringMod']);
+	else changeVoice({ ringMod: value === 'true' });
+};
+voiceSelect('voiceHardSync').onchange = () => {
+	const value = voiceSelect('voiceHardSync').value;
+	if (value === '') resetVoice(['hardSync']);
+	else changeVoice({ hardSync: value === 'true' });
 };
 
 /** Returns the named controls of the chosen voice, or all of them, to the program's. */

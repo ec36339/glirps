@@ -61,6 +61,10 @@ namespace glirps_js
 					voice.sustain_level = change.sustain_level;
 				if ((change.flags & glirps::VoiceControlFlag::release_seconds) != 0)
 					voice.release_seconds = change.release_seconds;
+				if ((change.flags & glirps::VoiceControlFlag::ring_mod) != 0)
+					voice.ring_mod = change.ring_mod;
+				if ((change.flags & glirps::VoiceControlFlag::hard_sync) != 0)
+					voice.hard_sync = change.hard_sync;
 				voice.flags &= ~change.reset_flags;
 			}
 		}

@@ -47,6 +47,10 @@ namespace glirps::impl
 		bool bypass_filter = false;
 		std::uint32_t ring_mod_source = invalid_voice;
 		std::uint32_t hard_sync_source = invalid_voice;
+		// Whether the routing to those sources is on. Off keeps the source, so
+		// that on can bring the routing back.
+		bool ring_mod_enabled = true;
+		bool hard_sync_enabled = true;
 
 		static constexpr std::uint32_t invalid_voice = no_source_voice;
 	};
@@ -245,6 +249,15 @@ namespace glirps::impl
 			voices_.at(voice_index).hard_sync_source = validSourceOrNone(source_index);
 		}
 
+		// Turns one voice's ring modulation and hard sync on or off, leaving the
+		// sources as they are. A voice without a source is unaffected.
+		void setVoiceRouting(std::uint32_t voice_index, bool ring_mod_on, bool hard_sync_on) noexcept
+		{
+			ChipVoice& voice = voices_.at(voice_index);
+			voice.ring_mod_enabled = ring_mod_on;
+			voice.hard_sync_enabled = hard_sync_on;
+		}
+
 		// Routes one voice through the shared filter or around it.
 		void setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept
 		{
@@ -377,7 +390,7 @@ namespace glirps::impl
 				for (std::uint32_t i = 0; i < voice_count_; ++i)
 				{
 					ChipVoice& voice = voices_.at(i);
-					if (!voice.active || voice.hard_sync_source == ChipVoice::invalid_voice)
+					if (!voice.active || !voice.hard_sync_enabled || voice.hard_sync_source == ChipVoice::invalid_voice)
 						continue;
 					if (voices_.at(voice.hard_sync_source).oscillator.didOverflow())
 						voice.oscillator.resetPhase();
@@ -391,7 +404,7 @@ namespace glirps::impl
 					if (!voice.active)
 						continue;
 					float sample = oscillatorOutput(voice);
-					if (voice.ring_mod_source != ChipVoice::invalid_voice)
+					if (voice.ring_mod_enabled && voice.ring_mod_source != ChipVoice::invalid_voice)
 						sample *= oscillatorOutput(voices_.at(voice.ring_mod_source));
 					const float envelope_level = voice.envelope.advance();
 					float& sum = bypass_possible && voice.bypass_filter ? bypass_sum : filter_input;
@@ -424,6 +437,8 @@ namespace glirps::impl
 				voice.bypass_filter = false;
 				voice.ring_mod_source = ChipVoice::invalid_voice;
 				voice.hard_sync_source = ChipVoice::invalid_voice;
+				voice.ring_mod_enabled = true;
+				voice.hard_sync_enabled = true;
 			}
 			cutoff_target_ = default_filter_cutoff_hz;
 			cutoff_current_ = default_filter_cutoff_hz;

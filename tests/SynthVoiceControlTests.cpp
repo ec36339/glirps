@@ -1280,3 +1280,179 @@ TEST(SynthVoiceControlTests, Render_SustainRaisedNoRise_GateCycleSoundsAtRaisedL
 	// ASSERT: 0.9 of a full level, which peaks near 0.22.
 	EXPECT_GT(level, 0.15f);
 }
+
+namespace
+{
+	// A carrier and a modulator an octave above it, at gain 0, with the
+	// carrier's routing to the modulator as given. The octave matters: hard
+	// sync between equal frequencies and phases changes nothing.
+	[[nodiscard]] glirps::SoundProgram
+	makeRoutedProgram(glirps::test_support::TestProgramStorage& storage, bool ring_mod, bool hard_sync)
+	{
+		glirps::SoundProgram program = makeSustainedProgram(storage);
+		glirps::VoiceProgram carrier = storage.voice_storage.front();
+		carrier.waveform = glirps::Waveform::sawtooth;
+		carrier.has_ring_mod_source = ring_mod;
+		carrier.ring_mod_source = 1;
+		carrier.has_hard_sync_source = hard_sync;
+		carrier.hard_sync_source = 1;
+		glirps::VoiceProgram modulator = carrier;
+		modulator.has_ring_mod_source = false;
+		modulator.has_hard_sync_source = false;
+		modulator.waveform = glirps::Waveform::triangle;
+		modulator.gain = 0.0f;
+		modulator.tables.has_arpeggio = true;
+		modulator.tables.arpeggio = glirps::test_support::makeIntTable(storage, {12}, 0);
+		glirps::test_support::setVoices(storage, {carrier, modulator});
+		return storage.program;
+	}
+
+	[[nodiscard]] glirps::VoiceControl routingControl(std::uint32_t flag, bool on)
+	{
+		glirps::VoiceControl control{.flags = flag};
+		control.ring_mod = on;
+		control.hard_sync = on;
+		return control;
+	}
+
+	constexpr std::uint32_t both_routing_flags
+		= glirps::VoiceControlFlag::ring_mod | glirps::VoiceControlFlag::hard_sync;
+}
+
+// The routing flags of a block are on by default, off after a control turns
+// them off, and on again after a reset. They name the voice alone.
+TEST(SynthVoiceControlTests, UpdateControlParams_RoutingOffThenReset_BlocksCarryTheState)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeRoutedProgram(storage, true, true);
+	const StartedInstance sound(program);
+
+	// ACT
+	const glirps::ParameterBlock authored = sound.nextBlock();
+	sound.update(voiceParams(0, routingControl(glirps::VoiceControlFlag::ring_mod, false)));
+	const glirps::ParameterBlock ring_off = sound.nextBlock();
+	sound.update(voiceParams(0, routingControl(glirps::VoiceControlFlag::hard_sync, false)));
+	const glirps::ParameterBlock both_off = sound.nextBlock();
+	sound.update(voiceParams(0, {.reset_flags = both_routing_flags}));
+	const glirps::ParameterBlock restored = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_TRUE(authored.voices.at(0).ring_mod_on);
+	EXPECT_TRUE(authored.voices.at(0).hard_sync_on);
+	EXPECT_FALSE(ring_off.voices.at(0).ring_mod_on);
+	EXPECT_TRUE(ring_off.voices.at(0).hard_sync_on);
+	EXPECT_FALSE(both_off.voices.at(0).ring_mod_on);
+	EXPECT_FALSE(both_off.voices.at(0).hard_sync_on);
+	EXPECT_TRUE(both_off.voices.at(1).ring_mod_on);
+	EXPECT_TRUE(restored.voices.at(0).ring_mod_on);
+	EXPECT_TRUE(restored.voices.at(0).hard_sync_on);
+}
+
+// A field named in both `flags` and `reset_flags` resets.
+TEST(SynthVoiceControlTests, UpdateControlParams_RoutingFlaggedAndReset_Resets)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeRoutedProgram(storage, true, true);
+	const StartedInstance sound(program);
+	glirps::VoiceControl control = routingControl(both_routing_flags, false);
+	control.reset_flags = both_routing_flags;
+
+	// ACT
+	sound.update(voiceParams(0, control));
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_TRUE(block.voices.at(0).ring_mod_on);
+	EXPECT_TRUE(block.voices.at(0).hard_sync_on);
+}
+
+// Turning the ring modulation off while a voice plays leaves exactly what the
+// same voice sounds like without a source, and turning it on again brings
+// the modulation back.
+TEST(SynthVoiceControlTests, Render_RingModOffAndOn_MatchesUnroutedAndRouted)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage plain_storage;
+	glirps::test_support::TestProgramStorage routed_storage;
+	glirps::test_support::TestProgramStorage toggled_storage;
+	const glirps::SoundProgram plain_program = makeRoutedProgram(plain_storage, false, false);
+	const glirps::SoundProgram routed_program = makeRoutedProgram(routed_storage, true, false);
+	const glirps::SoundProgram toggled_program = makeRoutedProgram(toggled_storage, true, false);
+	const StartedInstance plain(plain_program);
+	const StartedInstance routed(routed_program);
+	const StartedInstance toggled(toggled_program);
+	for (const StartedInstance* sound : {&plain, &routed, &toggled})
+		static_cast<void>(renderTickSamples(*sound, 3));
+
+	// ACT: the control applies from the next evaluated tick, so skip it.
+	toggled.update(voiceParams(0, routingControl(glirps::VoiceControlFlag::ring_mod, false)));
+	for (const StartedInstance* sound : {&plain, &routed, &toggled})
+		static_cast<void>(renderTickSamples(*sound, 1));
+	const std::vector<float> plain_off = renderTickSamples(plain, 2);
+	const std::vector<float> routed_off = renderTickSamples(routed, 2);
+	const std::vector<float> toggled_off = renderTickSamples(toggled, 2);
+	toggled.update(voiceParams(0, routingControl(glirps::VoiceControlFlag::ring_mod, true)));
+	for (const StartedInstance* sound : {&plain, &routed, &toggled})
+		static_cast<void>(renderTickSamples(*sound, 1));
+	const std::vector<float> routed_on = renderTickSamples(routed, 2);
+	const std::vector<float> toggled_on = renderTickSamples(toggled, 2);
+
+	// ASSERT
+	EXPECT_GT(peakOf(plain_off), 0.05f);
+	EXPECT_NE(routed_off, plain_off);
+	EXPECT_EQ(toggled_off, plain_off);
+	EXPECT_EQ(toggled_on, routed_on);
+}
+
+// A voice that starts with its hard sync off is the same as one with no
+// source, and turning it off while it plays changes the sound from there on.
+TEST(SynthVoiceControlTests, Render_HardSyncOff_MatchesUnroutedAndChangesTheSound)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage plain_storage;
+	glirps::test_support::TestProgramStorage routed_storage;
+	glirps::test_support::TestProgramStorage off_storage;
+	glirps::test_support::TestProgramStorage toggled_storage;
+	const glirps::SoundProgram plain_program = makeRoutedProgram(plain_storage, false, false);
+	const glirps::SoundProgram routed_program = makeRoutedProgram(routed_storage, false, true);
+	const glirps::SoundProgram off_program = makeRoutedProgram(off_storage, false, true);
+	const glirps::SoundProgram toggled_program = makeRoutedProgram(toggled_storage, false, true);
+	const StartedInstance plain(plain_program);
+	const StartedInstance routed(routed_program);
+	const StartedInstance off_from_start(off_program,
+		voiceParams(0, routingControl(glirps::VoiceControlFlag::hard_sync, false)));
+	const StartedInstance toggled(toggled_program);
+
+	// ACT
+	const std::vector<float> plain_output = renderTickSamples(plain, 6);
+	const std::vector<float> off_output = renderTickSamples(off_from_start, 6);
+	const std::vector<float> routed_output = renderTickSamples(routed, 6);
+	static_cast<void>(renderTickSamples(toggled, 2));
+	toggled.update(voiceParams(0, routingControl(glirps::VoiceControlFlag::hard_sync, false)));
+	const std::vector<float> toggled_output = renderTickSamples(toggled, 4);
+
+	// ASSERT
+	EXPECT_EQ(off_output, plain_output);
+	EXPECT_NE(routed_output, plain_output);
+	EXPECT_NE(toggled_output,
+		std::vector<float>(routed_output.begin() + 2 * frames_per_base_tick, routed_output.end()));
+}
+
+// Turning on a routing that the program gives no source has no effect.
+TEST(SynthVoiceControlTests, Render_RoutingOnWithoutSource_ChangesNothing)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeRoutedProgram(storage, false, false);
+	const StartedInstance plain(program);
+	const StartedInstance forced(program, voiceParams(0, routingControl(both_routing_flags, true)));
+
+	// ACT
+	const std::vector<float> plain_output = renderTickSamples(plain, 4);
+	const std::vector<float> forced_output = renderTickSamples(forced, 4);
+
+	// ASSERT
+	EXPECT_EQ(forced_output, plain_output);
+}

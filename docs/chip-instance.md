@@ -153,11 +153,15 @@ The sound depends on both waveforms and both frequencies:
 | Triangle modulator below about 20 Hz | Tremolo at twice the modulator's rate |
 | Noise modulator | The carrier's amplitude is scrambled per sample: pitched material turned into grit |
 
+The modulation can be turned off and on again while the sound plays, with the voice's `ring_mod` [control](#per-voice-control). Off, the voice sounds as one without a source. The source stays named, so on brings the modulation back.
+
 ## Hard sync
 
 A voice whose `VoiceProgram::hard_sync_source` is set has its phase **reset every time the source oscillator completes a cycle**. The perceived pitch becomes the source's, while the timbre is set by the synced voice's own frequency.
 
 Sweeping the synced voice's frequency upward while the source holds a fixed pitch is the classic result: a sweeping, tearing timbre at a constant pitch. As with ring modulation, the source is usually set to gain 0.0 so only the synced voice is heard.
+
+The sync can be turned off and on again while the sound plays, with the voice's `hard_sync` [control](#per-voice-control). Off, the voice's phase runs free, and it goes on from the phase it has when the sync comes back.
 
 ## The shared filter
 
@@ -235,7 +239,11 @@ The envelope can be changed live, without a retrigger:
 
 - **`attack_seconds`**, **`decay_seconds`**, **`sustain_level`** and **`release_seconds`** replace the voice's authored `EnvelopeSpec` values until a reset. They are clamped to the same ranges as authored ones, and a non-finite value is ignored. The envelope keeps its phase and level, so a voice in its attack goes on at the new rate. Raising the sustain level is explained in [gain and the envelope](#gain-and-the-envelope). A voice's envelope is changed from the first block after the call, which carries all four values, see [parameter blocks](parameter-blocks.md).
 
-A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate` to true, and `waveform`, `bypass_filter` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+The routing can be switched live, without a retrigger:
+
+- **`ring_mod`** and **`hard_sync`** turn the voice's [ring modulation](#ring-modulation) and [hard sync](#hard-sync) on or off, against the source voice that the program names in `VoiceProgram::ring_mod_source` and `hard_sync_source`. A voice whose program names no source has nothing to turn on, so true has no effect. The sources themselves cannot be changed, only switched. A switch takes effect at once, with no smoothing, so it can click.
+
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate`, `ring_mod` and `hard_sync` to true, and `waveform`, `bypass_filter` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
 
 ## Instance determinism
 

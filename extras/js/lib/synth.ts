@@ -143,6 +143,18 @@ export interface VoiceControls {
 	readonly sustainLevel?: number;
 	/** Replaces the voice's `envelope.releaseSeconds` until it is reset, 0.006 to 24. */
 	readonly releaseSeconds?: number;
+	/**
+	 * Turns the voice's ring modulation on or off until it is reset, against the
+	 * voice that the program names in `Voice.ringModSource`. If the program names
+	 * none, there is nothing to turn on. Reset, it is on.
+	 */
+	readonly ringMod?: boolean;
+	/**
+	 * Turns the voice's hard sync on or off until it is reset, against the voice
+	 * that the program names in `Voice.hardSyncSource`. If the program names
+	 * none, there is nothing to turn on. Reset, it is on.
+	 */
+	readonly hardSync?: boolean;
 }
 
 /** Live controls of one sound. An omitted control keeps its value. */
@@ -368,7 +380,7 @@ const voiceControlLimits = {
 	releaseSeconds: 'releaseSeconds',
 } as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
 const voiceControlNames =
-	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate'] as readonly (keyof VoiceControls)[];
+	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate', 'ringMod', 'hardSync'] as readonly (keyof VoiceControls)[];
 const allVoiceControlFlags = Object.values(voiceControlFlags).reduce((all, flag) => all | flag, 0);
 const maxVoices = limits.voices.max;
 
@@ -383,7 +395,7 @@ function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
-		bypassFilter: false, gate: true, ...defaults.envelope, ...changes,
+		bypassFilter: false, gate: true, ringMod: true, hardSync: true, ...defaults.envelope, ...changes,
 	};
 }
 
@@ -459,7 +471,19 @@ function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceC
 		gate = controls.gate;
 		flags |= voiceControlFlags.gate;
 	}
-	return noVoiceControls({ flags, ...values, waveform, bypassFilter, gate });
+	let ringMod = true;
+	if (controls.ringMod !== undefined) {
+		if (typeof controls.ringMod !== 'boolean') throw new TypeError(`${name}.ringMod must be a boolean`);
+		ringMod = controls.ringMod;
+		flags |= voiceControlFlags.ringMod;
+	}
+	let hardSync = true;
+	if (controls.hardSync !== undefined) {
+		if (typeof controls.hardSync !== 'boolean') throw new TypeError(`${name}.hardSync must be a boolean`);
+		hardSync = controls.hardSync;
+		flags |= voiceControlFlags.hardSync;
+	}
+	return noVoiceControls({ flags, ...values, waveform, bypassFilter, gate, ringMod, hardSync });
 }
 
 /** The controls that reset the named controls, or all of them. */

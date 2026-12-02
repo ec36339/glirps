@@ -295,6 +295,61 @@ describe('per-voice controls', () => {
 	});
 });
 
+describe('ring modulation and hard sync controls', () => {
+	/** A sawtooth that may be ring-modulated or synced to a silent voice an octave above it. */
+	const routed = (routing: object): SoundProgram => ({
+		gate: 'held', basePitch: { semitone: 45 },
+		voices: [{ waveform: 'sawtooth', ...routing }, { waveform: 'triangle', gain: 0 }],
+	});
+	const octaveUp = { voices: [undefined, { pitchCents: 1200 }] };
+
+	test('the ring modulation of one voice, until it is reset', async () => {
+		const plain = await playing(routed({}));
+		plain.sound.updateControls(octaveUp);
+		const open = rms(await plain.next());
+		plain.close();
+		const { sound, next, close } = await playing(routed({ ringModSource: 1 }));
+		sound.updateControls(octaveUp);
+		const modulated = rms(await next());
+		assert.ok(Math.abs(modulated - open) > open * 0.1, 'modulated');
+		sound.updateControls({ voices: [{ ringMod: false }] });
+		near(rms(await next()), open, open * 0.02);
+		sound.updateControls({ voices: [{ ringMod: true }] });
+		near(rms(await next()), modulated, modulated * 0.02);
+		sound.updateControls({ voices: [{ ringMod: false }] });
+		await next();
+		sound.resetVoiceControls(0, ['ringMod']);
+		near(rms(await next()), modulated, modulated * 0.02);
+		close();
+	});
+
+	test('the hard sync of one voice, until it is reset', async () => {
+		const { sound, next, close } = await playing(routed({ hardSyncSource: 1 }));
+		// A ratio of 3: the sawtooth restarts a third of the way through its rise, which changes its level.
+		sound.updateControls({ voices: [undefined, { pitchCents: 1900 }] });
+		const synced = rms(await next());
+		sound.updateControls({ voices: [{ hardSync: false }] });
+		const free = rms(await next());
+		assert.ok(Math.abs(synced - free) > free * 0.1, 'sync changes the level');
+		sound.updateControls({ voices: [{ hardSync: true }] });
+		near(rms(await next()), synced, synced * 0.05);
+		sound.updateControls({ voices: [{ hardSync: false }] });
+		near(rms(await next()), free, free * 0.05);
+		sound.resetVoiceControls(0, ['hardSync']);
+		near(rms(await next()), synced, synced * 0.05);
+		close();
+	});
+
+	test('a voice with no source has nothing to turn on', async () => {
+		const plain = await playing(routed({}));
+		const forced = await playing(routed({}));
+		forced.sound.updateControls({ voices: [{ ringMod: true, hardSync: true }] });
+		assert.deepEqual(await forced.next(), await plain.next());
+		plain.close();
+		forced.close();
+	});
+});
+
 describe('envelope controls', () => {
 	const envelope = (changes: object = {}, grit: object = {}): SoundProgram =>
 		({ ...held({ waveform: 'sawtooth', envelope: { sustainLevel: 0.8, ...changes } }), grit });
@@ -500,7 +555,7 @@ describe('the arguments of the per-voice and filter controls', () => {
 			}
 			for (const controls of [
 				{ filterModes: 'lowpass' }, { voices: {} }, { voices: [null] }, { voices: [1] },
-				{ voices: [{ pitch: 1 }] }, { voices: [{ pitchCents: '1' }] }, { voices: [{ bypassFilter: 1 }] }, { voices: [{ gate: 1 }] },
+				{ voices: [{ pitch: 1 }] }, { voices: [{ pitchCents: '1' }] }, { voices: [{ bypassFilter: 1 }] }, { voices: [{ gate: 1 }] }, { voices: [{ ringMod: 1 }] }, { voices: [{ hardSync: 'on' }] },
 				{ voices: [{ attackSeconds: '1' }] }, { voices: [{ sustainLevel: null }] },
 				{ resonanceQ: '1' },
 			]) {

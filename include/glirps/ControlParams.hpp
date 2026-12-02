@@ -56,6 +56,10 @@ namespace glirps
 		/// `release_seconds` is applied: replaces this voice's envelope release
 		/// time.
 		inline static constexpr std::uint32_t release_seconds = 1U << 9;
+		/// `ring_mod` is applied: turns this voice's ring modulation on or off.
+		inline static constexpr std::uint32_t ring_mod = 1U << 10;
+		/// `hard_sync` is applied: turns this voice's hard sync on or off.
+		inline static constexpr std::uint32_t hard_sync = 1U << 11;
 	};
 
 	/// External control of one voice, as one entry of `ControlParams::voices`.
@@ -100,6 +104,18 @@ namespace glirps
 		/// slot until it is released, since an instance completes only after
 		/// its instance gate closes.
 		bool gate = true;
+		/// Turns the voice's ring modulation on or off until a reset, against
+		/// the source voice that the program names in
+		/// `VoiceProgram::ring_mod_source`. A voice whose program names no
+		/// source has none to turn on: true then has no effect. A reset
+		/// restores true, the authored state.
+		bool ring_mod = true;
+		/// Turns the voice's hard sync on or off until a reset, against the
+		/// source voice that the program names in
+		/// `VoiceProgram::hard_sync_source`. A voice whose program names no
+		/// source has none to turn on: true then has no effect. A reset
+		/// restores true, the authored state.
+		bool hard_sync = true;
 		/// Envelope attack time in seconds, replacing the authored
 		/// `EnvelopeSpec::attack_seconds` until a reset. Clamped to the range of
 		/// an authored value. The envelope keeps its phase and level: a voice in

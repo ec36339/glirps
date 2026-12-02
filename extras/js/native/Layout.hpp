@@ -44,8 +44,9 @@ namespace glirps_js
 	// Then one entry for each of `glirps::max_voices_per_instance` voices:
 	// flags, reset flags (`glirps::VoiceControlFlag` bits), pitch in cents,
 	// pulse width offset, gain multiplier, waveform, bypass filter, gate, attack
-	// seconds, decay seconds, sustain level, release seconds.
-	inline constexpr std::uint32_t controls_voice_size = 12;
+	// seconds, decay seconds, sustain level, release seconds, ring modulation,
+	// hard sync.
+	inline constexpr std::uint32_t controls_voice_size = 14;
 	inline constexpr std::size_t controls_size
 		= controls_shared_size + std::size_t{glirps::max_voices_per_instance} * controls_voice_size;
 
