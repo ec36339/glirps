@@ -80,7 +80,8 @@ Frequency is the one value no sound program holds. It is assembled every tick fr
 3. The current `VoiceTables::arpeggio` value, in semitones.
 4. The current `VoiceTables::pitch_offset` value, in fractional semitones.
 5. The accumulated `VoiceTables::pitch_slide`, in cents.
-6. The external `pitch_cents`, in cents, when the consumer supplies it (see [External per-tick control](#external-per-tick-control)).
+6. The external `pitch_cents` of the instance, in cents, when the consumer supplies it (see [External per-tick control](#external-per-tick-control)).
+7. The external `pitch_cents` of the voice, in cents, when the consumer supplies it (see [External per-tick control](#external-per-tick-control)).
 
 The sum of the base note, variation, and arpeggio is clamped to the `Pitch::semitone` range before the cent offsets are added. The result is clamped to the range from zero to half the sample rate.
 
@@ -175,7 +176,7 @@ By default, every voice goes through the filter. This is also so on a new or res
 - Routing changes what reaches the output, not what the voice does. A voice that bypasses the filter still serves as a [ring modulation](#ring-modulation) or [hard sync](#hard-sync) source, and the other way round.
 - With no filter response selected, every voice passes unfiltered, and routing makes no difference to the output.
 - The filter's cutoff, resonance, saturation, and modes affect only the voices that go through it. If every voice bypasses it, they have no audible effect.
-- A program cannot automate routing: it has no table, and every block of an instance carries the program's value. Changing a block's value takes effect [immediately](parameter-blocks.md#applying-a-block), with no smoothing, so switching a sounding voice can click.
+- A program cannot automate routing: it has no table, and every block of an instance carries the program's value unless the consumer [overrides it](#per-voice-control). Changing a block's value takes effect [immediately](parameter-blocks.md#applying-a-block), with no smoothing, so switching a sounding voice can click.
 
 ## Output gain and level
 
@@ -189,15 +190,36 @@ Further level management belongs downstream in [the mixer stage](mixer.md).
 
 An instance can be driven from game state rather than from its own tables. Pass `ControlParams` to `synthStart` for initial values, or to `synthUpdateControlParams` to change them. Either appears in the blocks from the next `synthEvaluateTick`. A `ControlFlag` bit in the struct's `flags` names which fields the call carries; an unflagged field keeps the instance's current value. A non-finite flagged value is ignored rather than stored.
 
-Three fields can be driven this way:
+These fields of the whole instance can be driven this way:
 
 - **`pitch_cents`** is added to the instance's assembled pitch between the accumulated pitch slide and the grit stage, shifting every voice of the instance. This lets a charge level, for example, drive a rising or falling sweep without a table.
 - **`cutoff_hz`** overrides the shared filter's authored cutoff. A flagged zero is a genuine override that clamps to the 1 Hz floor, not a signal to restore the authored value.
+- **`resonance_q`** overrides the shared filter's authored resonance, clamped to its range like an authored value.
+- **`filter_modes`** overrides the shared filter's authored responses. All four false passes the filtered voices through unfiltered, as for authored modes.
 - **`gain_multiplier`** scales the shared output gain, letting a held cue follow a continuous gameplay quantity such as engine throttle. A flagged 1 leaves the level unchanged, 0 silences the instance without releasing its gate. The product is clamped to the block's gain range, which extends above 1.
 
-Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle.
+An override replaces the authored value, or the current value of its table. The table keeps running underneath, so a reset returns to wherever the table has got to.
 
-`synthUpdateControlParams`'s `reset_flags` names fields to instead restore to their authored state: `pitch_cents` to 0, `cutoff_hz` to the shared filter's authored cutoff (clearing the override), and `gain_multiplier` to 1. A field named in both `flags` and `reset_flags` in the same call resets; the `flags` value for that field is ignored. `synthStart` does not read `reset_flags`, since a freshly started instance already begins at the authored state it would restore.
+Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control retriggers an envelope or restarts a table.
+
+`synthUpdateControlParams`'s `reset_flags` names fields to instead restore to their authored state: `pitch_cents` to 0, `cutoff_hz`, `resonance_q` and `filter_modes` to the shared filter's authored or table values (clearing the override), and `gain_multiplier` to 1. A field named in both `flags` and `reset_flags` in the same call resets; the `flags` value for that field is ignored. `synthStart` does not read `reset_flags`, since a freshly started instance already begins at the authored state it would restore. The values passed to `synthStart` also apply to the base block it renders from until the first evaluated block arrives.
+
+### Per-voice control
+
+`ControlParams::voices` holds one `VoiceControl` per voice: entry `i` applies to voice `i` of the program, and entries at or past its `voice_count` are ignored. Each entry has its own `flags` and `reset_flags`, with `VoiceControlFlag` bits, which work as those of the instance do.
+
+Continuous values apply on top of the voice's evaluated value, so its tables and accumulators keep running underneath:
+
+- **`pitch_cents`** is added to the voice's assembled pitch, on top of the instance's `pitch_cents`. Two voices of one sound can so be detuned or spread into an interval at run time.
+- **`pulse_width`** is added to the voice's evaluated pulse width before the result is clamped. It never enters the `pulse_width_delta` accumulator, so a reset returns the accumulator's own value.
+- **`gain_multiplier`** scales the voice's evaluated gain, including a `gain` table's value. A new value replaces the previous one, 1 leaves the level unchanged, and 0 silences the voice without releasing its gate. It stacks with the instance's `gain_multiplier`, which scales the output gain instead.
+
+Discrete values override until reset:
+
+- **`waveform`** replaces the authored waveform, or the current value of a `waveform` table. A value that is not a `Waveform` enumerator is ignored.
+- **`bypass_filter`** replaces the voice's [filter routing](#filter-routing) either way. Switching a sounding voice can click.
+
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, and `waveform` and `bypass_filter` to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
 
 ## Instance determinism
 

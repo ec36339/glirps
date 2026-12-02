@@ -8,7 +8,7 @@ GLIRPS, Retro sound effect synthesizer for games inspired by the 6581/8580 SID.
 
 The name mimics the sound of a SID arpeggio. It also stands for *Gritty Lo-fi Instrument for Retro Procedural Sounds*, or alternatively *GLIRPS Literally Isn't Reproducing any Particular SID*.
 
-## What it does not do
+## What GLIRPS does not do
 
 GLIRPS only synthesizes. The *consumer*, meaning whatever program embeds it, supplies everything else:
 

@@ -30,7 +30,7 @@ The ranges are what the library guarantees for every block it emits. For a block
 
 Level management belongs downstream in [the mixer stage](mixer.md).
 
-## How one is produced
+## How a parameter block is produced
 
 Per instance, per effective tick, in this order:
 
@@ -38,7 +38,7 @@ Per instance, per effective tick, in this order:
 2. **Accumulate** `VoiceTables::pitch_slide`, in cents, and `VoiceTables::pulse_width_delta`, in duty, adding each one's current value once per effective tick. Both carry across ticks and are clamped by `pitch_slide_bounds` and `pulse_width_delta_bounds` where present.
 3. **Assemble each voice's frequency** from `SoundProgram::base_pitch`, the pitch variation seeded against `SoundProgram::scale`, the current `VoiceTables::arpeggio` and `VoiceTables::pitch_offset` offsets, the accumulated slide, and any external `pitch_cents`.
 4. **Resolve the gate**: the instance's own gate state, derived from `GateProgram::release_subtick` or held by the consumer, ANDed with the voice's `VoiceTables::gate` value when it has one.
-5. **Apply [external controls](chip-instance.md#external-per-tick-control)** to the shared fields: the cutoff override and the gain multiplier.
+5. **Apply [external controls](chip-instance.md#external-per-tick-control)** to the shared fields and to each voice.
 6. **Quantize** every numeric value onto the grit lattice.
 7. **Clamp** every value to the ranges in the table above.
 

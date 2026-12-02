@@ -1,0 +1,734 @@
+#include "glirps/glirps.hpp"
+#include "glirps/glirps_handles.hpp"
+
+#include "SoundProgramTestSupport.hpp"
+#include "SynthApiTestSupport.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <limits>
+#include <span>
+#include <vector>
+
+// Headless integration tests for the shared filter overrides and the
+// per-voice controls of `ControlParams` in `glirps/glirps.hpp`, observed in
+// the blocks `synthEvaluateTick` emits and in rendered output.
+using glirps::test_support::frames_per_base_tick;
+using glirps::test_support::makeSustainedProgram;
+using glirps::test_support::peakOf;
+using glirps::test_support::test_oversampling_factor;
+using glirps::test_support::test_sample_rate_hz;
+
+namespace
+{
+	// A configured synth with grit off, so block values are not quantized,
+	// and one started, gated sustained instance of `program`.
+	class StartedInstance
+	{
+	public:
+		explicit StartedInstance(const glirps::SoundProgram& program, glirps::ControlParams initial = {})
+			: owner_(glirps::synthCreate(1, 4).synth)
+		{
+			glirps::synthConfigure(owner_.get(), test_sample_rate_hz, test_oversampling_factor);
+			glirps::synthSetGritScale(owner_.get(), 0.0f);
+			instance_ = glirps::synthStart(owner_.get(), program, 0, 0, initial).instance;
+			glirps::synthSetGate(owner_.get(), instance_, true);
+		}
+
+		[[nodiscard]] glirps::SynthHandle synth() const { return owner_.get(); }
+		[[nodiscard]] glirps::ChipInstanceHandle instance() const { return instance_; }
+
+		void update(const glirps::ControlParams& params) const
+		{
+			glirps::synthUpdateControlParams(owner_.get(), instance_, params);
+		}
+
+		// Evaluates one base tick and returns its first block.
+		[[nodiscard]] glirps::ParameterBlock nextBlock() const
+		{
+			std::vector<glirps::ParameterBlock> blocks(glirps::synthGetBlocksPerBaseTick(owner_.get(), instance_));
+			const std::uint32_t written
+				= glirps::synthEvaluateTick(owner_.get(), instance_, glirps::shims::toSpan(blocks));
+			EXPECT_GT(written, 0u);
+			return blocks.front();
+		}
+
+	private:
+		glirps::SynthOwner owner_;
+		glirps::ChipInstanceHandle instance_;
+	};
+
+	// A sustained program of `count` identical voices.
+	[[nodiscard]] glirps::SoundProgram makeVoicesProgram(glirps::test_support::TestProgramStorage& storage,
+		std::size_t count)
+	{
+		glirps::SoundProgram program = makeSustainedProgram(storage);
+		glirps::test_support::setVoices(storage, program, std::vector(count, storage.voice_storage.front()));
+		return program;
+	}
+
+	// `ControlParams` carrying `control` for voice `index` alone.
+	[[nodiscard]] glirps::ControlParams voiceParams(std::size_t index, const glirps::VoiceControl& control)
+	{
+		glirps::ControlParams params;
+		params.voices.at(index) = control;
+		return params;
+	}
+
+	// Renders one base tick without evaluating a block, so the output comes
+	// from the base block `synthStart` applied, and returns its peak.
+	[[nodiscard]] float renderBaseBlockPeak(glirps::SynthHandle synth)
+	{
+		std::vector<float> output(frames_per_base_tick);
+		glirps::synthRender(synth, glirps::shims::toSpan(output));
+		return peakOf(output);
+	}
+
+	[[nodiscard]] bool sameModes(const glirps::FilterModeSet& a, const glirps::FilterModeSet& b)
+	{
+		return a.lowpass == b.lowpass && a.bandpass == b.bandpass && a.highpass == b.highpass && a.notch == b.notch;
+	}
+}
+
+// A flagged `resonance_q` replaces the authored resonance; a reset restores it.
+TEST(SynthVoiceControlTests, UpdateControlParams_ResonanceOverrideThenReset_OverridesThenRestores)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.filter.resonance_q = 1.5f;
+	const StartedInstance sound(program);
+
+	// ACT
+	const float authored = sound.nextBlock().resonance_q;
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q, .resonance_q = 6.0f});
+	const float overridden = sound.nextBlock().resonance_q;
+	sound.update(glirps::ControlParams{.reset_flags = glirps::ControlFlag::resonance_q});
+	const float restored = sound.nextBlock().resonance_q;
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(authored, 1.5f);
+	EXPECT_FLOAT_EQ(overridden, 6.0f);
+	EXPECT_FLOAT_EQ(restored, 1.5f);
+}
+
+// The resonance override holds against a resonance table, which keeps
+// running underneath: a reset returns the table's current value.
+TEST(SynthVoiceControlTests, UpdateControlParams_ResonanceOverrideOverTable_HoldsThenReturnsToTable)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.filter.tables.has_resonance = true;
+	program.filter.tables.resonance = glirps::test_support::makeFloatTable(storage, {1.0f, 2.0f, 3.0f, 4.0f});
+	const StartedInstance sound(program);
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q, .resonance_q = 10.0f});
+
+	// ACT
+	const float first = sound.nextBlock().resonance_q;
+	const float second = sound.nextBlock().resonance_q;
+	sound.update(glirps::ControlParams{.reset_flags = glirps::ControlFlag::resonance_q});
+	const float after_reset = sound.nextBlock().resonance_q;
+
+	// ASSERT: the table reached its third value while overridden.
+	EXPECT_FLOAT_EQ(first, 10.0f);
+	EXPECT_FLOAT_EQ(second, 10.0f);
+	EXPECT_FLOAT_EQ(after_reset, 3.0f);
+}
+
+// A flagged resonance outside the legal range is clamped like an authored one.
+TEST(SynthVoiceControlTests, UpdateControlParams_ResonanceOutOfRange_IsClamped)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+
+	// ACT
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q, .resonance_q = 1000.0f});
+	const float high = sound.nextBlock().resonance_q;
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q, .resonance_q = 0.0f});
+	const float low = sound.nextBlock().resonance_q;
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(high, glirps::resonance_q_ceiling);
+	EXPECT_FLOAT_EQ(low, glirps::resonance_q_floor);
+}
+
+// A flagged non-finite resonance is ignored, keeping the current override.
+TEST(SynthVoiceControlTests, UpdateControlParams_NonFiniteResonance_IsIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q, .resonance_q = 5.0f});
+
+	// ACT
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q,
+		.resonance_q = std::numeric_limits<float>::quiet_NaN()});
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(sound.nextBlock().resonance_q, 5.0f);
+}
+
+// A flagged `filter_modes` replaces the authored modes; a reset restores them.
+TEST(SynthVoiceControlTests, UpdateControlParams_FilterModesOverrideThenReset_OverridesThenRestores)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.filter.modes = glirps::FilterModeSet{.lowpass = true};
+	const StartedInstance sound(program);
+	const glirps::FilterModeSet override{.lowpass = false, .highpass = true, .notch = true};
+
+	// ACT
+	const glirps::FilterModeSet authored = sound.nextBlock().filter_modes;
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::filter_modes, .filter_modes = override});
+	const glirps::FilterModeSet overridden = sound.nextBlock().filter_modes;
+	sound.update(glirps::ControlParams{.reset_flags = glirps::ControlFlag::filter_modes});
+	const glirps::FilterModeSet restored = sound.nextBlock().filter_modes;
+
+	// ASSERT
+	EXPECT_TRUE(sameModes(authored, program.filter.modes));
+	EXPECT_TRUE(sameModes(overridden, override));
+	EXPECT_TRUE(sameModes(restored, program.filter.modes));
+}
+
+// A field named in both `flags` and `reset_flags` resets.
+TEST(SynthVoiceControlTests, UpdateControlParams_FlaggedAndReset_Resets)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.filter.resonance_q = 1.5f;
+	const StartedInstance sound(program);
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+		.resonance_q = 6.0f,
+		.filter_modes = glirps::FilterModeSet{.lowpass = false, .bandpass = true}});
+
+	// ACT
+	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+		.reset_flags = glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+		.resonance_q = 8.0f,
+		.filter_modes = glirps::FilterModeSet{.lowpass = false, .notch = true}});
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(block.resonance_q, 1.5f);
+	EXPECT_TRUE(sameModes(block.filter_modes, program.filter.modes));
+}
+
+// `synthStart` applies the shared overrides from the first evaluated block
+// and ignores `reset_flags`.
+TEST(SynthVoiceControlTests, Start_FilterOverrides_AppliedAndResetFlagsIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const glirps::FilterModeSet override{.lowpass = false, .highpass = true};
+
+	// ACT
+	const StartedInstance sound(program,
+		glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+			.reset_flags = glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+			.resonance_q = 4.0f,
+			.filter_modes = override});
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(block.resonance_q, 4.0f);
+	EXPECT_TRUE(sameModes(block.filter_modes, override));
+}
+
+// A reused slot does not inherit the previous instance's overrides.
+TEST(SynthVoiceControlTests, Start_ReusedSlot_StartsWithoutPreviousOverrides)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.filter.resonance_q = 1.5f;
+	const glirps::SynthOwner owner(glirps::synthCreate(1, 4).synth);
+	glirps::synthConfigure(owner.get(), test_sample_rate_hz, test_oversampling_factor);
+	glirps::synthSetGritScale(owner.get(), 0.0f);
+	const glirps::ChipInstanceHandle first = glirps::synthStart(owner.get(), program, 0).instance;
+	glirps::synthUpdateControlParams(owner.get(),
+		first,
+		glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+			.resonance_q = 9.0f,
+			.filter_modes = glirps::FilterModeSet{.lowpass = false}});
+	glirps::synthRelease(owner.get(), first);
+	// `render` retires the released slot before `start` may reuse it.
+	std::vector<float> output(glirps::test_support::frames_per_base_tick);
+	glirps::synthRender(owner.get(), glirps::shims::toSpan(output));
+
+	// ACT
+	const glirps::ChipInstanceHandle second = glirps::synthStart(owner.get(), program, 0).instance;
+	ASSERT_FALSE(second.isNull());
+	ASSERT_EQ(second.getSlot().get(), first.getSlot().get());
+	std::vector<glirps::ParameterBlock> blocks(glirps::synthGetBlocksPerBaseTick(owner.get(), second));
+	ASSERT_GT(glirps::synthEvaluateTick(owner.get(), second, glirps::shims::toSpan(blocks)), 0u);
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(blocks.front().resonance_q, 1.5f);
+	EXPECT_TRUE(sameModes(blocks.front().filter_modes, program.filter.modes));
+}
+
+// A voice's pitch offset shifts that voice alone, stacks with the
+// instance-wide `pitch_cents`, and a reset removes it.
+TEST(SynthVoiceControlTests, UpdateControlParams_VoicePitch_ShiftsOneVoiceAndStacks)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeVoicesProgram(storage, 2);
+	const StartedInstance sound(program);
+	const float base_hz = sound.nextBlock().voices.at(0).frequency_hz;
+
+	// ACT
+	sound.update(voiceParams(1, {.flags = glirps::VoiceControlFlag::pitch_cents, .pitch_cents = 1200.0f}));
+	const glirps::ParameterBlock shifted = sound.nextBlock();
+	glirps::ControlParams stacked;
+	stacked.flags = glirps::ControlFlag::pitch_cents;
+	stacked.pitch_cents = 1200.0f;
+	sound.update(stacked);
+	const glirps::ParameterBlock both = sound.nextBlock();
+	sound.update(voiceParams(1, {.reset_flags = glirps::VoiceControlFlag::pitch_cents}));
+	const glirps::ParameterBlock reset = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(shifted.voices.at(0).frequency_hz, base_hz);
+	EXPECT_NEAR(shifted.voices.at(1).frequency_hz / base_hz, 2.0f, 1.0e-4f);
+	EXPECT_NEAR(both.voices.at(0).frequency_hz / base_hz, 2.0f, 1.0e-4f);
+	EXPECT_NEAR(both.voices.at(1).frequency_hz / base_hz, 4.0f, 1.0e-4f);
+	EXPECT_FLOAT_EQ(reset.voices.at(1).frequency_hz, both.voices.at(0).frequency_hz);
+}
+
+// A pulse width offset rides on a running `pulse_width_delta` accumulator
+// without entering it: after a reset, the accumulator's own value returns.
+TEST(SynthVoiceControlTests, UpdateControlParams_PulseWidthOffsetOverDeltaTable_LeavesAccumulatorAlone)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	glirps::VoiceProgram& voice = storage.voice_storage.front();
+	voice.pulse_width = 0.5f;
+	voice.tables.has_pulse_width_delta = true;
+	voice.tables.pulse_width_delta = glirps::test_support::makeFloatTable(storage, {0.05f, 0.05f, 0.05f, 0.05f});
+	const StartedInstance sound(program,
+		voiceParams(0, {.flags = glirps::VoiceControlFlag::pulse_width, .pulse_width = 0.2f}));
+
+	// ACT
+	const float first = sound.nextBlock().voices.at(0).pulse_width;
+	const float second = sound.nextBlock().voices.at(0).pulse_width;
+	sound.update(voiceParams(0, {.reset_flags = glirps::VoiceControlFlag::pulse_width}));
+	const float third = sound.nextBlock().voices.at(0).pulse_width;
+
+	// ASSERT
+	EXPECT_NEAR(first, 0.75f, 1.0e-5f);
+	EXPECT_NEAR(second, 0.8f, 1.0e-5f);
+	EXPECT_NEAR(third, 0.65f, 1.0e-5f);
+}
+
+// The pulse width with its offset is clamped to the legal range.
+TEST(SynthVoiceControlTests, UpdateControlParams_PulseWidthOffsetOutOfRange_IsClamped)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+
+	// ACT
+	sound.update(voiceParams(0, {.flags = glirps::VoiceControlFlag::pulse_width, .pulse_width = 2.0f}));
+	const float high = sound.nextBlock().voices.at(0).pulse_width;
+	sound.update(voiceParams(0, {.flags = glirps::VoiceControlFlag::pulse_width, .pulse_width = -2.0f}));
+	const float low = sound.nextBlock().voices.at(0).pulse_width;
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(high, glirps::pulse_width_ceiling);
+	EXPECT_FLOAT_EQ(low, glirps::pulse_width_floor);
+}
+
+// A voice's gain multiplier scales a running gain table; a reset returns the
+// table's current value.
+TEST(SynthVoiceControlTests, UpdateControlParams_VoiceGainMultiplierOverTable_ScalesThenReturnsToTable)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	glirps::VoiceProgram& voice = storage.voice_storage.front();
+	voice.tables.has_gain = true;
+	voice.tables.gain = glirps::test_support::makeFloatTable(storage, {0.8f, 0.6f, 0.4f, 0.2f});
+	const StartedInstance sound(program,
+		voiceParams(0, {.flags = glirps::VoiceControlFlag::gain_multiplier, .gain_multiplier = 0.5f}));
+
+	// ACT
+	const float first = sound.nextBlock().voices.at(0).gain;
+	const float second = sound.nextBlock().voices.at(0).gain;
+	sound.update(voiceParams(0, {.reset_flags = glirps::VoiceControlFlag::gain_multiplier}));
+	const float third = sound.nextBlock().voices.at(0).gain;
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(first, 0.4f);
+	EXPECT_FLOAT_EQ(second, 0.3f);
+	EXPECT_FLOAT_EQ(third, 0.4f);
+}
+
+// A new gain multiplier replaces the previous one rather than compounding,
+// and stacks with the instance-wide `gain_multiplier`, which scales the
+// chip output gain.
+TEST(SynthVoiceControlTests, UpdateControlParams_VoiceGainMultiplier_ReplacesAndStacks)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.output_gain = 0.8f;
+	storage.voice_storage.front().gain = 0.6f;
+	const StartedInstance sound(program);
+	const glirps::ControlParams half
+		= voiceParams(0, {.flags = glirps::VoiceControlFlag::gain_multiplier, .gain_multiplier = 0.5f});
+
+	// ACT
+	sound.update(half);
+	sound.update(half);
+	const glirps::ParameterBlock repeated = sound.nextBlock();
+	glirps::ControlParams stacked = half;
+	stacked.flags = glirps::ControlFlag::gain_multiplier;
+	stacked.gain_multiplier = 0.5f;
+	sound.update(stacked);
+	const glirps::ParameterBlock both = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(repeated.voices.at(0).gain, 0.3f);
+	EXPECT_FLOAT_EQ(repeated.output_gain, 0.8f);
+	EXPECT_FLOAT_EQ(both.voices.at(0).gain, 0.3f);
+	EXPECT_FLOAT_EQ(both.output_gain, 0.4f);
+}
+
+// A zero gain multiplier silences one voice while its gate stays on, and the
+// other voice keeps sounding.
+TEST(SynthVoiceControlTests, UpdateControlParams_ZeroVoiceGainMultiplier_SilencesVoiceWithGateOn)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeVoicesProgram(storage, 2);
+	const StartedInstance sound(program);
+
+	// ACT
+	sound.update(voiceParams(1, {.flags = glirps::VoiceControlFlag::gain_multiplier, .gain_multiplier = 0.0f}));
+	const glirps::ParameterBlock block = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(block.voices.at(1).gain, 0.0f);
+	EXPECT_TRUE(block.voices.at(1).gate_on);
+	EXPECT_GT(block.voices.at(0).gain, 0.0f);
+}
+
+// Non-finite per-voice values are ignored, keeping the current ones.
+TEST(SynthVoiceControlTests, UpdateControlParams_NonFiniteVoiceValues_AreIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	constexpr std::uint32_t all_values = glirps::VoiceControlFlag::pitch_cents | glirps::VoiceControlFlag::pulse_width
+		| glirps::VoiceControlFlag::gain_multiplier;
+	sound.update(
+		voiceParams(0, {.flags = all_values, .pitch_cents = 1200.0f, .pulse_width = -0.1f, .gain_multiplier = 0.5f}));
+	const glirps::ParameterBlock before = sound.nextBlock();
+
+	// ACT
+	constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+	constexpr float inf = std::numeric_limits<float>::infinity();
+	sound.update(
+		voiceParams(0, {.flags = all_values, .pitch_cents = nan, .pulse_width = inf, .gain_multiplier = -inf}));
+	const glirps::ParameterBlock after = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(after.voices.at(0).frequency_hz, before.voices.at(0).frequency_hz);
+	EXPECT_FLOAT_EQ(after.voices.at(0).pulse_width, before.voices.at(0).pulse_width);
+	EXPECT_FLOAT_EQ(after.voices.at(0).gain, before.voices.at(0).gain);
+}
+
+// Entries past the program's `voice_count` are ignored.
+TEST(SynthVoiceControlTests, UpdateControlParams_EntriesPastVoiceCount_AreIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	const glirps::ParameterBlock before = sound.nextBlock();
+	glirps::ControlParams params;
+	for (std::size_t v = 1; v < params.voices.size(); ++v)
+		params.voices.at(v) = {.flags = glirps::VoiceControlFlag::gain_multiplier, .gain_multiplier = 0.0f};
+
+	// ACT
+	sound.update(params);
+	const glirps::ParameterBlock after = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_EQ(after.voice_count, 1u);
+	EXPECT_FLOAT_EQ(after.voices.at(0).gain, before.voices.at(0).gain);
+}
+
+// `synthStart` applies per-voice controls to the base block it renders from
+// before the first evaluated block, and ignores their `reset_flags`.
+TEST(SynthVoiceControlTests, Start_VoiceControls_AppliedToBaseBlockAndResetFlagsIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const glirps::ControlParams muted = voiceParams(0,
+		{.flags = glirps::VoiceControlFlag::gain_multiplier,
+			.reset_flags = glirps::VoiceControlFlag::gain_multiplier,
+			.gain_multiplier = 0.0f});
+
+	// ACT
+	const StartedInstance plain(program);
+	const float plain_peak = renderBaseBlockPeak(plain.synth());
+	const StartedInstance silent(program, muted);
+	const float silent_peak = renderBaseBlockPeak(silent.synth());
+	const glirps::ParameterBlock first_block = silent.nextBlock();
+
+	// ASSERT
+	EXPECT_GT(plain_peak, 0.0f);
+	EXPECT_LT(silent_peak, 1.0e-4f);
+	EXPECT_FLOAT_EQ(first_block.voices.at(0).gain, 0.0f);
+}
+
+// A reused slot does not inherit the previous instance's per-voice controls.
+TEST(SynthVoiceControlTests, Start_ReusedSlot_StartsWithoutPreviousVoiceControls)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const glirps::SynthOwner owner(glirps::synthCreate(1, 4).synth);
+	glirps::synthConfigure(owner.get(), test_sample_rate_hz, test_oversampling_factor);
+	glirps::synthSetGritScale(owner.get(), 0.0f);
+	const glirps::ChipInstanceHandle first = glirps::synthStart(owner.get(), program, 0).instance;
+	glirps::synthUpdateControlParams(owner.get(),
+		first,
+		voiceParams(0,
+			{.flags = glirps::VoiceControlFlag::pitch_cents | glirps::VoiceControlFlag::pulse_width
+					| glirps::VoiceControlFlag::gain_multiplier,
+				.pitch_cents = 700.0f,
+				.pulse_width = 0.25f,
+				.gain_multiplier = 0.25f}));
+	glirps::synthRelease(owner.get(), first);
+	std::vector<float> output(frames_per_base_tick);
+	glirps::synthRender(owner.get(), glirps::shims::toSpan(output));
+	const StartedInstance reference(program);
+	const glirps::ParameterBlock expected = reference.nextBlock();
+
+	// ACT
+	const glirps::ChipInstanceHandle second = glirps::synthStart(owner.get(), program, 0).instance;
+	ASSERT_EQ(second.getSlot().get(), first.getSlot().get());
+	std::vector<glirps::ParameterBlock> blocks(glirps::synthGetBlocksPerBaseTick(owner.get(), second));
+	ASSERT_GT(glirps::synthEvaluateTick(owner.get(), second, glirps::shims::toSpan(blocks)), 0u);
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(blocks.front().voices.at(0).frequency_hz, expected.voices.at(0).frequency_hz);
+	EXPECT_FLOAT_EQ(blocks.front().voices.at(0).pulse_width, expected.voices.at(0).pulse_width);
+	EXPECT_FLOAT_EQ(blocks.front().voices.at(0).gain, expected.voices.at(0).gain);
+}
+
+namespace
+{
+	// Evaluates, applies and renders `ticks` base ticks of `sound`, and
+	// returns the rendered samples. Every evaluated voice must stay gated on.
+	[[nodiscard]] std::vector<float> renderTicks(const StartedInstance& sound, int ticks)
+	{
+		std::vector<float> samples;
+		for (int t = 0; t < ticks; ++t)
+		{
+			std::vector<glirps::ParameterBlock> blocks(
+				glirps::synthGetBlocksPerBaseTick(sound.synth(), sound.instance()));
+			const std::uint32_t written
+				= glirps::synthEvaluateTick(sound.synth(), sound.instance(), glirps::shims::toSpan(blocks));
+			for (const glirps::ParameterBlock& block : std::span(blocks).first(written))
+			{
+				for (const glirps::VoiceParameters& voice : std::span(block.voices.data(), block.voice_count))
+					EXPECT_TRUE(voice.gate_on);
+				glirps::synthApplyBlock(sound.synth(), block);
+			}
+			std::vector<float> output(frames_per_base_tick);
+			glirps::synthRender(sound.synth(), glirps::shims::toSpan(output));
+			samples.insert(samples.end(), output.begin(), output.end());
+		}
+		return samples;
+	}
+
+	// The energy of the first difference of `samples` relative to their own
+	// energy: higher for brighter content.
+	[[nodiscard]] double brightness(const std::vector<float>& samples)
+	{
+		double energy = 0.0;
+		double difference_energy = 0.0;
+		for (std::size_t i = 1; i < samples.size(); ++i)
+		{
+			const double difference = static_cast<double>(samples.at(i)) - samples.at(i - 1);
+			energy += static_cast<double>(samples.at(i)) * samples.at(i);
+			difference_energy += difference * difference;
+		}
+		return energy > 0.0 ? difference_energy / energy : 0.0;
+	}
+}
+
+// A waveform override holds against a waveform table, which keeps running
+// underneath: a reset returns the table's current value.
+TEST(SynthVoiceControlTests, UpdateControlParams_WaveformOverrideOverTable_HoldsThenReturnsToTable)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	glirps::VoiceProgram& voice = storage.voice_storage.front();
+	voice.tables.has_waveform = true;
+	voice.tables.waveform = glirps::test_support::makeWaveformTable(storage,
+		{glirps::Waveform::triangle, glirps::Waveform::sawtooth, glirps::Waveform::pulse, glirps::Waveform::triangle});
+	const StartedInstance sound(program,
+		voiceParams(0, {.flags = glirps::VoiceControlFlag::waveform, .waveform = glirps::Waveform::noise}));
+
+	// ACT
+	const glirps::Waveform first = sound.nextBlock().voices.at(0).waveform;
+	const glirps::Waveform second = sound.nextBlock().voices.at(0).waveform;
+	sound.update(voiceParams(0, {.reset_flags = glirps::VoiceControlFlag::waveform}));
+	const glirps::Waveform third = sound.nextBlock().voices.at(0).waveform;
+
+	// ASSERT
+	EXPECT_EQ(first, glirps::Waveform::noise);
+	EXPECT_EQ(second, glirps::Waveform::noise);
+	EXPECT_EQ(third, glirps::Waveform::pulse);
+}
+
+// A flagged value that is not a `Waveform` enumerator is ignored, keeping
+// the current override.
+TEST(SynthVoiceControlTests, UpdateControlParams_InvalidWaveform_IsIgnored)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const StartedInstance sound(program);
+	sound.update(voiceParams(0, {.flags = glirps::VoiceControlFlag::waveform, .waveform = glirps::Waveform::sawtooth}));
+
+	// ACT
+	sound.update(voiceParams(0, {.flags = glirps::VoiceControlFlag::waveform, .waveform = glirps::Waveform{99}}));
+
+	// ASSERT
+	EXPECT_EQ(sound.nextBlock().voices.at(0).waveform, glirps::Waveform::sawtooth);
+}
+
+// A routing override replaces the program's `bypass_filter` either way, and
+// a reset restores it.
+TEST(SynthVoiceControlTests, UpdateControlParams_BypassFilterOverrideThenReset_OverridesThenRestores)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeVoicesProgram(storage, 2);
+	storage.voice_storage.at(1).bypass_filter = true;
+	const StartedInstance sound(program);
+	glirps::ControlParams swap;
+	swap.voices.at(0) = {.flags = glirps::VoiceControlFlag::bypass_filter, .bypass_filter = true};
+	swap.voices.at(1) = {.flags = glirps::VoiceControlFlag::bypass_filter, .bypass_filter = false};
+	glirps::ControlParams reset;
+	reset.voices.at(0) = {.reset_flags = glirps::VoiceControlFlag::bypass_filter};
+	reset.voices.at(1) = {.reset_flags = glirps::VoiceControlFlag::bypass_filter};
+
+	// ACT
+	sound.update(swap);
+	const glirps::ParameterBlock swapped = sound.nextBlock();
+	sound.update(reset);
+	const glirps::ParameterBlock restored = sound.nextBlock();
+
+	// ASSERT
+	EXPECT_TRUE(swapped.voices.at(0).bypass_filter);
+	EXPECT_FALSE(swapped.voices.at(1).bypass_filter);
+	EXPECT_FALSE(restored.voices.at(0).bypass_filter);
+	EXPECT_TRUE(restored.voices.at(1).bypass_filter);
+}
+
+// Routing a voice around a low lowpass filter while it plays brightens the
+// output, and a reset routes it back through the filter.
+TEST(SynthVoiceControlTests, Render_BypassFilterLive_BrightensThenRestores)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	storage.voice_storage.front().waveform = glirps::Waveform::sawtooth;
+	program.base_pitch = glirps::Pitch{.semitone = 60, .cents = 0};
+	program.filter.modes = glirps::FilterModeSet{.lowpass = true};
+	program.filter.cutoff_hz = 300.0f;
+	const StartedInstance sound(program);
+	static_cast<void>(renderTicks(sound, 2));
+
+	// ACT
+	const double filtered = brightness(renderTicks(sound, 4));
+	sound.update(voiceParams(0, {.flags = glirps::VoiceControlFlag::bypass_filter, .bypass_filter = true}));
+	const double bypassed = brightness(renderTicks(sound, 4));
+	sound.update(voiceParams(0, {.reset_flags = glirps::VoiceControlFlag::bypass_filter}));
+	static_cast<void>(renderTicks(sound, 2));
+	const double refiltered = brightness(renderTicks(sound, 4));
+
+	// ASSERT
+	EXPECT_GT(bypassed, filtered * 4.0);
+	EXPECT_NEAR(refiltered, filtered, filtered * 0.2);
+}
+
+// A sawtooth override brightens a triangle voice while it plays, and a reset
+// brings the triangle back.
+TEST(SynthVoiceControlTests, Render_WaveformOverrideLive_BrightensThenRestores)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.base_pitch = glirps::Pitch{.semitone = 60, .cents = 0};
+	const StartedInstance sound(program);
+	static_cast<void>(renderTicks(sound, 2));
+
+	// ACT
+	const double triangle = brightness(renderTicks(sound, 4));
+	sound.update(voiceParams(0, {.flags = glirps::VoiceControlFlag::waveform, .waveform = glirps::Waveform::sawtooth}));
+	const double sawtooth = brightness(renderTicks(sound, 4));
+	sound.update(voiceParams(0, {.reset_flags = glirps::VoiceControlFlag::waveform}));
+	const double restored = brightness(renderTicks(sound, 4));
+
+	// ASSERT
+	EXPECT_GT(sawtooth, triangle * 2.0);
+	EXPECT_NEAR(restored, triangle, triangle * 0.2);
+}
+
+// Changing every control while a voice is in a long attack does not
+// retrigger its envelope: every block stays gated on, and the level keeps
+// rising through the change instead of restarting from silence.
+TEST(SynthVoiceControlTests, Render_EveryControlMidNote_DoesNotRetrigger)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	glirps::SoundProgram program = makeSustainedProgram(storage);
+	program.base_pitch = glirps::Pitch{.semitone = 60, .cents = 0};
+	storage.voice_storage.front().envelope.attack_seconds = 1.0f;
+	const StartedInstance sound(program);
+	const float before = peakOf(renderTicks(sound, 10));
+	glirps::ControlParams params{.flags
+		= glirps::ControlFlag::pitch_cents | glirps::ControlFlag::resonance_q | glirps::ControlFlag::filter_modes,
+		.pitch_cents = 700.0f,
+		.resonance_q = 0.707f,
+		.filter_modes = glirps::FilterModeSet{.lowpass = false}};
+	params.voices.at(0) = {.flags = glirps::VoiceControlFlag::pitch_cents | glirps::VoiceControlFlag::pulse_width
+			| glirps::VoiceControlFlag::gain_multiplier | glirps::VoiceControlFlag::waveform
+			| glirps::VoiceControlFlag::bypass_filter,
+		.pitch_cents = 500.0f,
+		.pulse_width = 0.1f,
+		.gain_multiplier = 1.0f,
+		.waveform = glirps::Waveform::sawtooth,
+		.bypass_filter = true};
+
+	// ACT
+	sound.update(params);
+	const std::vector<float> after = renderTicks(sound, 2);
+
+	// ASSERT: the first sub-block after the change is no quieter than the
+	// attack had already reached.
+	EXPECT_GT(before, 0.01f);
+	EXPECT_GT(peakOf(std::span(after).first(frames_per_base_tick / 4)), before * 0.9f);
+	EXPECT_GT(peakOf(after), before);
+}

@@ -15,6 +15,10 @@ namespace glirps
 	/// every gain at 1.0. Gains are linear multipliers relative to this level.
 	inline constexpr float nominal_source_level_db = -12.0f;
 
+	/// Default filter resonance Q: the Butterworth response, maximally flat
+	/// in the passband with no resonant peak.
+	inline constexpr float default_resonance_q = 0.707f;
+
 	/// Decibel amplitude scale factor: level_dbfs = decibel_amplitude_scale *
 	/// log10(linear).
 	inline constexpr float decibel_amplitude_scale = 20.0f;

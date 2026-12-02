@@ -126,7 +126,7 @@ namespace glirps
 	/// @param renderer The renderer owning the voice.
 	/// @param voice_index The voice to configure.
 	/// @param waveform The voice's waveform.
-	/// @param frequency_hz The oscillator frequency, in hertz. See [frequency limits](block-renderer.md#driving-it).
+	/// @param frequency_hz The oscillator frequency, in hertz. See [frequency limits](block-renderer.md#driving-the-block-renderer).
 	/// @param pulse_width The pulse duty cycle in `[pulse_width_floor, pulse_width_ceiling]`.
 	/// @param gain The voice gain as a linear multiplier.
 	/// @param seed The noise seed.
@@ -185,7 +185,7 @@ namespace glirps
 	/// @param renderer The renderer owning the voice.
 	/// @param voice_index The voice to update.
 	/// @param frequency_hz The new oscillator frequency, in hertz. See [frequency
-	/// limits](block-renderer.md#driving-it).
+	/// limits](block-renderer.md#driving-the-block-renderer).
 	/// @ingroup blockRenderer
 	void blockRendererSetVoiceFrequency(BlockRendererHandle renderer,
 		std::uint32_t voice_index,
