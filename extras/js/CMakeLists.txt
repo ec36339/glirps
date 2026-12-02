@@ -167,7 +167,7 @@ add_dependencies(glirps_js_package glirps_js)
 enable_testing()
 add_test(NAME unit
 	COMMAND ${GLIRPS_JS_NODE} --test
-		test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js
+		test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js test/golden.test.js
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 # The same tests, with the unpacked release package in place of the build.
