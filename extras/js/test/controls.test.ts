@@ -476,7 +476,7 @@ describe('the latency of a control', () => {
 			}
 			shared.forEach((delay, i) => {
 				const extra = (perVoice[i] as number) - delay;
-				assert.ok(Math.abs(extra) <= voiceExtra, `a voice's control differs by ${extra} samples at position ${i}`);
+				assert.ok(Math.abs(extra) <= voiceExtra, `a voice's control is ${extra} samples off at position ${i}`);
 			});
 		});
 	}
