@@ -33,7 +33,7 @@ export function encodeProgram(program: CheckedProgram): Float64Array {
 		program.voices.length, program.semitone, program.cents, program.releaseSubtick, program.outputGain,
 		grit.tickMultiplier, grit.steppingMode,
 		grit.pitchBits, grit.pulseWidthBits, grit.cutoffBits, grit.resonanceBits, grit.gainBits,
-		Number(grit.enableSidAdsrDelayBug),
+		Number(grit.enableSidAdsrDelayBug), Number(grit.enableSidSustainNoRise),
 		filter.modes, filter.cutoffHz, filter.resonanceQ, filter.saturation,
 		program.scale.length, ...program.scale,
 		...program.voices.flatMap(encodeVoice),
@@ -50,6 +50,13 @@ export interface CheckedVoiceControls {
 	readonly gainMultiplier: number;
 	readonly waveform: number;
 	readonly bypassFilter: boolean;
+	readonly gate: boolean;
+	readonly attackSeconds: number;
+	readonly decaySeconds: number;
+	readonly sustainLevel: number;
+	readonly releaseSeconds: number;
+	readonly ringMod: boolean;
+	readonly hardSync: boolean;
 }
 
 /** A sound's live controls, checked. A value counts only if its bit is in `flags`. @internal */
@@ -75,8 +82,10 @@ export function encodeControls(controls: CheckedControls): Float64Array {
 		controls.flags, controls.resetFlags, controls.pitchCents, controls.cutoffHz, controls.gainMultiplier,
 		controls.resonanceQ, controls.filterModes,
 		...voices.flatMap((voice) => voice === undefined
-			? [0, 0, 0, 0, 1, 0, 0]
+			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1]
 			: [voice.flags, voice.resetFlags, voice.pitchCents, voice.pulseWidth, voice.gainMultiplier,
-				voice.waveform, Number(voice.bypassFilter)]),
+				voice.waveform, Number(voice.bypassFilter), Number(voice.gate),
+				voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
+				Number(voice.ringMod), Number(voice.hardSync)]),
 	]);
 }

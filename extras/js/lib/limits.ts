@@ -146,6 +146,7 @@ export const defaults: {
 		steppingMode: 'truncate' as const,
 		bitDepths: { pitch: 16, pulseWidth: 12, cutoff: 11, resonance: 4, gain: 4 },
 		enableSidAdsrDelayBug: false,
+		enableSidSustainNoRise: false,
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 	outputGain: 1,

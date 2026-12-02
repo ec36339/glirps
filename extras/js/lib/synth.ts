@@ -127,6 +127,47 @@ export interface VoiceControls {
 	 * voice around the shared filter, false through it.
 	 */
 	readonly bypassFilter?: boolean;
+	/**
+	 * Opens or closes the voice's gate. It is combined with the sound's gate and
+	 * the voice's `tables.gate`, and the voice sounds only while all of them are
+	 * open, so opening it never makes a voice sound that either of the others
+	 * holds closed. Closing it releases the voice's envelope, and opening it
+	 * again starts a new attack. It works on a held sound and on one that ends by
+	 * itself alike, and a sound can start with the gate closed. A sound whose
+	 * voices all have a closed gate does not end until its own gate closes, see
+	 * `SoundInstance.setGate`, or it is stopped. Reset, it is open.
+	 */
+	readonly gate?: boolean;
+	/**
+	 * Replaces the voice's `envelope.attackSeconds` until it is reset,
+	 * 0.002 to 8. The envelope keeps its phase and level, so a voice in its
+	 * attack goes on at the new rate.
+	 */
+	readonly attackSeconds?: number;
+	/** Replaces the voice's `envelope.decaySeconds` until it is reset, 0.006 to 24. */
+	readonly decaySeconds?: number;
+	/**
+	 * Replaces the voice's `envelope.sustainLevel` until it is reset, 0 to 1. A
+	 * voice that sustains takes the new level from the next sample. If the level
+	 * is raised while the voice decays or sustains, it rises to the new sustain,
+	 * unless the program's `grit.enableSidSustainNoRise` is true: then, as on the
+	 * reference chip, it keeps falling to silence until the voice's next gate on.
+	 */
+	readonly sustainLevel?: number;
+	/** Replaces the voice's `envelope.releaseSeconds` until it is reset, 0.006 to 24. */
+	readonly releaseSeconds?: number;
+	/**
+	 * Turns the voice's ring modulation on or off until it is reset, against the
+	 * voice that the program names in `Voice.ringModSource`. If the program names
+	 * none, there is nothing to turn on. Reset, it is on.
+	 */
+	readonly ringMod?: boolean;
+	/**
+	 * Turns the voice's hard sync on or off until it is reset, against the voice
+	 * that the program names in `Voice.hardSyncSource`. If the program names
+	 * none, there is nothing to turn on. Reset, it is on.
+	 */
+	readonly hardSync?: boolean;
 }
 
 /** Live controls of one sound. An omitted control keeps its value. */
@@ -346,9 +387,13 @@ const voiceControlLimits = {
 	pitchCents: 'pitchCentsControl',
 	pulseWidth: 'pulseWidthOffset',
 	gainMultiplier: 'gainMultiplier',
+	attackSeconds: 'attackSeconds',
+	decaySeconds: 'decaySeconds',
+	sustainLevel: 'sustainLevel',
+	releaseSeconds: 'releaseSeconds',
 } as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
 const voiceControlNames =
-	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter'] as readonly (keyof VoiceControls)[];
+	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate', 'ringMod', 'hardSync'] as readonly (keyof VoiceControls)[];
 const allVoiceControlFlags = Object.values(voiceControlFlags).reduce((all, flag) => all | flag, 0);
 const maxVoices = limits.voices.max;
 
@@ -363,7 +408,7 @@ function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
-		bypassFilter: false, ...changes,
+		bypassFilter: false, gate: true, ringMod: true, hardSync: true, ...defaults.envelope, ...changes,
 	};
 }
 
@@ -414,7 +459,7 @@ function readVoices(voices: unknown, name: string): (CheckedVoiceControls | unde
 function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceControls {
 	checkOptions(controls, name, voiceControlNames);
 	let flags = 0;
-	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1 };
+	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, ...defaults.envelope };
 	for (const control of Object.keys(voiceControlLimits) as (keyof typeof voiceControlLimits)[]) {
 		const value: unknown = controls[control];
 		if (value === undefined) continue;
@@ -433,7 +478,25 @@ function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceC
 		bypassFilter = controls.bypassFilter;
 		flags |= voiceControlFlags.bypassFilter;
 	}
-	return noVoiceControls({ flags, ...values, waveform, bypassFilter });
+	let gate = true;
+	if (controls.gate !== undefined) {
+		if (typeof controls.gate !== 'boolean') throw new TypeError(`${name}.gate must be a boolean`);
+		gate = controls.gate;
+		flags |= voiceControlFlags.gate;
+	}
+	let ringMod = true;
+	if (controls.ringMod !== undefined) {
+		if (typeof controls.ringMod !== 'boolean') throw new TypeError(`${name}.ringMod must be a boolean`);
+		ringMod = controls.ringMod;
+		flags |= voiceControlFlags.ringMod;
+	}
+	let hardSync = true;
+	if (controls.hardSync !== undefined) {
+		if (typeof controls.hardSync !== 'boolean') throw new TypeError(`${name}.hardSync must be a boolean`);
+		hardSync = controls.hardSync;
+		flags |= voiceControlFlags.hardSync;
+	}
+	return noVoiceControls({ flags, ...values, waveform, bypassFilter, gate, ringMod, hardSync });
 }
 
 /** The controls that reset the named controls, or all of them. */

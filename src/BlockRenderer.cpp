@@ -83,6 +83,11 @@ namespace glirps::impl
 		impl_->chip.setVoiceEnvelopeRateCounterDelay(voice_index, enabled);
 	}
 
+	void BlockRenderer::setVoiceEnvelopeSustainNoRise(std::uint32_t voice_index, bool enabled) noexcept
+	{
+		impl_->chip.setVoiceEnvelopeSustainNoRise(voice_index, enabled);
+	}
+
 	void BlockRenderer::setGate(std::uint32_t voice_index, bool gate_on) noexcept
 	{
 		impl_->chip.setGate(voice_index, gate_on);
@@ -157,6 +162,13 @@ namespace glirps::impl
 		{
 			impl_->chip.setVoiceParameters(i, voice.waveform, voice.frequency_hz, voice.pulse_width, voice.gain);
 			impl_->chip.setVoiceFilterBypass(i, voice.bypass_filter);
+			impl_->chip.setVoiceRouting(i, voice.ring_mod_on, voice.hard_sync_on);
+			if (voice.has_envelope)
+				impl_->chip.setVoiceEnvelopeSeconds(i,
+					voice.attack_seconds,
+					voice.decay_seconds,
+					voice.release_seconds,
+					voice.sustain_level);
 			impl_->chip.setGate(i, voice.gate_on);
 			++i;
 		}
@@ -171,6 +183,13 @@ namespace glirps::impl
 		{
 			impl_->chip.resetVoiceParameters(i, voice.waveform, voice.frequency_hz, voice.pulse_width, voice.gain);
 			impl_->chip.setVoiceFilterBypass(i, voice.bypass_filter);
+			impl_->chip.setVoiceRouting(i, voice.ring_mod_on, voice.hard_sync_on);
+			if (voice.has_envelope)
+				impl_->chip.setVoiceEnvelopeSeconds(i,
+					voice.attack_seconds,
+					voice.decay_seconds,
+					voice.release_seconds,
+					voice.sustain_level);
 			impl_->chip.setGate(i, voice.gate_on);
 			++i;
 		}

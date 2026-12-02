@@ -107,9 +107,13 @@ Give each sound that needs its own position a bus of its own. With 16 buses, eve
 | `voices[i].pulseWidth` | Added to the pulse width of voice `i` |
 | `voices[i].gainMultiplier` | A multiplier of the gain of voice `i`, on top of `gainMultiplier`. 0 silences the voice without ending it |
 | `voices[i].waveform`, `voices[i].bypassFilter` | Replace the waveform and the filter routing of voice `i` |
+| `voices[i].attackSeconds`, `decaySeconds`, `sustainLevel`, `releaseSeconds` | Replace the envelope times and the sustain level of voice `i`. The envelope goes on from its phase and level |
+| `voices[i].ringMod`, `voices[i].hardSync` | Turn the ring modulation and the hard sync of voice `i` on or off, against the source voice that the program names for it |
+| `voices[i].gate` | Opens or closes the gate of voice `i`, in addition to the sound's gate and the voice's `tables.gate` |
 
-- A control keeps its value until it is reset. Its tables and envelopes run on, and the value applies on top of them: none of these controls restarts an envelope or a table.
+- A control keeps its value until it is reset. Its tables and envelopes run on, and the value applies on top of them: none of these controls restarts a table, and only `gate` retriggers an envelope, as any gate edge does. The envelope times and sustain level change the envelope where it is.
 - `resetControls(['voices'])` resets everything that is set for all voices. `resetVoiceControls(i, names)` resets some or all of one voice.
+- The gate of a voice works on every sound, held or not, and a sound can start with it closed. It is combined with the sound's gate and the voice's `tables.gate`, so opening it never makes a voice sound that either holds closed. A sound ends only after its own gate closes, see `SoundInstance.setGate`, so closing the gates of all its voices leaves a silent sound that keeps its slot until its gate closes or it is stopped.
 - Switching a voice in or out of the shared filter, or switching a waveform, takes effect at once, with no smoothing, so it may click.
 - The ranges are in [`limits`](lib/limits.ts). At most 4 voices can be named, and an entry for a voice that the program does not have is ignored.
 
@@ -125,6 +129,8 @@ Two things give a sound its lo-fi character:
 For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Where updates come faster than blocks of 64 samples, the last one in a block wins.
 
 `grit.enableSidAdsrDelayBug` simulates a bug of the reference chip, the ADSR delay bug: a gate on or off can hold a voice's level for up to about 33 ms, typically a new note after a slow release. It is off by default, and the grit scale does not affect it. It is new in format version 2.
+
+`grit.enableSidSustainNoRise` makes a live `sustainLevel` that is raised above a decaying or sustaining voice behave as on the reference chip: the level never climbs to it, but falls to silence in the decay time and stays there until the voice's next gate on. By default, the level rises to the new sustain. It is off by default, and the grit scale does not affect it. It is new in format version 3.
 
 ## Release package
 

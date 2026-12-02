@@ -13,7 +13,9 @@ export const controlFlags = {
 
 /** The engine's bits for a voice's live controls, as in `glirps::VoiceControlFlag`. */
 export const voiceControlFlags = {
-	pitchCents: 1, pulseWidth: 2, gainMultiplier: 4, waveform: 8, bypassFilter: 16,
+	pitchCents: 1, pulseWidth: 2, gainMultiplier: 4, waveform: 8, bypassFilter: 16, gate: 32,
+	attackSeconds: 64, decaySeconds: 128, sustainLevel: 256, releaseSeconds: 512,
+	ringMod: 1024, hardSync: 2048,
 } as const;
 
 /**

@@ -24,6 +24,9 @@ As a result:
 | Voice pulse width | normalized duty | 0 to 1 | Duty cycle. See [pulse width](chip-instance.md#pulse-width) |
 | Voice gain | linear multiplier | 0 to `gain_ceiling` | Mix gain applied after the envelope, on the same scale as the output gain. Authored values lie in 0 to 1 |
 | Voice gate | none | on or off | On starts or holds attack, decay, and sustain. Off starts release |
+| Voice envelope | seconds and level | see below | Carried only if the voice's `has_envelope` is true: `attack_seconds` within `attack_seconds_floor` to `attack_seconds_ceiling`, `decay_seconds` and `release_seconds` within `fall_seconds_floor` to `fall_seconds_ceiling`, and `sustain_level` within `sustain_level_floor` to `sustain_level_ceiling`. The envelope then takes these values, keeping its phase and level. Otherwise it keeps what it has. A block the consumer builds starts out without |
+| Voice ring modulation | none | on or off | On: the voice is ring-modulated against the source voice that the block renderer has for it. Off: not, and the source stays. A voice with no source is not modulated either way. A block the consumer builds starts out on |
+| Voice hard sync | none | on or off | On: the voice is hard-synced to the source voice that the block renderer has for it. Off: not, and the source stays. A voice with no source is not synced either way. A block the consumer builds starts out on |
 | Voice filter bypass | none | on or off | On: the voice [bypasses the shared filter](chip-instance.md#filter-routing). Off: it goes through it. A block the consumer builds starts out off |
 
 The ranges are what the library guarantees for every block it emits. For a block the consumer builds itself, for the block renderer or `synthApplyBlock`, they are preconditions: applying a block does not clamp, and a voice count above 4 reads past the voice array.

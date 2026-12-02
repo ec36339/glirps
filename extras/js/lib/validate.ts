@@ -48,6 +48,7 @@ export interface CheckedGrit {
 	readonly resonanceBits: number;
 	readonly gainBits: number;
 	readonly enableSidAdsrDelayBug: boolean;
+	readonly enableSidSustainNoRise: boolean;
 }
 
 /** @internal */
@@ -295,7 +296,8 @@ class Reader {
 
 	grit(value: unknown): CheckedGrit {
 		const grit = this.object(value, 'grit',
-			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug']);
+			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug',
+				'enableSidSustainNoRise']);
 		const names = ['pitch', 'pulseWidth', 'cutoff', 'resonance', 'gain'] as const;
 		const depths = this.object(grit.bitDepths, 'grit.bitDepths', names);
 		const bits = (name: (typeof names)[number]) =>
@@ -313,6 +315,8 @@ class Reader {
 			gainBits: bits('gain'),
 			enableSidAdsrDelayBug: this.boolean(grit.enableSidAdsrDelayBug, 'grit.enableSidAdsrDelayBug',
 				defaults.grit.enableSidAdsrDelayBug),
+			enableSidSustainNoRise: this.boolean(grit.enableSidSustainNoRise, 'grit.enableSidSustainNoRise',
+				defaults.grit.enableSidSustainNoRise),
 		};
 	}
 
@@ -556,8 +560,9 @@ export function checkProgram(input: unknown): CheckedProgram {
 	// Without an object, the missing fields would only repeat the one error.
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
-	if (program.formatVersion !== undefined && program.formatVersion !== 1 && program.formatVersion !== 2) {
-		reader.fail('formatVersion', 'must be 1 or 2');
+	if (program.formatVersion !== undefined && program.formatVersion !== 1 && program.formatVersion !== 2
+		&& program.formatVersion !== 3) {
+		reader.fail('formatVersion', 'must be 1, 2, or 3');
 	}
 	const pitch = reader.object(program.basePitch, 'basePitch', ['semitone', 'cents']);
 	const grit = reader.grit(program.grit);

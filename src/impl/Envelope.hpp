@@ -190,6 +190,20 @@ namespace glirps::impl
 			release_coefficient_
 				= sustain_level <= 0.0f ? 0.0 : releaseCoefficient(release_seconds, sustain_level, sample_rate_hz_);
 			sustain_level_ = sustain_level;
+			if (sustain_no_rise_)
+			{
+				// The fall to silence at the decay time, which is the zero-sustain decay.
+				fall_coefficient_ = decayCoefficient(decay_seconds, 0.0f, sample_rate_hz_);
+				// A sustain raised above the level, in decay or sustain, is never
+				// matched on the chip: the level keeps falling. One at or below it
+				// ends such a fall, as the chip's counter then meets the level.
+				if (phase_ == Phase::decay || phase_ == Phase::sustain)
+				{
+					falling_ = static_cast<double>(sustain_level_) > level_;
+					if (falling_)
+						phase_ = Phase::decay;
+				}
+			}
 
 			attack_period_ = ratePeriod(attack_seconds);
 			decay_period_ = ratePeriod(decay_seconds / envelope_rate_multiplier);
@@ -197,6 +211,17 @@ namespace glirps::impl
 			// A rate change during a phase can delay it, as on the chip.
 			if (phase_ != Phase::idle)
 				compareRateCounter();
+		}
+
+		// Turns the sustain no-rise behavior on or off. On, a sustain level
+		// raised above the level of a decaying or sustaining envelope does not
+		// lift it: the level keeps falling to silence at the decay rate and
+		// stays there until the next gate on, as the reference chip's does.
+		// Takes effect from the next rate change.
+		void setSustainNoRise(bool enabled) noexcept
+		{
+			sustain_no_rise_ = enabled;
+			falling_ = false;
 		}
 
 		// Turns the rate counter delay on or off, with the counter at zero.
@@ -216,6 +241,7 @@ namespace glirps::impl
 			if (gate_on_ == gate_on)
 				return;
 			gate_on_ = gate_on;
+			falling_ = false;
 			if (gate_on_)
 				phase_ = Phase::attack;
 			else
@@ -230,6 +256,8 @@ namespace glirps::impl
 			phase_ = Phase::idle;
 			level_ = 0.0;
 			sustain_level_ = 1.0f;
+			sustain_no_rise_ = false;
+			falling_ = false;
 			setRateCounterDelay(false);
 		}
 
@@ -259,6 +287,15 @@ namespace glirps::impl
 				}
 				break;
 			case Phase::decay:
+				if (falling_)
+				{
+					// Past a raised sustain level, which the level never meets:
+					// down to silence, where it stays.
+					level_ *= fall_coefficient_;
+					if (level_ < release_silence_level)
+						level_ = 0.0;
+					break;
+				}
 				level_ = sustain_level_ + (level_ - sustain_level_) * decay_coefficient_;
 				if (sustain_level_ <= 0.0f && level_ < release_silence_level)
 				{
@@ -446,6 +483,12 @@ namespace glirps::impl
 		double decay_coefficient_ = 0.0;
 		double release_coefficient_ = 0.0;
 		float sustain_level_ = 1.0f;
+
+		// The sustain no-rise behavior. `falling_` is true while the level falls
+		// past a raised sustain level, within the decay phase.
+		bool sustain_no_rise_ = false;
+		bool falling_ = false;
+		double fall_coefficient_ = 0.0;
 
 		// The rate counter delay. Unused while it is off.
 		bool rate_counter_delay_ = false;

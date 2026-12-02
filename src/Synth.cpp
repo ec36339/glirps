@@ -31,15 +31,8 @@ namespace glirps::impl
 		// finite; it is not an audibility limit.
 		constexpr float cutoff_hz_nyquist_margin = 0.49f;
 
-		// The envelope and filter ranges of a sound program that no parameter
-		// block carries, so `start` clamps to them itself.
-		constexpr float attack_seconds_floor = 0.002f;
-		constexpr float attack_seconds_ceiling = 8.0f;
-		// Decay and release share one range.
-		constexpr float fall_seconds_floor = 0.006f;
-		constexpr float fall_seconds_ceiling = 24.0f;
-		constexpr float sustain_level_floor = 0.0f;
-		constexpr float sustain_level_ceiling = 1.0f;
+		// The filter saturation range of a sound program that no parameter
+		// block carries, so `start` clamps to it itself.
 		constexpr float saturation_floor = 0.0f;
 		constexpr float saturation_ceiling = 1.0f;
 
@@ -777,6 +770,50 @@ namespace glirps::impl
 			return block_time < static_cast<ScaledTime>(gate.release_subtick) * multiplier;
 		}
 
+		// What an envelope override needs to apply a flagged value or a reset.
+		struct EnvelopeOverrideChange
+		{
+			std::uint32_t flag;
+			float floor;
+			float ceiling;
+			float control;
+			std::uint32_t flags;
+			std::uint32_t resets;
+		};
+
+		// An override of one authored envelope value, which replaces it while
+		// `active` is true. The value is clamped on storing.
+		struct EnvelopeOverride
+		{
+			float value;
+			bool active = false;
+
+			// Applies or resets the value as `change` says, ignoring a
+			// non-finite one. Returns whether the override changed.
+			bool update(const EnvelopeOverrideChange& change) noexcept
+			{
+				if ((change.resets & change.flag) != 0)
+				{
+					active = false;
+					return true;
+				}
+				if ((change.flags & change.flag) != 0 && std::isfinite(change.control))
+				{
+					value = clampToRange(change.control, change.floor, change.ceiling);
+					active = true;
+					return true;
+				}
+				return false;
+			}
+
+			// The value, given the authored one, clamped to the legal range
+			// like an authored value.
+			[[nodiscard]] float valueOr(float authored, float floor, float ceiling) const noexcept
+			{
+				return active ? value : clampToRange(authored, floor, ceiling);
+			}
+		};
+
 		// One voice's external control, set through `start` or
 		// `Synth::updateControlParams` from a `VoiceControl`. Each value
 		// applies on top of the voice's evaluated value and is never written
@@ -798,6 +835,22 @@ namespace glirps::impl
 			// `bypass_filter_active` is true.
 			bool bypass_filter = false;
 			bool bypass_filter_active = false;
+			// ANDed with the voice's other gates. True is the authored state:
+			// the instance gate and the `gate` table decide alone.
+			bool gate = true;
+			// Whether the voice's ring modulation and hard sync, which the
+			// program's sources set, are on. True is the authored state.
+			bool ring_mod = true;
+			bool hard_sync = true;
+			// Replace the voice's authored envelope times and sustain level.
+			EnvelopeOverride attack{.value = attack_seconds_floor};
+			EnvelopeOverride decay{.value = fall_seconds_floor};
+			EnvelopeOverride sustain{.value = sustain_level_ceiling};
+			EnvelopeOverride release{.value = fall_seconds_floor};
+			// Whether an envelope field was applied or reset since the last
+			// `evaluateTick` that emitted a block, which has the renderer take
+			// the voice's envelope again.
+			bool envelope_dirty = false;
 
 			// Applies `control`'s flagged fields, ignoring a non-finite value.
 			// With `honour_resets`, a field named in `reset_flags` is restored
@@ -832,6 +885,59 @@ namespace glirps::impl
 					bypass_filter = control.bypass_filter;
 					bypass_filter_active = true;
 				}
+				if ((resets & VoiceControlFlag::gate) != 0)
+					gate = true;
+				else if ((control.flags & VoiceControlFlag::gate) != 0)
+					gate = control.gate;
+				if ((resets & VoiceControlFlag::ring_mod) != 0)
+					ring_mod = true;
+				else if ((control.flags & VoiceControlFlag::ring_mod) != 0)
+					ring_mod = control.ring_mod;
+				if ((resets & VoiceControlFlag::hard_sync) != 0)
+					hard_sync = true;
+				else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
+					hard_sync = control.hard_sync;
+				const auto changes = [&](std::uint32_t flag, float floor, float ceiling, float value)
+				{
+					return EnvelopeOverrideChange{.flag = flag,
+						.floor = floor,
+						.ceiling = ceiling,
+						.control = value,
+						.flags = control.flags,
+						.resets = resets};
+				};
+				const std::array<bool, 4> changed{attack.update(changes(VoiceControlFlag::attack_seconds,
+													  attack_seconds_floor,
+													  attack_seconds_ceiling,
+													  control.attack_seconds)),
+					decay.update(changes(VoiceControlFlag::decay_seconds,
+						fall_seconds_floor,
+						fall_seconds_ceiling,
+						control.decay_seconds)),
+					sustain.update(changes(VoiceControlFlag::sustain_level,
+						sustain_level_floor,
+						sustain_level_ceiling,
+						control.sustain_level)),
+					release.update(changes(VoiceControlFlag::release_seconds,
+						fall_seconds_floor,
+						fall_seconds_ceiling,
+						control.release_seconds))};
+				if (std::ranges::any_of(changed, [](bool field_changed) { return field_changed; }))
+					envelope_dirty = true;
+			}
+
+			// The voice's envelope, given its authored one: each field is the
+			// override if there is one, and either way clamped to the legal
+			// range like an authored value.
+			[[nodiscard]] EnvelopeSpec envelopeOr(const EnvelopeSpec& authored) const noexcept
+			{
+				return EnvelopeSpec{.attack_seconds
+					= attack.valueOr(authored.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
+					.decay_seconds = decay.valueOr(authored.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
+					.sustain_level
+					= sustain.valueOr(authored.sustain_level, sustain_level_floor, sustain_level_ceiling),
+					.release_seconds
+					= release.valueOr(authored.release_seconds, fall_seconds_floor, fall_seconds_ceiling)};
 			}
 
 			// The voice's waveform, given its evaluated one.
@@ -1255,6 +1361,8 @@ namespace glirps::impl
 			base_voice.pulse_width = voice.pulse_width + external.pulse_width_offset;
 			base_voice.gain = voice.gain * external.gain_multiplier;
 			base_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
+			base_voice.ring_mod_on = external.ring_mod;
+			base_voice.hard_sync_on = external.hard_sync;
 			// Every voice gates on at start and renders from its program base
 			// values until a block replaces them, except a voice whose
 			// `start_subtick` is nonzero, which instead holds inactive (gated
@@ -1262,14 +1370,17 @@ namespace glirps::impl
 			// instance started with a nonzero onset delay, whose every voice
 			// holds inactive until `evaluateTick` reaches the delayed tick, so
 			// onset lands on the base control grid.
-			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0;
-			// No block carries the envelope, so it is clamped here.
+			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0 && external.gate;
+			// The base block does not carry the envelope, so `start` sets it,
+			// with the initial external controls applied and the values clamped.
+			const EnvelopeSpec envelope = external.envelopeOr(voice.envelope);
 			render_slot.renderer->setVoiceEnvelopeSeconds(i,
-				clampToRange(voice.envelope.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
-				clampToRange(voice.envelope.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
-				clampToRange(voice.envelope.release_seconds, fall_seconds_floor, fall_seconds_ceiling),
-				clampToRange(voice.envelope.sustain_level, sustain_level_floor, sustain_level_ceiling));
+				envelope.attack_seconds,
+				envelope.decay_seconds,
+				envelope.release_seconds,
+				envelope.sustain_level);
 			render_slot.renderer->setVoiceEnvelopeRateCounterDelay(i, program.grit.enable_sid_adsr_delay_bug);
+			render_slot.renderer->setVoiceEnvelopeSustainNoRise(i, program.grit.enable_sid_sustain_no_rise);
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
 			render_slot.renderer->seedVoiceNoise(i, instance_seed);
@@ -1484,11 +1595,24 @@ namespace glirps::impl
 					program.base_pitch.cents,
 					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents
 						+ external.pitch_cents);
-				const bool gate_on = voice_active && chip_gate_on && state.gate_on;
+				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
 				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
 				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
+				block_voice.ring_mod_on = external.ring_mod;
+				block_voice.hard_sync_on = external.hard_sync;
+				// A changed envelope goes out once, on the first block of the
+				// call; the renderer keeps it until the next change.
+				if (t == 0 && external.envelope_dirty)
+				{
+					const EnvelopeSpec envelope = external.envelopeOr(voice.envelope);
+					block_voice.has_envelope = true;
+					block_voice.attack_seconds = envelope.attack_seconds;
+					block_voice.decay_seconds = envelope.decay_seconds;
+					block_voice.sustain_level = envelope.sustain_level;
+					block_voice.release_seconds = envelope.release_seconds;
+				}
 			}
 
 			// Grit stage: quantizes every numeric field to the playing
@@ -1511,6 +1635,9 @@ namespace glirps::impl
 		}
 		if (count > 0)
 		{
+			// Every voice's changed envelope went out with the first block.
+			for (ExternalVoiceControl& external : slot.external_voices)
+				external.envelope_dirty = false;
 			slot_state.chip_gate_open.store(chip_gate_on);
 			if (std::ranges::any_of(blocks.first(count),
 					[](const ParameterBlock& block)

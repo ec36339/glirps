@@ -390,8 +390,12 @@ element('reset').onclick = () => {
 
 // --- Live controls of one voice
 
-const voiceNumbers = ['pitchCents', 'pulseWidth', 'gainMultiplier'] as const;
-const voiceDefaults = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1 };
+const voiceNumbers = ['pitchCents', 'pulseWidth', 'gainMultiplier', 'attackSeconds', 'decaySeconds', 'sustainLevel',
+	'releaseSeconds'] as const;
+const voiceDefaults = {
+	pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1,
+	releaseSeconds: 0.006,
+};
 const voice = () => Number((element('voice') as HTMLSelectElement).value);
 const voiceSelect = (id: string) => element(id) as HTMLSelectElement;
 const voiceSlider = (name: (typeof voiceNumbers)[number]) =>
@@ -414,6 +418,9 @@ function showVoice(): void {
 	}
 	voiceSelect('voiceWaveform').value = shown.waveform ?? '';
 	voiceSelect('voiceBypassFilter').value = shown.bypassFilter === undefined ? '' : String(shown.bypassFilter);
+	voiceSelect('voiceGate').value = shown.gate === undefined ? '' : String(shown.gate);
+	voiceSelect('voiceRingMod').value = shown.ringMod === undefined ? '' : String(shown.ringMod);
+	voiceSelect('voiceHardSync').value = shown.hardSync === undefined ? '' : String(shown.hardSync);
 }
 
 for (const name of voiceNumbers) {
@@ -434,6 +441,21 @@ voiceSelect('voiceBypassFilter').onchange = () => {
 	const value = voiceSelect('voiceBypassFilter').value;
 	if (value === '') resetVoice(['bypassFilter']);
 	else changeVoice({ bypassFilter: value === 'true' });
+};
+voiceSelect('voiceGate').onchange = () => {
+	const value = voiceSelect('voiceGate').value;
+	if (value === '') resetVoice(['gate']);
+	else changeVoice({ gate: value === 'true' });
+};
+voiceSelect('voiceRingMod').onchange = () => {
+	const value = voiceSelect('voiceRingMod').value;
+	if (value === '') resetVoice(['ringMod']);
+	else changeVoice({ ringMod: value === 'true' });
+};
+voiceSelect('voiceHardSync').onchange = () => {
+	const value = voiceSelect('voiceHardSync').value;
+	if (value === '') resetVoice(['hardSync']);
+	else changeVoice({ hardSync: value === 'true' });
 };
 
 /** Returns the named controls of the chosen voice, or all of them, to the program's. */

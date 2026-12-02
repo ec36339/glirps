@@ -51,6 +51,20 @@ namespace glirps_js
 					voice.waveform = change.waveform;
 				if ((change.flags & glirps::VoiceControlFlag::bypass_filter) != 0)
 					voice.bypass_filter = change.bypass_filter;
+				if ((change.flags & glirps::VoiceControlFlag::gate) != 0)
+					voice.gate = change.gate;
+				if ((change.flags & glirps::VoiceControlFlag::attack_seconds) != 0)
+					voice.attack_seconds = change.attack_seconds;
+				if ((change.flags & glirps::VoiceControlFlag::decay_seconds) != 0)
+					voice.decay_seconds = change.decay_seconds;
+				if ((change.flags & glirps::VoiceControlFlag::sustain_level) != 0)
+					voice.sustain_level = change.sustain_level;
+				if ((change.flags & glirps::VoiceControlFlag::release_seconds) != 0)
+					voice.release_seconds = change.release_seconds;
+				if ((change.flags & glirps::VoiceControlFlag::ring_mod) != 0)
+					voice.ring_mod = change.ring_mod;
+				if ((change.flags & glirps::VoiceControlFlag::hard_sync) != 0)
+					voice.hard_sync = change.hard_sync;
 				voice.flags &= ~change.reset_flags;
 			}
 		}

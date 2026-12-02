@@ -41,7 +41,7 @@ It owns no table position and no tick rate. Those live on the [control side](glo
 
 An onset delay or `VoiceProgram::start_subtick` keeps a voice inactive: its gate is off and its tables are not evaluated. `synthRelease` is allowed in any state.
 
-The *instance gate* is the one set by `GateProgram::release_subtick` or `synthSetGate`.
+The *instance gate* is the one set by `GateProgram::release_subtick` or `synthSetGate`. `synthSetGate` has no effect on a one-shot instance, and an instance gate applies to every voice. Each voice also has a [per-voice gate](#per-voice-control), which `ControlParams` sets live. A voice sounds while its `gate` table, the instance gate, and its per-voice gate are all open.
 
 Two details govern when **Complete** is reached:
 
@@ -49,6 +49,8 @@ Two details govern when **Complete** is reached:
 2. `synthRender` marks an instance complete only after the instance gate has closed and every voice has finished. If a block with a gated-on voice was emitted, one must also have been applied. An instance that never gates a voice on completes without sounding.
 
 A sound whose `GateProgram::release_subtick` is absent never reaches **Complete** on its own. Whatever triggered it must close the gate.
+
+Completion follows the instance gate, not the voice gates. If the controls close every voice's per-voice gate while the instance gate stays open, every envelope releases and the instance falls silent, but it does not complete: it holds its slot until the instance gate closes or the consumer releases it.
 
 Completion is reported for the whole instance. A voice that finishes ahead of the others does not return its voice slot to the pool: all of an instance's voice slots, like its instance slot, are freed together when the consumer releases it.
 
@@ -116,6 +118,12 @@ The envelope has five phases:
   - `EnvelopeSpec::release_seconds` is the time to fall from the sustain level to 0.001 of full level (-60 dB), where the voice counts as silent.
   - With a [silent sustain level](#silent-sustain-levels), release is immediate.
 
+The envelope's times and sustain level can change while it runs. A change keeps the phase and the level, and [`ControlParams`](#per-voice-control) makes it. A phase that has begun goes on at its new rate from where it is. The sustain level gets its own rules:
+
+- In the sustain phase, the next sample takes the new level.
+- Raised during the decay, or in the sustain phase, the level rises to the new sustain. This is the default.
+- With `GritProfile::enable_sid_sustain_no_rise`, a sustain raised above the level, in the decay or the sustain phase, behaves as on the reference chip. The chip's envelope stops once its level equals the sustain level, and a raised sustain is never equalled, so it keeps falling. Here the level falls to silence in the time of the decay, as a decay to a silent sustain level does, and stays silent until the next gate on. The voice is still gated on, so it does not count as finished. A later change that puts the sustain at or below the level ends the fall: the level then falls to it, or holds, as usual.
+
 The gate is **edge-triggered**: repeating the same gate value does nothing. Closing a gate that never opened leaves the voice idle rather than starting a release from silence.
 
 Voice gain, cutoff, resonance, and output gain changes [ramp over one sub-block](parameter-blocks.md#applying-a-block).
@@ -145,11 +153,15 @@ The sound depends on both waveforms and both frequencies:
 | Triangle modulator below about 20 Hz | Tremolo at twice the modulator's rate |
 | Noise modulator | The carrier's amplitude is scrambled per sample: pitched material turned into grit |
 
+The modulation can be turned off and on again while the sound plays, with the voice's `ring_mod` [control](#per-voice-control). Off, the voice sounds as one without a source. The source stays named, so on brings the modulation back.
+
 ## Hard sync
 
 A voice whose `VoiceProgram::hard_sync_source` is set has its phase **reset every time the source oscillator completes a cycle**. The perceived pitch becomes the source's, while the timbre is set by the synced voice's own frequency.
 
 Sweeping the synced voice's frequency upward while the source holds a fixed pitch is the classic result: a sweeping, tearing timbre at a constant pitch. As with ring modulation, the source is usually set to gain 0.0 so only the synced voice is heard.
+
+The sync can be turned off and on again while the sound plays, with the voice's `hard_sync` [control](#per-voice-control). Off, the voice's phase runs free, and it goes on from the phase it has when the sync comes back.
 
 ## The shared filter
 
@@ -200,7 +212,7 @@ These fields of the whole instance can be driven this way:
 
 An override replaces the authored value, or the current value of its table. The table keeps running underneath, so a reset returns to wherever the table has got to.
 
-Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control retriggers an envelope or restarts a table.
+Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control restarts a table, and only a voice's `gate` can retrigger an envelope.
 
 `synthUpdateControlParams`'s `reset_flags` names fields to instead restore to their authored state: `pitch_cents` to 0, `cutoff_hz`, `resonance_q` and `filter_modes` to the shared filter's authored or table values (clearing the override), and `gain_multiplier` to 1. A field named in both `flags` and `reset_flags` in the same call resets; the `flags` value for that field is ignored. `synthStart` does not read `reset_flags`, since a freshly started instance already begins at the authored state it would restore. The values passed to `synthStart` also apply to the base block it renders from until the first evaluated block arrives.
 
@@ -219,7 +231,19 @@ Discrete values override until reset:
 - **`waveform`** replaces the authored waveform, or the current value of a `waveform` table. A value that is not a `Waveform` enumerator is ignored.
 - **`bypass_filter`** replaces the voice's [filter routing](#filter-routing) either way. Switching a sounding voice can click.
 
-A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, and `waveform` and `bypass_filter` to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+The voice's gate is a control too:
+
+- **`gate`** is ANDed with the instance gate and the voice's `gate` table, the same rule the instance gate follows. Where a voice has no `gate` table, it acts like the gate bit of the reference chip. False releases the voice's envelope, and true gates it on again with a new attack, as any gate edge does. It works on sustained and one-shot instances alike, and `synthStart` can start a voice with its gate closed. Opening it never makes a voice sound that the instance gate or the `gate` table holds closed. Closing every voice's gate while the instance gate stays open leaves a silent instance that holds its slot, as [described above](#lifetime-states).
+
+The envelope can be changed live, without a retrigger:
+
+- **`attack_seconds`**, **`decay_seconds`**, **`sustain_level`** and **`release_seconds`** replace the voice's authored `EnvelopeSpec` values until a reset. They are clamped to the same ranges as authored ones, and a non-finite value is ignored. The envelope keeps its phase and level, so a voice in its attack goes on at the new rate. Raising the sustain level is explained in [gain and the envelope](#gain-and-the-envelope). A voice's envelope is changed from the first block after the call, which carries all four values, see [parameter blocks](parameter-blocks.md).
+
+The routing can be switched live, without a retrigger:
+
+- **`ring_mod`** and **`hard_sync`** turn the voice's [ring modulation](#ring-modulation) and [hard sync](#hard-sync) on or off, against the source voice that the program names in `VoiceProgram::ring_mod_source` and `hard_sync_source`. A voice whose program names no source has nothing to turn on, so true has no effect. The sources themselves cannot be changed, only switched. A switch takes effect at once, with no smoothing, so it can click.
+
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate`, `ring_mod` and `hard_sync` to true, and `waveform`, `bypass_filter` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
 
 ## Instance determinism
 
