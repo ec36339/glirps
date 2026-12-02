@@ -128,6 +128,46 @@ function log(line: string): void {
 	element('log').textContent += `${line}\n`;
 }
 
+/** What Chromium browsers report about playing out, in `AudioContext.playoutStats`. */
+interface PlayoutStats {
+	/** In milliseconds. */
+	readonly underrunDuration: number;
+	readonly underrunEvents: number;
+	/** In seconds. */
+	readonly totalDuration: number;
+	/** In milliseconds. */
+	readonly averageLatency: number;
+	readonly maximumLatency: number;
+}
+
+/** The underruns before the last "Count from now", which the display subtracts. */
+let healthMark = { events: 0, duration: 0, total: 0 };
+let healthTimer: number | undefined;
+
+function showHealth({ context }: Audio): void {
+	const stats = (context as AudioContext & { playoutStats?: PlayoutStats }).playoutStats;
+	const latency = `base latency ${(1000 * context.baseLatency).toFixed(1)} ms, `
+		+ `output latency ${(1000 * (context.outputLatency || 0)).toFixed(1)} ms`;
+	element('health').textContent = stats
+		? `${stats.underrunEvents - healthMark.events} underruns, `
+			+ `${(stats.underrunDuration - healthMark.duration).toFixed(1)} ms of silence, `
+			+ `in ${(stats.totalDuration - healthMark.total).toFixed(1)} s of audio
+`
+			+ `playout latency ${stats.averageLatency.toFixed(1)} ms on average, up to ${stats.maximumLatency.toFixed(1)} ms
+`
+			+ latency
+		: `This browser does not report underruns (no AudioContext.playoutStats).
+${latency}`;
+}
+
+element('markHealth').onclick = () => {
+	void starting?.then(({ context }) => {
+		const stats = (context as AudioContext & { playoutStats?: PlayoutStats }).playoutStats;
+		if (stats) healthMark = { events: stats.underrunEvents, duration: stats.underrunDuration,
+			total: stats.totalDuration };
+	});
+};
+
 /** How many buses the synth has, each with its own panner. */
 const busCount = 2;
 
@@ -173,7 +213,10 @@ async function createAudio(): Promise<Audio> {
 	});
 	synth.setGritScale(Number(slider('gritScale').value));
 	log(`${context.sampleRate} Hz, ${oversampling}x oversampling, ${busCount} buses`);
-	return { context, synth, panners };
+	const created = { context, synth, panners };
+	window.clearInterval(healthTimer);
+	healthTimer = window.setInterval(() => showHealth(created), 250);
+	return created;
 }
 
 /** Call from a click, where the context may be created. */

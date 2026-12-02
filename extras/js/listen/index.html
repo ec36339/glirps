@@ -109,5 +109,12 @@
 </label>
 <p><button id="resetVoice" type="button">Reset this voice</button></p>
 
+<h2>Audio health</h2>
+<p>
+	Underruns are moments when the browser had no audio ready for the speakers, which sound like crackle.
+	<button id="markHealth" type="button">Count from now</button>
+</p>
+<pre id="health">Starts with the first sound.</pre>
+
 <pre id="log"></pre>
 <script type="module" src="listen.js"></script>
