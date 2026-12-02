@@ -99,7 +99,7 @@ TEST(BlockRendererModulationTests, RingMod_TwoVoices_ProducesNonSilentAudio)
 	glirps::blockRendererSetGate(renderer, 1, true);
 
 	// ACT
-	std::vector<float> samples(glirps::sub_block_frame_count * 20);
+	std::vector<float> samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 20);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(samples));
 
 	// ASSERT
@@ -124,7 +124,7 @@ TEST(BlockRendererModulationTests, HardSync_TwoVoices_ProducesNonSilentAudio)
 	glirps::blockRendererSetGate(renderer, 1, true);
 
 	// ACT
-	std::vector<float> samples(glirps::sub_block_frame_count * 20);
+	std::vector<float> samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 20);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(samples));
 
 	// ASSERT

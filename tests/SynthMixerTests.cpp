@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -74,7 +75,7 @@ TEST(SynthMixerTests, SetMixer_Callbacks_FireHonorChannelCountAndDefaultRestores
 	const glirps::CreateResult created = glirps::synthCreate(1, 4);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
 	const glirps::StartResult started = glirps::synthStart(synth, program, 0);
 	ASSERT_TRUE(started);
@@ -89,7 +90,7 @@ TEST(SynthMixerTests, SetMixer_Callbacks_FireHonorChannelCountAndDefaultRestores
 	// ACT: install the callbacks and render a whole number of sub-blocks,
 	// interleaved at the callback channel count.
 	glirps::synthSetMixer(synth, &callbacks);
-	std::vector<float> output(ctx.channel_count * glirps::sub_block_frame_count, 0.0f);
+	std::vector<float> output(ctx.channel_count * static_cast<std::size_t>(glirps::sub_block_frame_count), 0.0f);
 	glirps::synthRender(synth, glirps::shims::toSpan(output));
 
 	// ASSERT: the mixer callbacks ran, the channel count was queried, and the instance
@@ -130,7 +131,7 @@ TEST(SynthMixerTests, GetChannelCount_DefaultAndCallbackMixer_ReportsMixerChanne
 	const glirps::CreateResult created = glirps::synthCreate(1, 4);
 	ASSERT_TRUE(created);
 	const glirps::SynthOwner synth_owner(created.synth);
-	const glirps::SynthHandle synth = synth_owner.get();
+	glirps::SynthHandle synth = synth_owner.get();
 	MixerContext ctx;
 	const glirps::MixerCallbacks callbacks{.context = &ctx,
 		.get_channel_count = &mixerGetChannelCount,

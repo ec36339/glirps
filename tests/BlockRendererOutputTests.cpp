@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -48,9 +49,9 @@ TEST(BlockRendererOutputTests, OutputGain_Halved_HalvesPeak)
 	glirps::blockRendererSetGate(half_gain_renderer, 0, true);
 
 	// ACT
-	std::vector<float> full_gain_samples(glirps::sub_block_frame_count * 10);
+	std::vector<float> full_gain_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 10);
 	glirps::blockRendererRender(full_gain_renderer, glirps::shims::toSpan(full_gain_samples));
-	std::vector<float> half_gain_samples(glirps::sub_block_frame_count * 10);
+	std::vector<float> half_gain_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 10);
 	glirps::blockRendererRender(half_gain_renderer, glirps::shims::toSpan(half_gain_samples));
 
 	// ASSERT

@@ -394,7 +394,8 @@ TEST(EnvironmentTests, SynthRender_DebugMinSeverity_NeverLogs)
 	glirps::synthConfigure(synth.get(), test_sample_rate_hz_environment, test_oversampling_factor_environment);
 	const glirps::StartResult started = glirps::synthStart(synth.get(), program, 0);
 	EXPECT_TRUE(started);
-	std::vector<float> output(glirps::sub_block_frame_count * render_block_count_environment, 0.0f);
+	std::vector<float> output(static_cast<std::size_t>(glirps::sub_block_frame_count) * render_block_count_environment,
+		0.0f);
 	log.records.clear();
 
 	// ACT

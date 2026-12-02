@@ -61,7 +61,7 @@ TEST(BlockRendererFilterTests, FilterSaturation_DifferentAmounts_ProduceDifferen
 
 	// ACT: render at zero saturation, then reset and render the identical
 	// setup again with saturation raised.
-	std::vector<float> unsaturated_samples(glirps::sub_block_frame_count * 10);
+	std::vector<float> unsaturated_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 10);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(unsaturated_samples));
 
 	glirps::blockRendererReconfigure(renderer, test_sample_rate_hz, test_oversampling_factor);
@@ -70,7 +70,7 @@ TEST(BlockRendererFilterTests, FilterSaturation_DifferentAmounts_ProduceDifferen
 	glirps::blockRendererSetFilter(renderer, 400.0f, 8.0f, glirps::FilterMode::lowpass, 0.0f);
 	glirps::blockRendererSetFilterSaturation(renderer, 5.0f);
 	glirps::blockRendererSetGate(renderer, 0, true);
-	std::vector<float> saturated_samples(glirps::sub_block_frame_count * 10);
+	std::vector<float> saturated_samples(static_cast<std::size_t>(glirps::sub_block_frame_count) * 10);
 	glirps::blockRendererRender(renderer, glirps::shims::toSpan(saturated_samples));
 
 	// ASSERT

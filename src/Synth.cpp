@@ -1675,7 +1675,7 @@ namespace glirps::impl
 
 	void Synth::render(std::span<float> output) noexcept
 	{
-		DenormalGuard guard;
+		const DenormalGuard guard;
 
 		Mixer& mixer = impl_->mixer != nullptr ? *impl_->mixer : impl_->default_mixer;
 		const std::uint32_t channels = mixer.getChannelCount();
@@ -1695,7 +1695,7 @@ namespace glirps::impl
 		for (std::uint32_t sub = 0; sub < sub_blocks; ++sub)
 		{
 			const std::uint32_t block_start = sub * sub_block_frame_count * channels;
-			std::span<float> block_output = output.subspan(block_start, sub_block_frame_count * channels);
+			const std::span<float> block_output = output.subspan(block_start, sub_block_frame_count * channels);
 			mixer.beginBlock(block_output, sub_block_frame_count);
 
 			for (std::uint32_t s = 0; s < impl_->render_slots.size(); ++s)

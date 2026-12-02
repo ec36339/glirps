@@ -34,6 +34,12 @@ namespace glirps::shims
 	{
 		static_assert(N > 0, "Array requires at least one element.");
 
+		// NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays,
+		// cppcoreguidelines-pro-bounds-array-to-pointer-decay, cppcoreguidelines-pro-bounds-pointer-arithmetic,
+		// cppcoreguidelines-pro-bounds-constant-array-index): `Array` is the raw `T[N]` that stands in for
+		// `std::array`, so its members index, decay, and step through that array on purpose. Indexed access
+		// checks its index with `assert` or `at()`.
+
 		/// The stored values.
 		T elements[N];
 
@@ -136,6 +142,10 @@ namespace glirps::shims
 		/// Assigns `value` to every element.
 		/// @param value The value to store in each element.
 		constexpr void fill(const T& value) { std::fill(elements, elements + N, value); }
+
+		// NOLINTEND(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays,
+		// cppcoreguidelines-pro-bounds-array-to-pointer-decay, cppcoreguidelines-pro-bounds-pointer-arithmetic,
+		// cppcoreguidelines-pro-bounds-constant-array-index)
 	};
 
 	/// @tparam I Position of the value, checked at compile time.

@@ -70,12 +70,13 @@ namespace glirps_js
 		}
 	}
 
-	bool Engine::create(std::uint32_t sample_rate_hz, std::uint32_t oversampling)
+	bool Engine::create(std::uint32_t sample_rate_hz, std::uint32_t oversampling, std::uint32_t bus_count)
 	{
 		// Above the default factor, configuring can allocate, and a failed
 		// allocation ends the program.
 		if (synth_ != nullptr || sample_rate_hz < min_sample_rate_hz || sample_rate_hz > max_sample_rate_hz
-			|| oversampling < 1 || oversampling > glirps::default_oversampling_factor)
+			|| oversampling < 1 || oversampling > glirps::default_oversampling_factor
+			|| !bus_mixer_.configure(bus_count, max_instances))
 			return false;
 		const glirps::CreateResult created
 			= glirps::synthCreate(max_instances, max_instances * glirps::max_voices_per_instance);
@@ -84,6 +85,9 @@ namespace glirps_js
 		synth_ = created.synth;
 		sample_rate_hz_ = sample_rate_hz;
 		glirps::synthConfigure(synth_, sample_rate_hz, oversampling);
+		// The synth keeps a copy of the callbacks.
+		const glirps::MixerCallbacks callbacks = bus_mixer_.callbacks();
+		glirps::synthSetMixer(synth_, &callbacks);
 		return true;
 	}
 
@@ -118,9 +122,13 @@ namespace glirps_js
 		return true;
 	}
 
-	int Engine::start(std::uint32_t program_id, std::uint64_t seed, const glirps::ControlParams& controls)
+	int Engine::start(std::uint32_t program_id,
+		std::uint64_t seed,
+		std::uint32_t bus,
+		const glirps::ControlParams& controls)
 	{
-		if (program_id >= max_programs || !programs_.at(program_id).used || programs_.at(program_id).disposed)
+		if (program_id >= max_programs || !programs_.at(program_id).used || programs_.at(program_id).disposed
+			|| bus >= bus_mixer_.busCount())
 			return result_invalid;
 		for (Sound& sound : sounds_)
 		{
@@ -130,6 +138,7 @@ namespace glirps_js
 			sound.state = SoundState::playing;
 			sound.token = next_token_;
 			sound.program = program_id;
+				sound.bus = bus;
 			sound.seed = seed;
 			sound.waiting_controls = controls;
 			glirps::StartError error{};
@@ -198,7 +207,7 @@ namespace glirps_js
 		return 0;
 	}
 
-	void Engine::render(std::span<float, glirps::sub_block_frame_count> output)
+	void Engine::render(std::span<float> output)
 	{
 		advanceControl();
 		glirps::synthRender(synth_, glirps::shims::Span<float>(output.data(), output.size()));
@@ -228,6 +237,7 @@ namespace glirps_js
 			return false;
 		}
 		sound.instance = started.instance;
+		bus_mixer_.assign(started.instance.getSlot(), sound.bus);
 		sound.started = true;
 		if (!sound.gate_on)
 			glirps::synthSetGate(synth_, sound.instance, false);

@@ -128,9 +128,54 @@ function log(line: string): void {
 	element('log').textContent += `${line}\n`;
 }
 
+/** What Chromium browsers report about playing out, in `AudioContext.playoutStats`. */
+interface PlayoutStats {
+	/** In milliseconds. */
+	readonly underrunDuration: number;
+	readonly underrunEvents: number;
+	/** In seconds. */
+	readonly totalDuration: number;
+	/** In milliseconds. */
+	readonly averageLatency: number;
+	readonly maximumLatency: number;
+}
+
+/** The underruns before the last "Count from now", which the display subtracts. */
+let healthMark = { events: 0, duration: 0, total: 0 };
+let healthTimer: number | undefined;
+
+function showHealth({ context }: Audio): void {
+	const stats = (context as AudioContext & { playoutStats?: PlayoutStats }).playoutStats;
+	const latency = `base latency ${(1000 * context.baseLatency).toFixed(1)} ms, `
+		+ `output latency ${(1000 * (context.outputLatency || 0)).toFixed(1)} ms`;
+	element('health').textContent = stats
+		? `${stats.underrunEvents - healthMark.events} underruns, `
+			+ `${(stats.underrunDuration - healthMark.duration).toFixed(1)} ms of silence, `
+			+ `in ${(stats.totalDuration - healthMark.total).toFixed(1)} s of audio
+`
+			+ `playout latency ${stats.averageLatency.toFixed(1)} ms on average, up to ${stats.maximumLatency.toFixed(1)} ms
+`
+			+ latency
+		: `This browser does not report underruns (no AudioContext.playoutStats).
+${latency}`;
+}
+
+element('markHealth').onclick = () => {
+	void starting?.then(({ context }) => {
+		const stats = (context as AudioContext & { playoutStats?: PlayoutStats }).playoutStats;
+		if (stats) healthMark = { events: stats.underrunEvents, duration: stats.underrunDuration,
+			total: stats.totalDuration };
+	});
+};
+
+/** How many buses the synth has, each with its own panner. */
+const busCount = 2;
+
 interface Audio {
 	readonly context: AudioContext;
 	readonly synth: Synth;
+	/** The panner of each bus. */
+	readonly panners: readonly StereoPannerNode[];
 }
 
 let starting: Promise<Audio> | undefined;
@@ -155,13 +200,23 @@ async function createAudio(): Promise<Audio> {
 	const context = new AudioContext();
 	const resumed = context.resume();
 	const oversampling = Number((element('oversampling') as HTMLSelectElement).value);
-	const synth = await Synth.create(context, { oversampling });
+	const synth = await Synth.create(context, { oversampling, buses: busCount });
 	await resumed;
 	synth.onError = (message) => log(`ERROR ${message}`);
-	synth.output.connect(context.destination);
+	// The synth only routes sounds to buses. The panning is Web Audio's.
+	const panners = Array.from({ length: busCount }, (_, i) => {
+		const panner = context.createStereoPanner();
+		panner.pan.value = Number(slider(`pan${i}`).value);
+		synth.bus(i).connect(panner);
+		panner.connect(context.destination);
+		return panner;
+	});
 	synth.setGritScale(Number(slider('gritScale').value));
-	log(`${context.sampleRate} Hz, ${oversampling}x oversampling`);
-	return { context, synth };
+	log(`${context.sampleRate} Hz, ${oversampling}x oversampling, ${busCount} buses`);
+	const created = { context, synth, panners };
+	window.clearInterval(healthTimer);
+	healthTimer = window.setInterval(() => showHealth(created), 250);
+	return created;
 }
 
 /** Call from a click, where the context may be created. */
@@ -175,11 +230,18 @@ function showPlaying(name: string): void {
 	button?.setAttribute('aria-pressed', String(playing.has(name)));
 }
 
+/** The bus that the next sound starts on. */
+function chosenBus(): number {
+	const { value } = element('bus') as HTMLSelectElement;
+	return value === 'random' ? Math.floor(Math.random() * busCount) : Number(value);
+}
+
 /** Starts a sound with the chosen tick multiplier. */
 async function play(name: string, { synth }: Audio, soundSeed: number): Promise<void> {
 	const definition = sounds[name] as SoundProgram;
 	const program = await synth.loadProgram({ ...definition, grit: { tickMultiplier: multiplier() } });
-	const sound = synth.start(program, { seed: soundSeed, ...(program.held ? { controls: movedControls() } : {}) });
+	const sound = synth.start(program,
+		{ seed: soundSeed, bus: chosenBus(), ...(program.held ? { controls: movedControls() } : {}) });
 	// The sound carries on without its program.
 	program.dispose();
 	if (program.held) {
@@ -225,6 +287,23 @@ for (const name of Object.keys(sounds)) {
 		toggle(name).catch(report);
 	};
 	element('sounds').append(button);
+}
+
+// --- Placement
+
+function applyPan(bus: number): void {
+	const pan = Number(slider(`pan${bus}`).value);
+	element(`pan${bus}Value`).textContent = String(pan);
+	// A jump of the pan is audible as crackle while the slider moves, so the
+	// pan glides to its new value.
+	void starting?.then(({ context, panners }) => {
+		(panners[bus] as StereoPannerNode).pan.setTargetAtTime(pan, context.currentTime, 0.02);
+	});
+}
+
+for (let bus = 0; bus < busCount; ++bus) {
+	slider(`pan${bus}`).oninput = () => applyPan(bus);
+	applyPan(bus);
 }
 
 // --- Grit
@@ -407,7 +486,7 @@ async function playNotes(): Promise<void> {
 			grit: { tickMultiplier: multiplier() },
 			voices: [{ pulseWidth: 0.25, envelope: { decaySeconds: 0.15, sustainLevel: 0.3, releaseSeconds: 0.1 } }],
 		});
-		synth.start(program, { at: start + i * 0.15 });
+		synth.start(program, { at: start + i * 0.15, bus: chosenBus() });
 		program.dispose();
 	}
 }
