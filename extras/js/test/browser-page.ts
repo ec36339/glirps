@@ -64,6 +64,37 @@ async function checkSuspend(other: AudioContext): Promise<void> {
 	await context.close();
 }
 
+/**
+ * A sound on a bus that a `StereoPannerNode` pans hard left is heard on the
+ * left channel only, which shows that the node's outputs reach the page as
+ * separate mono buses.
+ */
+async function checkBuses(context: AudioContext): Promise<void> {
+	const synth = await Synth.create(context, { buses: 2 });
+	check(synth.busCount === 2 && synth.output === synth.bus(0) && synth.bus(1) !== synth.bus(0),
+		'a synth with two buses');
+	const panner = context.createStereoPanner();
+	panner.pan.value = -1;
+	synth.bus(1).connect(panner);
+	const splitter = context.createChannelSplitter(2);
+	panner.connect(splitter);
+	const [left, right] = [context.createAnalyser(), context.createAnalyser()];
+	splitter.connect(left, 0);
+	splitter.connect(right, 1);
+	left.connect(context.destination);
+	right.connect(context.destination);
+	// Bus 0 leads nowhere, and carries nothing.
+	const program = await synth.loadProgram({ gate: 'held', voices: [{ waveform: 'sawtooth' }] });
+	const sound = synth.start(program, { bus: 1 });
+	await wait(150);
+	const [leftPeak, rightPeak] = await Promise.all([peakDuring(left, 250), peakDuring(right, 250)]);
+	check(leftPeak > 0.02, `a sound on bus 1, panned left, is heard on the left (${leftPeak.toFixed(3)})`);
+	check(rightPeak === 0, `and not on the right (${rightPeak})`);
+	sound.stop();
+	check(reasonOf(await ended(sound)) === 'stopped', 'it stops');
+	synth.close();
+}
+
 async function run(): Promise<void> {
 	const context = new AudioContext();
 	await context.resume();
@@ -127,6 +158,7 @@ async function run(): Promise<void> {
 	synth.close();
 
 	await checkSuspend(context);
+	await checkBuses(context);
 
 	const wasm = await (await fetch(new URL('../lib/glirps-engine.wasm', import.meta.url))).arrayBuffer();
 	(await Synth.create(context, { wasm, oversampling: 16 })).close();

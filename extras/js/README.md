@@ -52,17 +52,48 @@ Differences from the C++ library:
 - Programs are checked when they are loaded. Unknown fields are errors.
 - A sound that has finished is released, also a held one, so its gate cannot be opened again. `setGate` throws for a program with a timed gate.
 - Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
-- The seed is 0 unless a start names one, and the gain of the master output starts at 0.5.
+- The seed is 0 unless a start names one, and the gain of each output bus starts at 0.5.
+- A synth has one mono output bus unless `CreateOptions.buses` asks for up to 16, and a sound is heard on the bus that its start names, 0 by default.
 - There is no onset delay. `StartOptions.at` and `Voice.startSubtick` serve most of its uses.
 - The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
 
 ## Timing
 
-- Connect `Synth.output`. Until it leads to a destination, a browser need not run the synth, and its sounds may never end.
+- Connect `Synth.output`, which is bus 0, and every other bus you start sounds on. Until the buses lead to a destination, a browser need not run the synth, and its sounds may never end.
 - `at` is a time of the `AudioContext` in seconds.
 - A start or a stop happens at the engine's nearest block of 64 samples.
 - A change to a playing sound's gate or live controls, and a new grit scale, are heard from the sound's next base tick, up to 20 ms later, whatever its tick multiplier.
 - `context.suspend()` pauses everything the context plays, along with its clock, so waiting calls keep their places. To pause some sounds and not others, give them an `AudioContext` and a synth of their own.
+
+## Routing and panning
+
+A synth has `CreateOptions.buses` mono output buses, 1 by default and 16 at most. Each is an ordinary `GainNode` that you connect anywhere: `Synth.bus(i)` returns bus `i`, and `Synth.output` is bus 0, so a synth with one bus works as before. `Synth.busCount` is the number of buses.
+
+`StartOptions.bus` chooses the bus a sound is heard on, 0 by default. The sounds of a bus are summed, a sound cannot change its bus while it plays, and `start` throws if the bus is not an integer from 0 to `busCount - 1`. The synth only routes sounds: panning and spatial processing are done by Web Audio nodes that you put after a bus. Buses are mono, so stereo content takes two buses.
+
+```js
+const synth = await Synth.create(context, { buses: 2 });
+
+// A pan for each bus.
+for (const [i, pan] of [-0.8, 0.8].entries()) {
+	const panner = context.createStereoPanner();
+	panner.pan.value = pan;
+	synth.bus(i).connect(panner).connect(context.destination);
+}
+const program = await synth.loadProgram(definition);
+synth.start(program, { bus: 0 }); // heard on the left
+synth.start(program, { bus: 1 }); // heard on the right
+```
+
+For a position in space, give a bus a `PannerNode`, and move it as the sound moves:
+
+```js
+const panner = new PannerNode(context, { panningModel: 'HRTF', distanceModel: 'inverse' });
+synth.bus(0).connect(panner).connect(context.destination);
+panner.positionX.value = 3; // metres to the right of the listener
+```
+
+Give each sound that needs its own position a bus of its own. With 16 buses, every sound of the 16 that can play at once can have one.
 
 ## Live controls
 

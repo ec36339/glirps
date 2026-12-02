@@ -25,7 +25,7 @@ export type LimitName =
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
 	| 'scaleDegree' | 'scaleLength'
-	| 'oversampling' | 'pitchCentsControl' | 'pulseWidthOffset' | 'gainMultiplier' | 'gritScale';
+	| 'oversampling' | 'buses' | 'pitchCentsControl' | 'pulseWidthOffset' | 'gainMultiplier' | 'gritScale';
 
 function frozen<T extends object>(object: T): T {
 	for (const value of Object.values(object)) {
@@ -54,6 +54,8 @@ const range = (min: number, max: number): ValueRange => ({ min, max });
  * - `subtick`: the time of a voice, a segment, or a loop.
  * - `valuesPerTable`: counted over all segments of a table.
  * - `scaleLength`: the number of degrees in `scale`.
+ * - `buses`: the number of output buses of a synth, and so one more than the
+ *   highest `bus` of a sound.
  * - `pitchCentsControl`, `pulseWidthOffset`, `gainMultiplier`, and
  *   `gritScale`: the live pitch, pulse width, and gain controls, of the sound
  *   and of each of its voices, and the grit scale.
@@ -99,6 +101,7 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	scaleDegree: range(0, 11),
 	scaleLength: range(0, 12),
 	oversampling: range(1, 16),
+	buses: range(1, 16),
 	pitchCentsControl: range(-4800, 4800),
 	pulseWidthOffset: range(-1, 1),
 	gainMultiplier: range(0, 4),

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BusMixer.hpp"
 #include "ProgramReader.hpp"
 
 #include <glirps/glirps.hpp>
@@ -12,6 +13,8 @@ namespace glirps_js
 {
 	inline constexpr std::uint32_t max_programs = 128;
 	inline constexpr std::uint32_t max_sounds = 16;
+	// Every sound can have a bus of its own.
+	static_assert(max_buses >= max_sounds);
 
 	// Owns the synth, the loaded programs, and the playing sounds, and drives
 	// each sound's ticks while rendering. Every call, control and render, comes
@@ -26,8 +29,12 @@ namespace glirps_js
 		Engine(const Engine&) = delete;
 		Engine& operator=(const Engine&) = delete;
 
-		// Creates and configures the synth. Call once, before anything else.
-		[[nodiscard]] bool create(std::uint32_t sample_rate_hz, std::uint32_t oversampling);
+		// Creates and configures the synth, with `bus_count` mono output buses, from
+		// 1 to `max_buses`. Call once, before anything else.
+		[[nodiscard]] bool create(std::uint32_t sample_rate_hz, std::uint32_t oversampling, std::uint32_t bus_count);
+
+		// The number of buses `render` writes.
+		[[nodiscard]] std::uint32_t busCount() const noexcept { return bus_mixer_.busCount(); }
 
 		// Returns the new program's id, or a negative result from `Layout.hpp`.
 		[[nodiscard]] int loadProgram(std::span<const double> values);
@@ -36,9 +43,13 @@ namespace glirps_js
 		// once they have ended.
 		[[nodiscard]] bool disposeProgram(std::uint32_t id);
 
-		// Returns the new sound's token, or a negative result. `controls` apply
-		// from the start.
-		[[nodiscard]] int start(std::uint32_t program_id, std::uint64_t seed, const glirps::ControlParams& controls);
+		// Returns the new sound's token, or a negative result. The sound is heard
+		// on bus `bus`, from 0 to `busCount() - 1`, for as long as it plays.
+		// `controls` apply from the start.
+		[[nodiscard]] int start(std::uint32_t program_id,
+			std::uint64_t seed,
+			std::uint32_t bus,
+			const glirps::ControlParams& controls);
 
 		// Sets and restores live controls, as `synthUpdateControlParams` does.
 		[[nodiscard]] bool updateControls(int token, const glirps::ControlParams& controls);
@@ -55,8 +66,9 @@ namespace glirps_js
 		// Returns the token of a sound that completed, once for each, or 0.
 		[[nodiscard]] int takeEnded();
 
-		// Renders one sub-block of mono samples.
-		void render(std::span<float, glirps::sub_block_frame_count> output);
+		// Renders one sub-block, interleaved: the sample of bus `b` at frame `f` is
+		// `output[f * busCount() + b]`. The sounds of a bus are summed.
+		void render(std::span<float> output);
 
 	private:
 		struct ProgramSlot
@@ -83,6 +95,7 @@ namespace glirps_js
 			SoundState state = SoundState::free;
 			int token = 0;
 			std::uint32_t program = 0;
+			std::uint32_t bus = 0;
 			// False while the sound waits for a free instance slot.
 			bool started = false;
 			std::uint64_t seed = 0;
@@ -115,6 +128,9 @@ namespace glirps_js
 
 		glirps::SynthHandle synth_ = nullptr;
 		std::uint32_t sample_rate_hz_ = 0;
+		// Mixes the instances into the buses. The synth keeps a pointer to it, and
+		// the engine lives as long as the module, so it stays where it is.
+		BusMixer bus_mixer_;
 		std::array<ProgramSlot, max_programs> programs_{};
 		std::array<Sound, max_sounds> sounds_{};
 		int next_token_ = 1;

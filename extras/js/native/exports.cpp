@@ -18,15 +18,20 @@ namespace
 	std::array<double, glirps_js::program_max_size> scratch{};
 	// JavaScript writes the control image of a call here.
 	std::array<double, glirps_js::controls_size> control_scratch{};
-	std::array<float, glirps::sub_block_frame_count> output{};
+	// One sub-block, interleaved, with room for the most buses.
+	std::array<float, glirps::sub_block_frame_count * glirps_js::max_buses> output{};
 }
 
 extern "C"
 {
-	EMSCRIPTEN_KEEPALIVE int gjs_create(std::uint32_t sample_rate_hz, std::uint32_t oversampling)
+	// `bus_count` mono output buses, from 1 to `max_buses`.
+	EMSCRIPTEN_KEEPALIVE int
+	gjs_create(std::uint32_t sample_rate_hz, std::uint32_t oversampling, std::uint32_t bus_count)
 	{
-		return engine.create(sample_rate_hz, oversampling) ? 0 : glirps_js::result_invalid;
+		return engine.create(sample_rate_hz, oversampling, bus_count) ? 0 : glirps_js::result_invalid;
 	}
+
+	EMSCRIPTEN_KEEPALIVE std::uint32_t gjs_bus_count() { return engine.busCount(); }
 
 	EMSCRIPTEN_KEEPALIVE double* gjs_scratch() { return scratch.data(); }
 
@@ -48,13 +53,17 @@ extern "C"
 	// `controls` is the image of the live controls that apply from the start,
 	// in the layout of `Layout.hpp`: the control scratch buffer, or any other
 	// array of `controls_size` numbers.
-	EMSCRIPTEN_KEEPALIVE int
-	gjs_start(std::uint32_t program_id, std::uint32_t seed_low, std::uint32_t seed_high, const double* controls)
+	// The sound is heard on bus `bus`, from 0 to `gjs_bus_count() - 1`.
+	EMSCRIPTEN_KEEPALIVE int gjs_start(std::uint32_t program_id,
+		std::uint32_t seed_low,
+		std::uint32_t seed_high,
+		std::uint32_t bus,
+		const double* controls)
 	{
 		glirps::ControlParams params;
 		if (!glirps_js::readControls(std::span<const double>(controls, glirps_js::controls_size), params))
 			return glirps_js::result_invalid;
-		return engine.start(program_id, (static_cast<std::uint64_t>(seed_high) << 32U) | seed_low, params);
+		return engine.start(program_id, (static_cast<std::uint64_t>(seed_high) << 32U) | seed_low, bus, params);
 	}
 
 	// `controls` is as for `gjs_start`; its reset flags restore controls.
@@ -77,10 +86,11 @@ extern "C"
 
 	EMSCRIPTEN_KEEPALIVE int gjs_take_ended() { return engine.takeEnded(); }
 
-	// Renders one sub-block and returns the samples.
+	// Renders one sub-block and returns the samples: `sub_block_frame_count *
+	// gjs_bus_count()` floats, interleaved by frame.
 	EMSCRIPTEN_KEEPALIVE const float* gjs_render()
 	{
-		engine.render(output);
+		engine.render(std::span<float>(output.data(), glirps::sub_block_frame_count * engine.busCount()));
 		return output.data();
 	}
 }
