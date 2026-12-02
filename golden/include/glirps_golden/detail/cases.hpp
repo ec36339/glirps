@@ -39,7 +39,7 @@ namespace glirps::golden::detail
 		std::uint64_t seed = 1;
 		std::uint32_t onset_delay_base_ticks = 0;
 		std::uint32_t tick_multiplier = 1;
-		bool envelope_rate_counter_delay = false;
+		bool enable_sid_adsr_delay_bug = false;
 		std::uint64_t expected_hash = 0;
 	};
 
@@ -107,9 +107,9 @@ namespace glirps::golden::detail
 			.expected_hash = 0x211e0772c214e5e9ULL},
 		// A voice retriggered by its gate table after a slow release, with the
 		// reference chip's ADSR delay bug.
-		CaseSpec{.name = "envelope_rate_counter_delay",
+		CaseSpec{.name = "sid_adsr_delay_bug",
 			.feature = Feature::gate_retrigger,
-			.envelope_rate_counter_delay = true,
+			.enable_sid_adsr_delay_bug = true,
 			.expected_hash = 0xea17c16be756f259ULL},
 	};
 }

@@ -34,7 +34,7 @@ export type SteppingMode = (typeof steppingModes)[number];
 export interface SoundProgram {
 	/**
 	 * The version of this format, 1 or 2. Missing means 1. Version 2 adds
-	 * `grit.envelopeRateCounterDelay`. A program of either version is read the
+	 * `grit.enableSidAdsrDelayBug`. A program of either version is read the
 	 * same way.
 	 */
 	readonly formatVersion?: 1 | 2;
@@ -102,12 +102,12 @@ export interface GritProfile {
 	/** The resolution of each parameter. */
 	readonly bitDepths?: BitDepths;
 	/**
-	 * Whether the envelopes reproduce the reference chip's ADSR delay bug: a
+	 * Whether the envelopes simulate the reference chip's ADSR delay bug: a
 	 * gate on or off can hold a voice's level for up to about 33 ms, typically
 	 * a new note after a slow release. The grit scale does not affect it. New
 	 * in format version 2. Default false.
 	 */
-	readonly envelopeRateCounterDelay?: boolean;
+	readonly enableSidAdsrDelayBug?: boolean;
 }
 
 /** Quantization resolutions in bits, integers from 1 to 24. */

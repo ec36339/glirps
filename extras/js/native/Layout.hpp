@@ -16,7 +16,7 @@ namespace glirps_js
 	// Header: voice count, base semitone, base cents, release subtick (0 for a
 	// held sound), output gain; tick multiplier, stepping mode, and the bit
 	// depths of pitch, pulse width, cutoff, resonance, and gain, and the
-	// envelope rate counter delay; filter mode bits, cutoff, resonance,
+	// SID ADSR delay bug flag; filter mode bits, cutoff, resonance,
 	// saturation; scale degree count.
 	inline constexpr std::uint32_t program_header_size = 18;
 	inline constexpr std::uint32_t program_max_scale_size = 12;

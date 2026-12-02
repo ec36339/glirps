@@ -60,7 +60,7 @@ namespace glirps::golden::detail
 	{
 		SoundProgram& program = storage.program;
 		program.grit.tick_multiplier = golden.tick_multiplier;
-		program.grit.envelope_rate_counter_delay = golden.envelope_rate_counter_delay;
+		program.grit.enable_sid_adsr_delay_bug = golden.enable_sid_adsr_delay_bug;
 		program.base_pitch = Pitch{.semitone = 45, .cents = 7};
 		program.gate.has_release_subtick = true;
 		program.gate.release_subtick = release_base_tick * subticks_per_base_tick;

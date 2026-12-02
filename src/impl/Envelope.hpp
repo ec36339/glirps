@@ -8,10 +8,11 @@
 namespace glirps::impl
 {
 	// The sixteen attack durations of the reference chip, exposed as named
-	// presets: Table 2, "Envelope Rates", on page 5 of the MOS 6581 SID
-	// datasheet, copied as printed. Decay and release are exactly three times
-	// the attack entry of the same index, as in the datasheet's decay/release
-	// column.
+	// presets: Table 2, "Envelope Rates", on page 5 of MOS Technology's
+	// "6581 Sound Interface Device (SID)" preliminary data sheet, dated
+	// October 1982, copied as printed. Decay and release are exactly three
+	// times the attack entry of the same index, as in the datasheet's
+	// decay/release column.
 	//
 	// The datasheet gives the times for a nominal 1.0 MHz clock. A PAL machine
 	// (0.985 MHz) is about 1.5% slower and an NTSC one (1.023 MHz) about 2.2%

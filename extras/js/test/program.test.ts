@@ -48,7 +48,7 @@ describe('checkProgram', () => {
 				cutoffBits: 11,
 				resonanceBits: 4,
 				gainBits: 4,
-				envelopeRateCounterDelay: false,
+				enableSidAdsrDelayBug: false,
 			},
 			filter: { modes: 1, cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 			scale: [],
@@ -255,14 +255,14 @@ describe('checkProgram', () => {
 		}
 	});
 
-	test('takes the envelope rate counter delay', () => {
-		const delay = (grit: object) => checkProgram(withVoice({}, grit)).grit.envelopeRateCounterDelay;
+	test('takes the SID ADSR delay bug setting', () => {
+		const delay = (grit: object) => checkProgram(withVoice({}, grit)).grit.enableSidAdsrDelayBug;
 		assert.equal(delay({}), false);
-		assert.equal(delay({ envelopeRateCounterDelay: true }), true);
-		assert.equal(delay({ envelopeRateCounterDelay: false }), false);
+		assert.equal(delay({ enableSidAdsrDelayBug: true }), true);
+		assert.equal(delay({ enableSidAdsrDelayBug: false }), false);
 		for (const bad of [0, 1, 'true', null]) {
-			assert.deepEqual(errorsOf(withVoice({}, { envelopeRateCounterDelay: bad })),
-				['grit.envelopeRateCounterDelay: must be true or false']);
+			assert.deepEqual(errorsOf(withVoice({}, { enableSidAdsrDelayBug: bad })),
+				['grit.enableSidAdsrDelayBug: must be true or false']);
 		}
 	});
 

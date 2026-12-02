@@ -56,17 +56,17 @@ TEST(GoldenProgramTests, Render_AllPrograms_AreAudibleAndDistinct)
 	EXPECT_EQ(hashes.size(), glirps::golden::detail::case_specs.size());
 }
 
-// Guards the rate counter delay case: its retriggers must hit the delay, or it
+// Guards the SID ADSR delay bug case: its retriggers must hit the delay, or it
 // would render the same as without it. Platform-independent.
-TEST(GoldenProgramTests, Render_EnvelopeRateCounterDelayCase_DiffersWithoutTheDelay)
+TEST(GoldenProgramTests, Render_SidAdsrDelayBugCase_DiffersWithoutTheBug)
 {
 	// ARRANGE
 	const auto& specs = glirps::golden::detail::case_specs;
 	const auto with_delay
-		= std::ranges::find(specs, "envelope_rate_counter_delay", &glirps::golden::detail::CaseSpec::name);
+		= std::ranges::find(specs, "sid_adsr_delay_bug", &glirps::golden::detail::CaseSpec::name);
 	ASSERT_NE(with_delay, specs.end());
 	glirps::golden::detail::CaseSpec without_delay = *with_delay;
-	without_delay.envelope_rate_counter_delay = false;
+	without_delay.enable_sid_adsr_delay_bug = false;
 
 	// ACT
 	const auto samples_with_delay = glirps::golden::detail::renderCase(*with_delay);

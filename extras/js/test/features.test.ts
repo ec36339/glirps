@@ -257,7 +257,7 @@ describe('grit', () => {
 		near((await level(0.5, fine)) / (await level(0.25, fine)), 2, 0.001);
 	});
 
-	test('the envelope rate counter delay holds a new note after a slow release', async () => {
+	test('the SID ADSR delay bug holds a new note after a slow release', async () => {
 		// The gate closes at 0.2 s and opens again at 0.4 s. The release is not
 		// a whole number of its periods long, so the chip's counter is past the
 		// attack's short period when the gate opens.
@@ -267,8 +267,8 @@ describe('grit', () => {
 			grit,
 		});
 		const usual = await render(program());
-		assert.deepEqual(await render(program({ envelopeRateCounterDelay: false })), usual);
-		const delayed = await render(program({ envelopeRateCounterDelay: true }));
+		assert.deepEqual(await render(program({ enableSidAdsrDelayBug: false })), usual);
+		const delayed = await render(program({ enableSidAdsrDelayBug: true }));
 		// Until the new note, nothing differs.
 		assert.deepEqual(between(delayed, 0, 0.39), between(usual, 0, 0.39));
 		// Then the level holds, while it rises without the delay.

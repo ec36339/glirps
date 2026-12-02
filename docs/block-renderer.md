@@ -55,7 +55,7 @@ The block's `target` field names a synth instance and is not used here. A block 
 
 ## Envelope presets
 
-`blockRendererSetVoiceEnvelope` takes three indices, 0 to 15, for attack, decay, and release. They select from 16 presets: the envelope rates of the reference chip, from Table 2 of the MOS 6581 datasheet. The attack time is the time to reach 99% of full level, as for `EnvelopeSpec::attack_seconds`. The decay and release times of an index are three times its attack time.
+`blockRendererSetVoiceEnvelope` takes three indices, 0 to 15, for attack, decay, and release. They select from 16 presets: the envelope rates of the reference chip, from Table 2 of the MOS 6581 datasheet.[^6581-datasheet] The attack time is the time to reach 99% of full level, as for `EnvelopeSpec::attack_seconds`. The decay and release times of an index are three times its attack time.
 
 | Index | Attack | Decay and release | Index | Attack | Decay and release |
 | --- | --- | --- | --- | --- | --- |
@@ -87,3 +87,5 @@ A block renderer belongs to one thread at a time. See the [block renderer API re
 ## Renderer determinism
 
 Noise is the only random source. It comes from each voice's seed, so the same calls with the same seeds produce the same samples in one process, as for [the synth](INDEX.md#determinism).
+
+[^6581-datasheet]: MOS Technology, Inc., *6581 Sound Interface Device (SID)*, preliminary data sheet, Commodore Semiconductor Group, Norristown, PA, October 1982 (dated 10/82), 12 pages. Table 2, "Envelope Rates", page 5. A scan is in `6581.zip` in the Commodore chip documentation archive at zimmers.net: <https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip>.

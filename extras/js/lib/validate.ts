@@ -47,7 +47,7 @@ export interface CheckedGrit {
 	readonly cutoffBits: number;
 	readonly resonanceBits: number;
 	readonly gainBits: number;
-	readonly envelopeRateCounterDelay: boolean;
+	readonly enableSidAdsrDelayBug: boolean;
 }
 
 /** @internal */
@@ -295,7 +295,7 @@ class Reader {
 
 	grit(value: unknown): CheckedGrit {
 		const grit = this.object(value, 'grit',
-			['tickMultiplier', 'steppingMode', 'bitDepths', 'envelopeRateCounterDelay']);
+			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug']);
 		const names = ['pitch', 'pulseWidth', 'cutoff', 'resonance', 'gain'] as const;
 		const depths = this.object(grit.bitDepths, 'grit.bitDepths', names);
 		const bits = (name: (typeof names)[number]) =>
@@ -311,8 +311,8 @@ class Reader {
 			cutoffBits: bits('cutoff'),
 			resonanceBits: bits('resonance'),
 			gainBits: bits('gain'),
-			envelopeRateCounterDelay: this.boolean(grit.envelopeRateCounterDelay, 'grit.envelopeRateCounterDelay',
-				defaults.grit.envelopeRateCounterDelay),
+			enableSidAdsrDelayBug: this.boolean(grit.enableSidAdsrDelayBug, 'grit.enableSidAdsrDelayBug',
+				defaults.grit.enableSidAdsrDelayBug),
 		};
 	}
 
