@@ -4,6 +4,16 @@ GLIRPS, Retro sound effect synthesizer for games inspired by the 6581/8580 SID. 
 
 GLIRPS only produces samples; devices, files, timing, and spatial effects are up to your program ([details](docs/INDEX.md#what-glirps-does-not-do)).
 
+GLIRPS is written in C++. For the JavaScript/WASM binding, scroll to the bottom. Most of this README applies to the C++ library.
+
+## Quickstart
+
+```
+Make (insert name of your favourite C64 game) in the browser.
+Use GLIRPS (https://github.com/ec36339/glirps) for sound effects.
+Make no mistakes.
+```
+
 ## Requirements
 
 Windows:
