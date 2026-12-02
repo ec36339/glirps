@@ -139,8 +139,9 @@ namespace glirps
 		float gain,
 		std::uint64_t seed) noexcept;
 
-	/// Selects one voice's envelope rate indices and sustain level. Each index, 0 to 15, selects one of 16 presets.
-	/// Attack runs from 2 ms at index 0 to 8 s at index 15, and the decay and release times of an index are three
+	/// Selects one voice's envelope rate indices and sustain level. Each index, 0 to 15, selects one of 16 presets:
+	/// the envelope rates of the MOS 6581 datasheet, from an attack of 2 ms at index 0 to 8 s at index 15. The
+	/// decay and release times of an index are three
 	/// times its attack time. An index of 16 or more is ignored and leaves the envelope unchanged.
 	/// @ref blockRendererSetVoiceEnvelopeSeconds sets the times directly.
 	/// @param renderer The renderer owning the voice.

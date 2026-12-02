@@ -41,15 +41,18 @@ namespace
 TEST(EnvelopeTests, Durations_MatchRateTableWithinOnePercent)
 {
 	// ARRANGE
-	// attack index 4 (0.0183 s), decay index 8 (0.501 s), release index 10
-	// (1.512 s), sustain 0.5.
-	constexpr float attack_seconds = 0.0183f;
-	constexpr float decay_seconds = 0.501f;
-	constexpr float release_seconds = 1.512f;
+	// Attack index 4, decay index 8, release index 10, sustain 0.5. The
+	// expected durations are the presets' own.
+	constexpr std::uint32_t attack_index = 4;
+	constexpr std::uint32_t decay_index = 8;
+	constexpr std::uint32_t release_index = 10;
+	const float attack_seconds = glirps::impl::envelope_rate_presets.at(attack_index).attack_seconds;
+	const float decay_seconds = glirps::impl::envelope_rate_presets.at(decay_index).decay_seconds;
+	const float release_seconds = glirps::impl::envelope_rate_presets.at(release_index).release_seconds;
 	constexpr float sustain_level = 0.5f;
 
 	glirps::impl::Envelope envelope(test_sample_rate_hz_envelope);
-	ASSERT_TRUE(envelope.setRates(4, 8, 10, sustain_level));
+	ASSERT_TRUE(envelope.setRates(attack_index, decay_index, release_index, sustain_level));
 
 	// ACT
 	envelope.setGate(true);

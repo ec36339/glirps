@@ -55,5 +55,15 @@ namespace glirps
 		SteppingMode stepping_mode = SteppingMode::truncate;
 		/// The quantization resolution of each parameter class.
 		BitDepths bit_depths;
+		/// Whether the envelopes simulate the reference chip's ADSR delay bug.
+		/// This is a bug of the chip, not of GLIRPS, and it is off by default.
+		/// The chip's 15-bit rate counter is never reset. When a voice's gate
+		/// turns on or off with the counter already past the new phase's rate
+		/// period, the counter runs on until it wraps, and the envelope holds its
+		/// level for up to about 33 ms. A typical case is a new note after a slow
+		/// release. The periods are derived from the envelope times. The grit
+		/// scale does not affect this setting. False leaves the envelopes
+		/// unchanged.
+		bool enable_sid_adsr_delay_bug = false;
 	};
 }

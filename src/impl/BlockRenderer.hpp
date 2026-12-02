@@ -84,6 +84,10 @@ namespace glirps::impl
 			float release_seconds,
 			float sustain_level) noexcept;
 
+		// Turns one voice's envelope rate counter delay on or off. See
+		// `GritProfile::enable_sid_adsr_delay_bug`. `resetState` turns it off.
+		void setVoiceEnvelopeRateCounterDelay(std::uint32_t voice_index, bool enabled) noexcept;
+
 		// Gates one voice's envelope.
 		void setGate(std::uint32_t voice_index, bool gate_on) noexcept;
 

@@ -1092,6 +1092,7 @@ namespace glirps::impl
 				clampToRange(voice.envelope.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
 				clampToRange(voice.envelope.release_seconds, fall_seconds_floor, fall_seconds_ceiling),
 				clampToRange(voice.envelope.sustain_level, sustain_level_floor, sustain_level_ceiling));
+			render_slot.renderer->setVoiceEnvelopeRateCounterDelay(i, program.grit.enable_sid_adsr_delay_bug);
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
 			render_slot.renderer->seedVoiceNoise(i, instance_seed);

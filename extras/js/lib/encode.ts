@@ -33,6 +33,7 @@ export function encodeProgram(program: CheckedProgram): Float64Array {
 		program.voices.length, program.semitone, program.cents, program.releaseSubtick, program.outputGain,
 		grit.tickMultiplier, grit.steppingMode,
 		grit.pitchBits, grit.pulseWidthBits, grit.cutoffBits, grit.resonanceBits, grit.gainBits,
+		Number(grit.enableSidAdsrDelayBug),
 		filter.modes, filter.cutoffHz, filter.resonanceQ, filter.saturation,
 		program.scale.length, ...program.scale,
 		...program.voices.flatMap(encodeVoice),
