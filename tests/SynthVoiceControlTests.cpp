@@ -1458,3 +1458,62 @@ TEST(SynthVoiceControlTests, Render_RoutingOnWithoutSource_ChangesNothing)
 	// ASSERT
 	EXPECT_EQ(forced_output, plain_output);
 }
+
+// An attack time change while the attack runs goes on from the level reached,
+// so a shortened attack reaches full level while the unchanged one is still
+// rising.
+TEST(SynthVoiceControlTests, Render_AttackTimeChangeDuringAttack_ReachesFullLevelSooner)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	static_cast<void>(makeSustainedProgram(storage));
+	storage.voice_storage.front().envelope = glirps::EnvelopeSpec{.attack_seconds = 2.0f,
+		.decay_seconds = 0.006f,
+		.sustain_level = 1.0f,
+		.release_seconds = 0.006f};
+	const glirps::SoundProgram program = storage.program;
+	const StartedInstance unchanged(program);
+	const StartedInstance shortened(program);
+	static_cast<void>(renderTickSamples(unchanged, 2));
+	static_cast<void>(renderTickSamples(shortened, 2));
+
+	// ACT: the control applies from the next evaluated tick, so skip it.
+	shortened.update(
+		voiceParams(0, envelopeControl(glirps::VoiceControlFlag::attack_seconds, {.attack_seconds = 0.002f})));
+	static_cast<void>(renderTickSamples(unchanged, 1));
+	static_cast<void>(renderTickSamples(shortened, 1));
+	const float rising = peakOf(renderTickSamples(unchanged, 3));
+	const float reached = peakOf(renderTickSamples(shortened, 3));
+
+	// ASSERT
+	EXPECT_GT(reached, 0.1f);
+	EXPECT_LT(rising, reached * 0.2f);
+}
+
+// A decay time change while the level decays goes on from the level reached,
+// so a shortened decay settles at the sustain level while the unchanged one is
+// still falling.
+TEST(SynthVoiceControlTests, Render_DecayTimeChangeDuringDecay_SettlesAtSustainSooner)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	static_cast<void>(makeDecayingProgram(storage, false));
+	storage.voice_storage.front().envelope.decay_seconds = 8.0f;
+	const glirps::SoundProgram program = storage.program;
+	const StartedInstance unchanged(program);
+	const StartedInstance shortened(program);
+	static_cast<void>(renderTickSamples(unchanged, 3));
+	static_cast<void>(renderTickSamples(shortened, 3));
+
+	// ACT: the control applies from the next evaluated tick, so skip it.
+	shortened.update(
+		voiceParams(0, envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.decay_seconds = 0.006f})));
+	static_cast<void>(renderTickSamples(unchanged, 1));
+	static_cast<void>(renderTickSamples(shortened, 1));
+	const float falling = peakOf(renderTickSamples(unchanged, 4));
+	const float settled = peakOf(renderTickSamples(shortened, 4));
+
+	// ASSERT
+	EXPECT_GT(settled, 0.02f);
+	EXPECT_LT(settled, falling * 0.6f);
+}

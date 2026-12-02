@@ -429,6 +429,21 @@ describe('envelope controls', () => {
 		}
 	});
 
+	test('attack, decay, sustain and release together, on a sound that plays', async () => {
+		const slow = envelope({ attackSeconds: 1, decaySeconds: 1, releaseSeconds: 1 });
+		const { sound, next, close } = await playing(slow);
+		await next(0.2, 0);
+		sound.updateControls({ voices: [{ attackSeconds: 0.002, decaySeconds: 0.02, sustainLevel: 0.4,
+			releaseSeconds: 0.01 }] });
+		const settled = rms(await next(0.6, 0.4));
+		const full = rms(between((await play(envelope())).samples, 0.1, 0.5));
+		near(settled, full * 0.5, full * 0.05);
+		sound.setGate(false);
+		await next(0.1, 0);
+		assert.ok(silent(await next(0.2, 0.1)), 'the new release time');
+		close();
+	});
+
 	test('keep the controls of a sound that has yet to start', async () => {
 		const full = rms(between((await play(envelope())).samples, 0.1, 0.5));
 		const { context, synth, sound, warnings } = await (async () => {
