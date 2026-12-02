@@ -41,10 +41,30 @@ const gritty: SoundProgram = {
 
 // Print them again with GLIRPS_PRINT_GOLDEN=1.
 const cases: readonly Case[] = [
-	{ name: 'one pulse sound', sounds: [{ program: pulse, seed: 0 }], seconds: 0.6, sha256: '876fb00671805b5d262b866b4010907bfc69eaa088e6005c370fd2923f889d8d' },
-	{ name: 'a chord with a filter', sounds: [{ program: chord, seed: 1 }], seconds: 0.8, sha256: 'aadb9769e08f4dc08340f5e6e998a055c943bb842ee798e2f311154e85317e33' },
-	{ name: 'noise, whose seed matters', sounds: [{ program: noise, seed: 7 }], seconds: 0.5, sha256: '18a33f452c174f7b4d0ad94e4164a7f7c70c7d500c3dac99efb0066db959b53f' },
-	{ name: 'a gritty sound with a slow attack', sounds: [{ program: gritty, seed: 3 }], seconds: 0.9, sha256: 'a38b90f62efdf428b7c9aa9b14f62a4c642203f7b7779d9cabbe5a276a56d604' },
+	{
+		name: 'one pulse sound',
+		sounds: [{ program: pulse, seed: 0 }],
+		seconds: 0.6,
+		sha256: '876fb00671805b5d262b866b4010907bfc69eaa088e6005c370fd2923f889d8d',
+	},
+	{
+		name: 'a chord with a filter',
+		sounds: [{ program: chord, seed: 1 }],
+		seconds: 0.8,
+		sha256: 'aadb9769e08f4dc08340f5e6e998a055c943bb842ee798e2f311154e85317e33',
+	},
+	{
+		name: 'noise, whose seed matters',
+		sounds: [{ program: noise, seed: 7 }],
+		seconds: 0.5,
+		sha256: '18a33f452c174f7b4d0ad94e4164a7f7c70c7d500c3dac99efb0066db959b53f',
+	},
+	{
+		name: 'a gritty sound with a slow attack',
+		sounds: [{ program: gritty, seed: 3 }],
+		seconds: 0.9,
+		sha256: 'a38b90f62efdf428b7c9aa9b14f62a4c642203f7b7779d9cabbe5a276a56d604',
+	},
 	{
 		name: 'four sounds at once, some scheduled',
 		sounds: [
