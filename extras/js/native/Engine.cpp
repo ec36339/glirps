@@ -15,6 +15,45 @@ namespace glirps_js
 			return error == glirps::StartError::chip_instances_exhausted
 				|| error == glirps::StartError::voices_exhausted;
 		}
+
+		// Applies `update` to the controls that wait for a sound to start, as
+		// `synthUpdateControlParams` applies it to a started sound: flagged
+		// values replace the waiting ones, and a reset, which wins over a flag,
+		// returns a control to the program's own value. The flags of `waiting`
+		// then name the controls that have a value to start with.
+		void mergeControls(glirps::ControlParams& waiting, const glirps::ControlParams& update)
+		{
+			waiting.flags |= update.flags;
+			if ((update.flags & glirps::ControlFlag::pitch_cents) != 0)
+				waiting.pitch_cents = update.pitch_cents;
+			if ((update.flags & glirps::ControlFlag::cutoff_hz) != 0)
+				waiting.cutoff_hz = update.cutoff_hz;
+			if ((update.flags & glirps::ControlFlag::gain_multiplier) != 0)
+				waiting.gain_multiplier = update.gain_multiplier;
+			if ((update.flags & glirps::ControlFlag::resonance_q) != 0)
+				waiting.resonance_q = update.resonance_q;
+			if ((update.flags & glirps::ControlFlag::filter_modes) != 0)
+				waiting.filter_modes = update.filter_modes;
+			waiting.flags &= ~update.reset_flags;
+
+			for (std::size_t i = 0; i < waiting.voices.size(); ++i)
+			{
+				glirps::VoiceControl& voice = waiting.voices.at(i);
+				const glirps::VoiceControl& change = update.voices.at(i);
+				voice.flags |= change.flags;
+				if ((change.flags & glirps::VoiceControlFlag::pitch_cents) != 0)
+					voice.pitch_cents = change.pitch_cents;
+				if ((change.flags & glirps::VoiceControlFlag::pulse_width) != 0)
+					voice.pulse_width = change.pulse_width;
+				if ((change.flags & glirps::VoiceControlFlag::gain_multiplier) != 0)
+					voice.gain_multiplier = change.gain_multiplier;
+				if ((change.flags & glirps::VoiceControlFlag::waveform) != 0)
+					voice.waveform = change.waveform;
+				if ((change.flags & glirps::VoiceControlFlag::bypass_filter) != 0)
+					voice.bypass_filter = change.bypass_filter;
+				voice.flags &= ~change.reset_flags;
+			}
+		}
 	}
 
 	bool Engine::create(std::uint32_t sample_rate_hz, std::uint32_t oversampling)
@@ -113,15 +152,7 @@ namespace glirps_js
 			return true;
 		}
 		// Kept until the start, which has nothing to restore.
-		glirps::ControlParams& waiting = sound->waiting_controls;
-		waiting.flags |= controls.flags;
-		if ((controls.flags & glirps::ControlFlag::pitch_cents) != 0)
-			waiting.pitch_cents = controls.pitch_cents;
-		if ((controls.flags & glirps::ControlFlag::cutoff_hz) != 0)
-			waiting.cutoff_hz = controls.cutoff_hz;
-		if ((controls.flags & glirps::ControlFlag::gain_multiplier) != 0)
-			waiting.gain_multiplier = controls.gain_multiplier;
-		waiting.flags &= ~controls.reset_flags;
+		mergeControls(sound->waiting_controls, controls);
 		return true;
 	}
 

@@ -5,6 +5,7 @@ import createEngineModule, { type EngineModule } from './glirps-engine.mjs';
 import {
 	engineFull,
 	processorName,
+	type ControlImage,
 	type FromWorklet,
 	type SoundCommand,
 	type Stats,
@@ -194,14 +195,10 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		const token = this.#tokens.get(command.sound);
 		if (token === undefined) return;
 		switch (command.type) {
-			case 'updateControls': {
-				const { flags, pitchCents, cutoffHz, gainMultiplier } = command.controls;
-				this.#expect(engine._gjs_update_controls(token, flags, 0, pitchCents, cutoffHz, gainMultiplier),
-					'updateControls');
-				break;
-			}
+			case 'updateControls':
 			case 'resetControls':
-				this.#expect(engine._gjs_update_controls(token, 0, command.flags, 0, 0, 0), 'resetControls');
+				this.#expect(engine._gjs_update_controls(token, this.#writeControls(engine, command.controls)),
+					command.type);
 				break;
 			case 'setGate':
 				this.#expect(engine._gjs_set_gate(token, command.on ? 1 : 0), 'setGate');
@@ -213,10 +210,16 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		}
 	}
 
+	/** Writes the image into the engine's memory and returns where it is. */
+	#writeControls(engine: EngineModule, image: ControlImage): number {
+		const address = engine._gjs_control_scratch();
+		engine.HEAPF64.set(image, address >> 3);
+		return address;
+	}
+
 	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>): void {
-		const { flags, pitchCents, cutoffHz, gainMultiplier } = command.controls;
 		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh,
-			flags, pitchCents, cutoffHz, gainMultiplier);
+			this.#writeControls(engine, command.controls));
 		if (token > 0) {
 			this.#tokens.set(command.sound, token);
 			this.#sounds.set(token, command.sound);

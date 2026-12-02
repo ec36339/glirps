@@ -25,7 +25,7 @@ export type LimitName =
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
 	| 'scaleDegree' | 'scaleLength'
-	| 'oversampling' | 'pitchCentsControl' | 'gainMultiplier' | 'gritScale';
+	| 'oversampling' | 'pitchCentsControl' | 'pulseWidthOffset' | 'gainMultiplier' | 'gritScale';
 
 function frozen<T extends object>(object: T): T {
 	for (const value of Object.values(object)) {
@@ -48,14 +48,15 @@ const range = (min: number, max: number): ValueRange => ({ min, max });
  *   delta.
  * - `voiceGain`: also the values of a gain table.
  * - `cutoffHz`: also the values of a cutoff table, and the live cutoff.
- * - `resonanceQ`: also the values of a resonance table.
+ * - `resonanceQ`: also the values of a resonance table, and the live resonance.
  * - `arpeggio`, `pitchOffset`, `pitchSlide`, and `pulseWidthDelta`: the values
  *   of the table of the same name.
  * - `subtick`: the time of a voice, a segment, or a loop.
  * - `valuesPerTable`: counted over all segments of a table.
  * - `scaleLength`: the number of degrees in `scale`.
- * - `pitchCentsControl`, `gainMultiplier`, and `gritScale`: the live pitch and
- *   gain controls, and the grit scale.
+ * - `pitchCentsControl`, `pulseWidthOffset`, `gainMultiplier`, and
+ *   `gritScale`: the live pitch, pulse width, and gain controls, of the sound
+ *   and of each of its voices, and the grit scale.
  *
  * `tick`, `releaseTick`, and `intervalTicks` are the same ranges in base ticks,
  * for the deprecated fields named in ticks.
@@ -99,6 +100,7 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	scaleLength: range(0, 12),
 	oversampling: range(1, 16),
 	pitchCentsControl: range(-4800, 4800),
+	pulseWidthOffset: range(-1, 1),
 	gainMultiplier: range(0, 4),
 	gritScale: range(0, 1),
 });

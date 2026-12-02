@@ -7,15 +7,20 @@ export const processorName = 'glirps';
 export const engineFull = -2;
 
 /** The engine's bits for the live controls, as in `glirps::ControlFlag`. */
-export const controlFlags = { pitchCents: 1, cutoffHz: 2, gainMultiplier: 4 } as const;
+export const controlFlags = {
+	pitchCents: 1, cutoffHz: 2, gainMultiplier: 4, resonanceQ: 8, filterModes: 16,
+} as const;
 
-/** Live controls. A value counts only if its bit is in `flags`. */
-export interface ControlValues {
-	readonly flags: number;
-	readonly pitchCents: number;
-	readonly cutoffHz: number;
-	readonly gainMultiplier: number;
-}
+/** The engine's bits for a voice's live controls, as in `glirps::VoiceControlFlag`. */
+export const voiceControlFlags = {
+	pitchCents: 1, pulseWidth: 2, gainMultiplier: 4, waveform: 8, bypassFilter: 16,
+} as const;
+
+/**
+ * The live controls of a call in the flat form that the engine reads, whose
+ * layout `native/Layout.hpp` describes. For a reset, only its reset flags count.
+ */
+export type ControlImage = Float64Array;
 
 export interface Stats {
 	readonly peak: number;
@@ -30,9 +35,9 @@ export interface Stats {
  */
 export type SoundCommand = { readonly sound: number; readonly at?: number } & (
 	| { readonly type: 'start'; readonly program: number; readonly seedLow: number; readonly seedHigh: number;
-		readonly controls: ControlValues }
-	| { readonly type: 'updateControls'; readonly controls: ControlValues }
-	| { readonly type: 'resetControls'; readonly flags: number }
+		readonly controls: ControlImage }
+	| { readonly type: 'updateControls'; readonly controls: ControlImage }
+	| { readonly type: 'resetControls'; readonly controls: ControlImage }
 	| { readonly type: 'setGate'; readonly on: boolean }
 	| { readonly type: 'stop' }
 );
