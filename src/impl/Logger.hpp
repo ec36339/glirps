@@ -2,9 +2,13 @@
 
 #include "glirps/Environment.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
+#include <initializer_list>
+#include <span>
+#include <string_view>
 #include <utility>
 
 namespace glirps::impl
@@ -12,6 +16,10 @@ namespace glirps::impl
 	// Capacity of the stack buffer a message is formatted into, including the
 	// zero terminator. A longer message is truncated.
 	inline constexpr std::size_t log_buffer_size = 256;
+
+	// Starts the message reported in place of one that cannot be formatted,
+	// followed by its format string.
+	inline constexpr std::string_view unformatted_log_prefix = "Unformatted log message: ";
 
 	// A copy of the consumer's log callback. Without one, every message is
 	// dropped.
@@ -34,9 +42,10 @@ namespace glirps::impl
 
 		// Formats and reports one message. Returns before formatting when
 		// `severity` is disabled. Formats into a stack buffer and allocates nothing.
-		// A message that cannot be formatted is dropped. As the format string is
-		// checked at compile time, only a width or precision argument out of
-		// range can make formatting fail.
+		// A message that cannot be formatted is reported as
+		// `unformatted_log_prefix` followed by its format string. As the format
+		// string is checked at compile time, only a width or precision argument
+		// out of range can make formatting fail.
 		template<typename... Args>
 		void log(LogSeverity severity, std::format_string<Args...> format, Args&&... args) const noexcept
 		{
@@ -53,12 +62,30 @@ namespace glirps::impl
 			}
 			catch (...)
 			{
-				return;
+				length = writeUnformatted(buffer, format.get());
 			}
 			callbacks_.log(callbacks_.context, severity, buffer.data(), length);
 		}
 
 	private:
+		// Writes `unformatted_log_prefix` and `format` into `buffer`, truncated
+		// and terminated as a formatted message is. Returns the length.
+		// NOLINTNEXTLINE(bugprone-exception-escape): `length` stays below the size of `buffer`.
+		static std::size_t writeUnformatted(std::array<char, log_buffer_size>& buffer, std::string_view format) noexcept
+		{
+			std::size_t length = 0;
+			for (const std::string_view part : {unformatted_log_prefix, format})
+			{
+				const std::size_t count = std::min(part.size(), log_buffer_size - 1 - length);
+				std::ranges::copy_n(part.begin(),
+					static_cast<std::ptrdiff_t>(count),
+					std::span(buffer).subspan(length).begin());
+				length += count;
+			}
+			buffer.at(length) = '\0';
+			return length;
+		}
+
 		LogCallbacks callbacks_;
 	};
 }
