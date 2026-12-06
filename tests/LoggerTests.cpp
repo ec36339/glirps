@@ -112,6 +112,45 @@ TEST(LoggerTests, Log_MessageLongerThanBuffer_IsTruncatedAndTerminated)
 	EXPECT_TRUE(log.records.front().terminated);
 }
 
+TEST(LoggerTests, Log_FormattingFails_ReportsFormatString)
+{
+	// ARRANGE
+	RecordingLog log;
+	const glirps::Environment environment = log.makeEnvironment(glirps::LogSeverity::debug);
+	const glirps::impl::Logger logger(environment.logger);
+
+	// ACT
+	// A negative width passes the compile-time check and fails at run time.
+	logger.log(glirps::LogSeverity::error, "value {:{}}", 1, -1);
+
+	// ASSERT
+	ASSERT_EQ(log.records.size(), 1U);
+	EXPECT_EQ(log.records.front().message, std::string(glirps::impl::unformatted_log_prefix) + "value {:{}}");
+	EXPECT_TRUE(log.records.front().terminated);
+}
+
+TEST(LoggerTests, Log_FormattingFailsWithLongFormatString_IsTruncatedAndTerminated)
+{
+	// ARRANGE
+	RecordingLog log;
+	const glirps::Environment environment = log.makeEnvironment(glirps::LogSeverity::debug);
+	const glirps::impl::Logger logger(environment.logger);
+
+	// ACT
+	logger.log(glirps::LogSeverity::error,
+		"{:{}} xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+		"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+		"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+		1,
+		-1);
+
+	// ASSERT
+	ASSERT_EQ(log.records.size(), 1U);
+	EXPECT_EQ(log.records.front().message.size(), glirps::impl::log_buffer_size - 1);
+	EXPECT_TRUE(log.records.front().message.starts_with(glirps::impl::unformatted_log_prefix));
+	EXPECT_TRUE(log.records.front().terminated);
+}
+
 TEST(LoggerTests, Log_EnabledMessage_AllocatesNothing)
 {
 	// ARRANGE

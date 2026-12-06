@@ -8,7 +8,7 @@
 namespace hello_wav
 {
 	// Why a WAV file could not be written.
-	enum class WavWriteError
+	enum class WavWriteError : std::uint8_t
 	{
 		// The output file could not be opened for writing.
 		file_open_failed,

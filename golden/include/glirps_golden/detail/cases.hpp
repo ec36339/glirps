@@ -11,7 +11,7 @@
 namespace glirps::golden::detail
 {
 	// Which feature a case adds to the base program.
-	enum class Feature
+	enum class Feature : std::uint8_t
 	{
 		none,
 		ring_modulation,

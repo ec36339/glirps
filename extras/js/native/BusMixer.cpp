@@ -40,11 +40,14 @@ namespace glirps_js
 		BusMixer& mixer = *static_cast<BusMixer*>(context);
 		mixer.output_ = output;
 		mixer.frame_count_ = frame_count;
-		std::fill(output.begin(), output.end(), 0.0F);
+		std::ranges::fill(output, 0.0F);
 	}
 
 	// Adds in the order and layout of the core's default mono mixer, so with one
 	// bus the output is the same, sample for sample.
+	// The synth's slots are those that `configure` counted, and each index is
+	// below the size of the block.
+	// NOLINTNEXTLINE(bugprone-exception-escape)
 	void BusMixer::submitInstance(void* context,
 		glirps::ChipInstanceHandle instance,
 		glirps::shims::Span<const float> mono) noexcept
@@ -54,7 +57,7 @@ namespace glirps_js
 		const std::uint32_t bus = mixer.bus_of_slot_.at(instance.getSlot().get());
 		const std::size_t frames = std::min<std::size_t>(mixer.frame_count_, mono.size());
 		for (std::size_t frame = 0; frame < frames; ++frame)
-			mixer.output_[frame * buses + bus] += mono[frame];
+			mixer.output_.at(frame * buses + bus) += mono.at(frame);
 	}
 
 	void BusMixer::endBlock(void*) noexcept {}

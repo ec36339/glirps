@@ -44,6 +44,7 @@ namespace glirps::impl
 
 		// Recomputes the taps and clears history for a new `output_rate_hz` and
 		// `oversampling_factor`.
+		// NOLINTNEXTLINE(bugprone-exception-escape): only a failed allocation can throw, as documented.
 		void reconfigure(std::uint32_t output_rate_hz, std::uint32_t oversampling_factor) noexcept
 		{
 			output_rate_hz_ = output_rate_hz;
@@ -57,6 +58,7 @@ namespace glirps::impl
 
 		// Feeds one oversampled input sample. Returns the decimated output
 		// every `oversampling_factor` inputs, otherwise no value.
+		// NOLINTNEXTLINE(bugprone-exception-escape): every index is reduced modulo the size.
 		std::optional<float> process(float input) noexcept
 		{
 			history_.at(write_pos_) = input;
@@ -80,10 +82,12 @@ namespace glirps::impl
 		// Group delay in decimated output frames, `(taps - 1) / (2 * factor)`.
 		[[nodiscard]] std::uint32_t getGroupDelayInFrames() const noexcept
 		{
-			return static_cast<std::uint32_t>((taps_.size() - 1) / (2 * oversampling_factor_));
+			return static_cast<std::uint32_t>(
+				(taps_.size() - 1) / (2 * static_cast<std::size_t>(oversampling_factor_)));
 		}
 
 		// Resets for slot reuse.
+		// NOLINTNEXTLINE(bugprone-exception-escape): the size does not change, so nothing is allocated.
 		void reset() noexcept
 		{
 			history_.assign(taps_.size(), 0.0f);
@@ -101,13 +105,20 @@ namespace glirps::impl
 		// derived from the band edges and attenuation rather than chosen
 		// by hand.
 		static constexpr double stopband_db = 80.0;
+		// The stopband begins at the output Nyquist, half the output rate.
+		static constexpr double nyquist_fraction = 0.5;
+		// The transition band is this fraction of the stopband frequency.
+		static constexpr double transition_divisor = 6.0;
 
 		[[nodiscard]] static double getStopbandHz(std::uint32_t output_rate_hz) noexcept
 		{
-			return 0.5 * static_cast<double>(output_rate_hz);
+			return nyquist_fraction * static_cast<double>(output_rate_hz);
 		}
 
-		[[nodiscard]] static double getTransitionHz(double stopband_hz) noexcept { return stopband_hz / 6.0; }
+		[[nodiscard]] static double getTransitionHz(double stopband_hz) noexcept
+		{
+			return stopband_hz / transition_divisor;
+		}
 
 		// Returns the odd Kaiser tap count for `output_rate_hz` generated at
 		// `generation_rate_hz`.

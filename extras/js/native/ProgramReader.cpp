@@ -103,11 +103,22 @@ namespace glirps_js
 			bool ok_ = true;
 		};
 
+		// Reads a set of filter responses, one bit each: bit `i` is entry `i` of
+		// `filterModes` in `lib/program.ts`.
+		glirps::FilterModeSet readFilterModes(Reader& reader)
+		{
+			constexpr std::uint32_t all_filter_modes = 0b1111U;
+			const std::uint32_t modes = reader.within(0, all_filter_modes);
+			const auto has = [modes](std::uint32_t bit) { return ((modes >> bit) & 1U) != 0; };
+			return glirps::FilterModeSet{.lowpass = has(0), .bandpass = has(1), .highpass = has(2), .notch = has(3)};
+		}
+
 		template<typename Row>
 		struct TableStorage
 		{
 			std::vector<glirps::Segment> segments;
 			// Not a vector, because `std::vector<bool>` has no contiguous bools.
+			// NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays): see above.
 			std::unique_ptr<glirps::TableValue<Row>[]> values;
 		};
 
@@ -156,6 +167,7 @@ namespace glirps_js
 
 			auto storage = std::make_shared<TableStorage<Row>>();
 			storage->segments.resize(segment_count);
+			// NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays): see `TableStorage`.
 			storage->values = std::make_unique<glirps::TableValue<Row>[]>(value_count);
 
 			std::uint32_t first_value = 0;
@@ -297,11 +309,7 @@ namespace glirps_js
 		program.grit.enable_sid_adsr_delay_bug = reader.flag();
 		program.grit.enable_sid_sustain_no_rise = reader.flag();
 
-		const std::uint32_t modes = reader.within(0, 15);
-		program.filter.modes = glirps::FilterModeSet{.lowpass = (modes & 1U) != 0,
-			.bandpass = (modes & 2U) != 0,
-			.highpass = (modes & 4U) != 0,
-			.notch = (modes & 8U) != 0};
+		program.filter.modes = readFilterModes(reader);
 		program.filter.cutoff_hz = reader.real();
 		program.filter.resonance_q = reader.real();
 		program.filter.saturation = reader.real();
@@ -335,11 +343,7 @@ namespace glirps_js
 		controls.cutoff_hz = reader.real();
 		controls.gain_multiplier = reader.real();
 		controls.resonance_q = reader.real();
-		const std::uint32_t modes = reader.within(0, 15);
-		controls.filter_modes = glirps::FilterModeSet{.lowpass = (modes & 1U) != 0,
-			.bandpass = (modes & 2U) != 0,
-			.highpass = (modes & 4U) != 0,
-			.notch = (modes & 8U) != 0};
+		controls.filter_modes = readFilterModes(reader);
 
 		for (glirps::VoiceControl& voice : controls.voices)
 		{

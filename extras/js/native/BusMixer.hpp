@@ -23,6 +23,9 @@ namespace glirps_js
 		BusMixer() = default;
 		BusMixer(const BusMixer&) = delete;
 		BusMixer& operator=(const BusMixer&) = delete;
+		BusMixer(BusMixer&&) = delete;
+		BusMixer& operator=(BusMixer&&) = delete;
+		~BusMixer() = default;
 
 		// Sets the number of buses, from 1 to `max_buses`, and the number of
 		// instance slots to track. Fails if the number of buses is out of range.

@@ -5,7 +5,8 @@
 # Usage: check-commit-messages.sh <base>..<head> [text...]
 #
 # Each extra text is checked too. It is meant for text that becomes part of a
-# merge commit message, such as a branch name or a pull request title.
+# merge commit message: the title and description of a pull request. Branch
+# names are not checked.
 set -euo pipefail
 
 forbidden_word='claude'
@@ -47,10 +48,12 @@ if [[ -n $hits ]]; then
 	status=1
 fi
 
-shopt -s nocasematch
+# Only the lines that mention the word, as a description can be long.
 for text in "$@"; do
-	if [[ $text == *"$forbidden_word"* ]]; then
-		echo "::error::This text mentions '$forbidden_word': $text"
+	lines=$(grep --ignore-case --fixed-strings -- "$forbidden_word" <<<"$text" || true)
+	if [[ -n $lines ]]; then
+		echo "::error::This text mentions '$forbidden_word':"
+		echo "$lines"
 		status=1
 	fi
 done

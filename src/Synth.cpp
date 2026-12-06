@@ -87,7 +87,8 @@ namespace glirps::impl
 		// Half of `sample_rate_hz`, the highest frequency a block may carry.
 		[[nodiscard]] float nyquistFrequency(std::uint32_t sample_rate_hz) noexcept
 		{
-			return static_cast<float>(sample_rate_hz) * 0.5f;
+			constexpr float nyquist_fraction = 0.5f;
+			return static_cast<float>(sample_rate_hz) * nyquist_fraction;
 		}
 
 		// Returns true when `waveform` is a `Waveform` enumerator.
@@ -157,7 +158,7 @@ namespace glirps::impl
 		// One table's slot within its voice, or within the filter. Mixed into
 		// the seed of every random value the table draws, so two tables
 		// holding a random value at the same index draw independently.
-		enum class TableSlot : std::uint64_t
+		enum class TableSlot : std::uint8_t
 		{
 			cutoff,
 			resonance,
@@ -1690,12 +1691,13 @@ namespace glirps::impl
 		// is zeroed rather than left holding stale data.
 		const std::uint32_t rendered_frames = sub_blocks * sub_block_frame_count;
 		if (rendered_frames != frames)
-			std::fill(output.begin() + static_cast<std::ptrdiff_t>(rendered_frames * channels), output.end(), 0.0f);
+			std::ranges::fill(output.subspan(static_cast<std::size_t>(rendered_frames) * channels), 0.0f);
 
 		for (std::uint32_t sub = 0; sub < sub_blocks; ++sub)
 		{
 			const std::uint32_t block_start = sub * sub_block_frame_count * channels;
-			const std::span<float> block_output = output.subspan(block_start, sub_block_frame_count * channels);
+			const std::span<float> block_output
+				= output.subspan(block_start, static_cast<std::size_t>(sub_block_frame_count) * channels);
 			mixer.beginBlock(block_output, sub_block_frame_count);
 
 			for (std::uint32_t s = 0; s < impl_->render_slots.size(); ++s)

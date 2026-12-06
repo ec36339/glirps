@@ -159,6 +159,7 @@ namespace glirps::impl
 
 		// Selects the attack, decay, and release rates by preset index and the
 		// sustain level. Returns whether every index is in range.
+		// NOLINTNEXTLINE(bugprone-exception-escape): the indices are checked first.
 		bool setRates(std::uint32_t attack_index,
 			std::uint32_t decay_index,
 			std::uint32_t release_index,
@@ -336,7 +337,7 @@ namespace glirps::impl
 		}
 
 	private:
-		enum class Phase
+		enum class Phase : std::uint8_t
 		{
 			// Before the first gate-on: silent, stationary, and producing no
 			// segment. Distinct from `attack` at level zero, which is a

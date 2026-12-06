@@ -108,6 +108,11 @@ namespace glirps::impl
 			}
 		}
 
+		// NOLINTBEGIN(bugprone-exception-escape): a voice index out of range is a
+		// bug of the caller, and `at()` ends the program for it (rule 5 of
+		// CODING_RULES.md). `isComplete` counts below `voice_count_`, which is at
+		// most the size of `voices_`.
+
 		// Configures one voice's base parameters and seeds its noise register.
 		// Snaps gain directly with no ramp: this is direct configuration,
 		// not a block-driven transition.
@@ -264,6 +269,8 @@ namespace glirps::impl
 			voices_.at(voice_index).bypass_filter = bypass_filter;
 		}
 
+		// NOLINTEND(bugprone-exception-escape)
+
 		// Configures the shared filter. Snaps cutoff and resonance directly
 		// with no ramp: this is direct configuration, for a caller that steps
 		// every sample itself and does not want the block-driven ramp. `advance`
@@ -358,6 +365,7 @@ namespace glirps::impl
 		// rather than per oversampled sub-step, so a ramp completes over
 		// `sub_block_frame_count` output samples regardless of the
 		// oversampling factor.
+		// NOLINTNEXTLINE(bugprone-exception-escape): every index is below `voice_count_`.
 		float advance() noexcept
 		{
 			stepRamp(cutoff_current_, cutoff_target_, cutoff_increment_);
@@ -424,12 +432,14 @@ namespace glirps::impl
 		{
 			filter_.reset();
 			decimator_.reset();
+			// A square wave, as on a new instance.
+			constexpr float reset_pulse_width = 0.5f;
 			for (ChipVoice& voice : voices_)
 			{
 				voice.oscillator.reset();
 				voice.envelope.reset();
 				voice.waveform = Waveform::triangle;
-				voice.pulse_width = 0.5f;
+				voice.pulse_width = reset_pulse_width;
 				voice.gain_target = 1.0f;
 				voice.gain_current = 1.0f;
 				voice.gain_increment = 0.0f;

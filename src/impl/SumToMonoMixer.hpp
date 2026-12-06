@@ -24,7 +24,7 @@ namespace glirps::impl
 		{
 			output_ = output;
 			frame_count_ = frame_count;
-			std::fill(output_.begin(), output_.end(), 0.0f);
+			std::ranges::fill(output_, 0.0f);
 		}
 
 		// Adds one instance's rendered `mono` block into the output buffer.

@@ -28,6 +28,9 @@ namespace glirps_js
 		Engine() = default;
 		Engine(const Engine&) = delete;
 		Engine& operator=(const Engine&) = delete;
+		Engine(Engine&&) = delete;
+		Engine& operator=(Engine&&) = delete;
+		~Engine() = default;
 
 		// Creates and configures the synth, with `bus_count` mono output buses, from
 		// 1 to `max_buses`. Call once, before anything else.
