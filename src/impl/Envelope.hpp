@@ -336,7 +336,7 @@ namespace glirps::impl
 		}
 
 	private:
-		enum class Phase
+		enum class Phase : std::uint8_t
 		{
 			// Before the first gate-on: silent, stationary, and producing no
 			// segment. Distinct from `attack` at level zero, which is a

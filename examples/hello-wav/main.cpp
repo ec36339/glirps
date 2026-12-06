@@ -8,12 +8,14 @@
 #include <glirps/glirps.hpp>
 #include <glirps/glirps_handles.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <print>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -93,9 +95,12 @@ namespace
 
 int main(int argc, char** argv)
 {
-	const std::filesystem::path path = argc > 1 ? argv[1] : default_output_path;
+	// The arguments after the program name, if any.
+	const auto arguments = std::span(argv, static_cast<std::size_t>(argc)) | std::views::drop(1);
+	const std::filesystem::path path = arguments.empty() ? default_output_path : arguments.front();
 
 	// A program points into storage the caller owns, here `voice`.
+	// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers): the values of the sound read best where they are set.
 	glirps::VoiceProgram voice;
 	voice.waveform = glirps::Waveform::pulse;
 	voice.pulse_width = 0.25f;
@@ -103,6 +108,7 @@ int main(int argc, char** argv)
 		.decay_seconds = 0.1f,
 		.sustain_level = 0.5f,
 		.release_seconds = 0.2f};
+	// NOLINTEND(cppcoreguidelines-avoid-magic-numbers)
 
 	glirps::SoundProgram program;
 	program.base_pitch = glirps::Pitch{.semitone = note};

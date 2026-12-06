@@ -424,12 +424,14 @@ namespace glirps::impl
 		{
 			filter_.reset();
 			decimator_.reset();
+			// A square wave, as on a new instance.
+			constexpr float reset_pulse_width = 0.5f;
 			for (ChipVoice& voice : voices_)
 			{
 				voice.oscillator.reset();
 				voice.envelope.reset();
 				voice.waveform = Waveform::triangle;
-				voice.pulse_width = 0.5f;
+				voice.pulse_width = reset_pulse_width;
 				voice.gain_target = 1.0f;
 				voice.gain_current = 1.0f;
 				voice.gain_increment = 0.0f;

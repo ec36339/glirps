@@ -120,10 +120,12 @@ namespace glirps
 		/// `EnvelopeSpec::attack_seconds` until a reset. Clamped to the range of
 		/// an authored value. The envelope keeps its phase and level: a voice in
 		/// its attack continues it at the new rate.
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
 		float attack_seconds = 0.002f;
 		/// Envelope decay time in seconds, replacing the authored
 		/// `EnvelopeSpec::decay_seconds` until a reset. Clamped to the range of
 		/// an authored value.
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
 		float decay_seconds = 0.006f;
 		/// Envelope sustain level, replacing the authored
 		/// `EnvelopeSpec::sustain_level` until a reset. Clamped to `[0, 1]`. A
@@ -135,6 +137,7 @@ namespace glirps
 		/// Envelope release time in seconds, replacing the authored
 		/// `EnvelopeSpec::release_seconds` until a reset. Clamped to the range of
 		/// an authored value.
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
 		float release_seconds = 0.006f;
 	};
 

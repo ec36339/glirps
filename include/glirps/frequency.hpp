@@ -22,9 +22,10 @@ namespace glirps
 		constexpr float a4_semitone = 57.0f;
 		constexpr float semitones_per_octave = 12.0f;
 		constexpr float cents_per_semitone = 100.0f;
+		constexpr float octave_ratio = 2.0f;
 
 		const float value = static_cast<float>(semitone) - a4_semitone + cents / cents_per_semitone;
-		return a4_frequency_hz * std::pow(2.0f, value / semitones_per_octave);
+		return a4_frequency_hz * std::pow(octave_ratio, value / semitones_per_octave);
 	}
 
 	/// Converts an unmodified `Pitch` to a frequency.

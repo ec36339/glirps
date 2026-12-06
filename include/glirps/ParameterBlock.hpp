@@ -53,6 +53,7 @@ namespace glirps
 		float frequency_hz = 0.0f;
 		/// Duty cycle of a pulse waveform, in `[pulse_width_floor, pulse_width_ceiling]`. Read only under
 		/// `Waveform::pulse`, but always carries a value in range.
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
 		float pulse_width = 0.5f;
 		/// Voice gain, in `[0, gain_ceiling]`; authored values do not exceed
 		/// `gain_authored_ceiling`.
@@ -106,9 +107,10 @@ namespace glirps
 		FilterModeSet filter_modes;
 		/// Shared filter cutoff in hertz. @ref synthEvaluateTick clamps it to 1 Hz up to
 		/// just under half the sample rate.
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
 		float cutoff_hz = 20000.0f;
 		/// Shared filter resonance, in `[resonance_q_floor, resonance_q_ceiling]`.
-		float resonance_q = 0.707f;
+		float resonance_q = default_resonance_q;
 		/// Chip-wide output gain, in `[0, gain_ceiling]`; authored values do not
 		/// exceed `gain_authored_ceiling`.
 		float output_gain = 1.0f;

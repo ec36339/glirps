@@ -39,7 +39,7 @@ namespace glirps::impl
 		{
 			if (!isEnabled(severity))
 				return;
-			std::array<char, log_buffer_size> buffer;
+			std::array<char, log_buffer_size> buffer{};
 			constexpr auto capacity = static_cast<std::ptrdiff_t>(log_buffer_size - 1);
 			const auto result = std::format_to_n(buffer.begin(), capacity, format, std::forward<Args>(args)...);
 			const std::size_t length = static_cast<std::size_t>(result.out - buffer.begin());

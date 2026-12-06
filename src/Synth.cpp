@@ -87,7 +87,8 @@ namespace glirps::impl
 		// Half of `sample_rate_hz`, the highest frequency a block may carry.
 		[[nodiscard]] float nyquistFrequency(std::uint32_t sample_rate_hz) noexcept
 		{
-			return static_cast<float>(sample_rate_hz) * 0.5f;
+			constexpr float nyquist_fraction = 0.5f;
+			return static_cast<float>(sample_rate_hz) * nyquist_fraction;
 		}
 
 		// Returns true when `waveform` is a `Waveform` enumerator.
@@ -157,7 +158,7 @@ namespace glirps::impl
 		// One table's slot within its voice, or within the filter. Mixed into
 		// the seed of every random value the table draws, so two tables
 		// holding a random value at the same index draw independently.
-		enum class TableSlot : std::uint64_t
+		enum class TableSlot : std::uint8_t
 		{
 			cutoff,
 			resonance,

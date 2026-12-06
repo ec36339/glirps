@@ -11,10 +11,12 @@ namespace glirps::impl
 	// special math functions), so it is declared here.
 	inline double besselI0(double x) noexcept
 	{
+		// Where the two approximations meet.
+		constexpr double boundary = 3.75;
 		const double ax = std::fabs(x);
-		if (ax < 3.75)
+		if (ax < boundary)
 		{
-			const double t = x / 3.75;
+			const double t = x / boundary;
 			const double t2 = t * t;
 			const double inner = 0.2659732 + t2 * (0.0360768 + t2 * 0.0045813);
 			const double mid = 1.2067492 + t2 * inner;
@@ -23,7 +25,7 @@ namespace glirps::impl
 			return poly;
 		}
 
-		const double t = 3.75 / ax;
+		const double t = boundary / ax;
 		const double y = 0.39894228
 			+ t
 				* (0.01328592

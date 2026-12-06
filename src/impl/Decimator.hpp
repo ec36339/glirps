@@ -101,13 +101,20 @@ namespace glirps::impl
 		// derived from the band edges and attenuation rather than chosen
 		// by hand.
 		static constexpr double stopband_db = 80.0;
+		// The stopband begins at the output Nyquist, half the output rate.
+		static constexpr double nyquist_fraction = 0.5;
+		// The transition band is this fraction of the stopband frequency.
+		static constexpr double transition_divisor = 6.0;
 
 		[[nodiscard]] static double getStopbandHz(std::uint32_t output_rate_hz) noexcept
 		{
-			return 0.5 * static_cast<double>(output_rate_hz);
+			return nyquist_fraction * static_cast<double>(output_rate_hz);
 		}
 
-		[[nodiscard]] static double getTransitionHz(double stopband_hz) noexcept { return stopband_hz / 6.0; }
+		[[nodiscard]] static double getTransitionHz(double stopband_hz) noexcept
+		{
+			return stopband_hz / transition_divisor;
+		}
 
 		// Returns the odd Kaiser tap count for `output_rate_hz` generated at
 		// `generation_rate_hz`.

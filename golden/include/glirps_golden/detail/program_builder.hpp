@@ -26,6 +26,7 @@ namespace glirps::golden::detail
 		ProgramStorage& operator=(const ProgramStorage&) = delete;
 		ProgramStorage(ProgramStorage&&) = default;
 		ProgramStorage& operator=(ProgramStorage&&) = default;
+		~ProgramStorage() = default;
 
 		// The program being built. Every pointer member is non-owning and
 		// points into one of the backing members below.
@@ -43,6 +44,7 @@ namespace glirps::golden::detail
 		std::deque<std::vector<ValueRange<float>>> float_value_storage;
 		// `bool` value storage cannot use `std::vector<bool>`: it is a bitset
 		// specialization with no contiguous storage.
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays): see above.
 		std::deque<std::unique_ptr<bool[]>> bool_value_storage;
 	};
 
@@ -67,6 +69,7 @@ namespace glirps::golden::detail
 
 	[[nodiscard]] inline const bool* storeValues(ProgramStorage& storage, std::vector<bool> values)
 	{
+		// NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays): see `bool_value_storage`.
 		auto owned_values = std::make_unique<bool[]>(values.size());
 		std::ranges::copy(values, owned_values.get());
 		return storage.bool_value_storage.emplace_back(std::move(owned_values)).get();
@@ -140,10 +143,8 @@ namespace glirps::golden::detail
 		std::size_t index = 0;
 		for (const Row& row : rows)
 		{
-			if (index < random_values.size() && random_values.at(index))
-				values.push_back(*random_values.at(index));
-			else
-				values.push_back(ValueRange<Row>{.min = row, .max = row});
+			const ValueRange<Row> fixed{.min = row, .max = row};
+			values.push_back(index < random_values.size() ? random_values.at(index).value_or(fixed) : fixed);
 			++index;
 		}
 		return values;
