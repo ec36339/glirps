@@ -11,6 +11,9 @@
 #include <cstdint>
 #include <span>
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the state of the
+// wasm module, which lives as long as the module. JavaScript reaches it only through
+// the exported functions, and the buffers through the pointers that they return.
 namespace
 {
 	glirps_js::Engine engine;
@@ -21,6 +24,7 @@ namespace
 	// One sub-block, interleaved, with room for the most buses.
 	std::array<float, glirps::sub_block_frame_count * glirps_js::max_buses> output{};
 }
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 extern "C"
 {
@@ -63,7 +67,9 @@ extern "C"
 		glirps::ControlParams params;
 		if (!glirps_js::readControls(std::span<const double>(controls, glirps_js::controls_size), params))
 			return glirps_js::result_invalid;
-		return engine.start(program_id, (static_cast<std::uint64_t>(seed_high) << 32U) | seed_low, bus, params);
+		constexpr std::uint32_t seed_low_bits = 32;
+		const std::uint64_t seed = (static_cast<std::uint64_t>(seed_high) << seed_low_bits) | seed_low;
+		return engine.start(program_id, seed, bus, params);
 	}
 
 	// `controls` is as for `gjs_start`; its reset flags restore controls.
