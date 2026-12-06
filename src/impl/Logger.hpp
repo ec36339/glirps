@@ -34,6 +34,9 @@ namespace glirps::impl
 
 		// Formats and reports one message. Returns before formatting when
 		// `severity` is disabled. Formats into a stack buffer and allocates nothing.
+		// A message that cannot be formatted is dropped. As the format string is
+		// checked at compile time, only a width or precision argument out of
+		// range can make formatting fail.
 		template<typename... Args>
 		void log(LogSeverity severity, std::format_string<Args...> format, Args&&... args) const noexcept
 		{
@@ -41,9 +44,17 @@ namespace glirps::impl
 				return;
 			std::array<char, log_buffer_size> buffer{};
 			constexpr auto capacity = static_cast<std::ptrdiff_t>(log_buffer_size - 1);
-			const auto result = std::format_to_n(buffer.begin(), capacity, format, std::forward<Args>(args)...);
-			const std::size_t length = static_cast<std::size_t>(result.out - buffer.begin());
-			buffer.at(length) = '\0';
+			std::size_t length = 0;
+			try
+			{
+				const auto result = std::format_to_n(buffer.begin(), capacity, format, std::forward<Args>(args)...);
+				length = static_cast<std::size_t>(result.out - buffer.begin());
+				buffer.at(length) = '\0';
+			}
+			catch (...)
+			{
+				return;
+			}
 			callbacks_.log(callbacks_.context, severity, buffer.data(), length);
 		}
 

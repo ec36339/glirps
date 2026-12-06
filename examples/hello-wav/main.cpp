@@ -84,15 +84,18 @@ namespace
 				"hello-wav: creating the synth failed (CreateError {})",
 				std::to_underlying(*create_error));
 		}
-		else
+		else if (const auto* start_error = std::get_if<glirps::StartError>(&error))
 		{
 			std::println(stderr,
 				"hello-wav: starting the sound failed (StartError {})",
-				std::to_underlying(std::get<glirps::StartError>(error)));
+				std::to_underlying(*start_error));
 		}
 	}
 }
 
+// An unexpected failure, such as one of `std::println`, ends the example with an
+// uncaught exception.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main(int argc, char** argv)
 {
 	// The arguments after the program name, if any.

@@ -44,6 +44,7 @@ namespace glirps::impl
 
 		// Recomputes the taps and clears history for a new `output_rate_hz` and
 		// `oversampling_factor`.
+		// NOLINTNEXTLINE(bugprone-exception-escape): only a failed allocation can throw, as documented.
 		void reconfigure(std::uint32_t output_rate_hz, std::uint32_t oversampling_factor) noexcept
 		{
 			output_rate_hz_ = output_rate_hz;
@@ -57,6 +58,7 @@ namespace glirps::impl
 
 		// Feeds one oversampled input sample. Returns the decimated output
 		// every `oversampling_factor` inputs, otherwise no value.
+		// NOLINTNEXTLINE(bugprone-exception-escape): every index is reduced modulo the size.
 		std::optional<float> process(float input) noexcept
 		{
 			history_.at(write_pos_) = input;
@@ -84,6 +86,7 @@ namespace glirps::impl
 		}
 
 		// Resets for slot reuse.
+		// NOLINTNEXTLINE(bugprone-exception-escape): the size does not change, so nothing is allocated.
 		void reset() noexcept
 		{
 			history_.assign(taps_.size(), 0.0f);

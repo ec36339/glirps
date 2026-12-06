@@ -45,6 +45,9 @@ namespace glirps_js
 
 	// Adds in the order and layout of the core's default mono mixer, so with one
 	// bus the output is the same, sample for sample.
+	// The synth's slots are those that `configure` counted, and each index is
+	// below the size of the block.
+	// NOLINTNEXTLINE(bugprone-exception-escape)
 	void BusMixer::submitInstance(void* context,
 		glirps::ChipInstanceHandle instance,
 		glirps::shims::Span<const float> mono) noexcept
