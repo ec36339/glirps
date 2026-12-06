@@ -691,18 +691,22 @@ describe('the latency of a control', () => {
 describe('scheduled calls', () => {
 	/** The time of the first sound, in seconds. */
 	const onset = (samples: Float32Array) => firstSound(samples) / rate;
-	/** How far from its time a start or a stop may be: half a block, which is 32 frames. */
+	/** How far from its base tick a start may be heard: half a block, which is 32 frames. */
 	const tolerance = 32.5 / rate;
+	/** The first base tick at or after `seconds`, for a synth that rendered first at time 0. */
+	const nextTick = (seconds: number) => Math.ceil(seconds * 50 - 1e-9) / 50;
 	/** How long a sound that starts at once takes to be heard. */
 	const attack = async () => onset((await play(saw)).samples);
 
 	for (const quantumFrames of [128, 100]) {
-		test(`a start and a stop keep their times, with quanta of ${quantumFrames} frames`, async () => {
+		test(`a start and a stop land on the next base tick, with quanta of ${quantumFrames} frames`, async () => {
 			const { context, synth, warnings } = await createSynth({ quantumFrames });
+			// Between two base ticks, so it starts at the next one, 0.26.
 			const sound = synth.start(await synth.loadProgram(saw), { at: 0.25 });
+			// On a base tick.
 			sound.stop({ at: 0.4 });
 			const samples = await context.render(0.6);
-			near(onset(samples), 0.25 + (await attack()), tolerance);
+			near(onset(samples), nextTick(0.25) + (await attack()), tolerance);
 			assert.ok(peak(between(samples, 0.35, 0.399)) > 0.1);
 			assert.equal(peak(between(samples, 0.4 + tolerance, 0.6)), 0);
 			assert.deepEqual(sound.result, { reason: 'stopped' });
@@ -716,8 +720,9 @@ describe('scheduled calls', () => {
 		const { context, synth } = await createSynth();
 		const program = await synth.loadProgram(saw);
 		await context.render(0.5);
-		synth.start(program, { at: context.currentTime + 0.2 });
-		near(onset(await context.render(0.5)), 0.2 + (await attack()), tolerance);
+		const start = context.currentTime;
+		synth.start(program, { at: start + 0.2 });
+		near(onset(await context.render(0.5)), nextTick(start + 0.2) - start + (await attack()), tolerance);
 		synth.close();
 	});
 
@@ -893,5 +898,75 @@ describe('debugStats', () => {
 		await context.render(0.1);
 		assert.ok((await synth.debugStats()).peak > 0.1);
 		close();
+	});
+});
+
+describe('one control grid for all sounds', () => {
+	/** The index of the last sample that is not silent. */
+	const lastSound = (samples: Float32Array) => {
+		let i = samples.length - 1;
+		while (i >= 0 && Math.abs(samples[i] as number) <= 1e-6) --i;
+		return i;
+	};
+	const blockOf = (frame: number) => Math.floor(frame / 64);
+
+	/**
+	 * Starts a sound at once on bus 0 and one at `secondAt` on bus 1, silences
+	 * both with one call at `at`, and returns the frame at which each was last
+	 * heard.
+	 */
+	async function silenceTwo(sampleRate: number, secondAt: number, at: number) {
+		const { context, synth, warnings } = await createSynth({ sampleRate }, { buses: 2 });
+		const program = await synth.loadProgram(saw);
+		const sounds = [synth.start(program), synth.start(program, { bus: 1, at: secondAt })];
+		await context.render(at - 0.05);
+		for (const sound of sounds) sound.updateControls({ gainMultiplier: 0 }, { at });
+		const [first, second] = await context.renderBuses(0.3) as [Float32Array, Float32Array];
+		const offset = context.frame - first.length;
+		assert.deepEqual(warnings, []);
+		synth.close();
+		return { first: offset + lastSound(first), second: offset + lastSound(second), at: at * sampleRate };
+	}
+
+	test('a call to two sounds that started at different times is heard by both at once', async () => {
+		// 9.33 ms apart, so the second starts at the next base tick.
+		// At a time off the grid, and off the blocks.
+		const { first, second, at } = await silenceTwo(48000, 0.00933, 0.3137);
+		assert.equal(blockOf(second), blockOf(first));
+		// Heard from the first base tick after the call, in its block.
+		assert.ok(first >= at && first < at + 960 + 64, `heard at ${first}, called at ${at}`);
+	});
+
+	test('at 44.1 kHz, a sound started one base tick after another stays on its grid', async () => {
+		// Base tick 33, at frame 29106, is in the block before the one that
+		// holds the 32nd base tick of a sound started at the nearest block to
+		// frame 882 (at 896, 14 frames late), so a sound off the grid fails.
+		const { first, second } = await silenceTwo(44100, 0.02, 0.6537);
+		assert.equal(blockOf(second), blockOf(first));
+	});
+
+	test('a start between two base ticks begins at the next one', async () => {
+		for (const sampleRate of [48000, 44100]) {
+			const { context, synth } = await createSynth({ sampleRate });
+			const program = await synth.loadProgram({ ...saw, voices: [{ waveform: 'pulse', pulseWidth: 0.5 }] });
+			synth.start(program, { at: 0.0101 });
+			const samples = await context.render(0.1);
+			const tickFrame = Math.floor((sampleRate * 1) / 50);
+			assert.equal(blockOf(firstSound(samples)), blockOf(tickFrame), `at ${sampleRate} Hz`);
+			synth.close();
+		}
+	});
+
+	test('a call timed on the grid is heard from that base tick, not the next', async () => {
+		for (const sampleRate of [48000, 44100]) {
+			const { context, synth } = await createSynth({ sampleRate });
+			const sound = synth.start(await synth.loadProgram(saw));
+			sound.updateControls({ gainMultiplier: 0 }, { at: 0.3 });
+			const samples = await context.render(0.4);
+			const tickFrame = Math.floor((sampleRate * 15) / 50);
+			// The gain ramps down over the block that holds the tick.
+			assert.equal(blockOf(lastSound(samples)), blockOf(tickFrame), `at ${sampleRate} Hz`);
+			synth.close();
+		}
 	});
 });

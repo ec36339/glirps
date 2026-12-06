@@ -167,7 +167,8 @@ describe('sounds', () => {
 		assert.deepEqual(first.result, { reason: 'stopped' });
 		assert.equal(second.result, undefined);
 		synth.stopAll();
-		assert.equal(peak(await context.render(0.1)), 0);
+		// They go at the next base tick, 20 ms later at most.
+		assert.equal(peak((await context.render(0.1)).subarray(0.02 * 48000)), 0);
 		assert.deepEqual([second.result, third.result], [{ reason: 'stopped' }, { reason: 'stopped' }]);
 		assert.deepEqual(warnings, []);
 		synth.close();

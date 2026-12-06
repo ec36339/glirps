@@ -7,11 +7,15 @@
 namespace glirps::impl
 {
 	// Places effective ticks on the sample timeline at the rate `configure`
-	// fixed: one global base grid at `control_grid_base_rate_hz`, with each
-	// sound definition ticking at an integer multiple of it so all sounds
-	// stay phase-aligned. `tick_index`
-	// counts effective ticks, at `control_grid_base_rate_hz * tick_multiplier`,
-	// not base ticks.
+	// fixed: a base grid at `control_grid_base_rate_hz`, with each sound
+	// definition ticking at an integer multiple of it. `tick_index` counts
+	// effective ticks, at `control_grid_base_rate_hz * tick_multiplier`, not
+	// base ticks, from the instance's own first tick.
+	//
+	// The grid of each instance starts at that instance's first tick, so
+	// instances stay phase-aligned only if the consumer starts every one of
+	// them on one global base grid. Aligning them is the consumer's job; the
+	// onset delay serves it, by letting an instance start on a later base tick.
 	//
 	// Positions are computed from the tick index with the division last, so
 	// rounding error stays below one sample and never accumulates. A tick need

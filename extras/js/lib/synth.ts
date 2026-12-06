@@ -78,9 +78,12 @@ export interface ScheduleOptions {
 	/**
 	 * When to make the call: a time of the audio context in seconds, 0 or later.
 	 * Omitted or past means as soon as possible, but a call on a sound that has
-	 * not started waits for its start, except `stop` without `at`. A start or a
-	 * stop is made at the engine's nearest block of 64 samples; a change to a
-	 * playing sound's gate or controls is then heard from its next base tick.
+	 * not started waits for its start, except `stop` without `at`. All sounds of
+	 * a synth share one grid of base ticks, every 20 ms from the synth's first
+	 * rendered frame. A call is made at the first base tick at or after its
+	 * time, up to 20 ms later, in the engine's block of 64 samples that holds
+	 * that tick. A call made to several sounds at once is heard by all of them
+	 * at the same time.
 	 */
 	readonly at?: number;
 }
@@ -255,8 +258,8 @@ export interface SoundInstance {
 	 */
 	setGate(on: boolean, options?: ScheduleOptions): void;
 	/**
-	 * Cuts the sound off, which may click. Without `at`, it also cancels the
-	 * calls still waiting for their time.
+	 * Cuts the sound off at its next base tick, which may click. Without `at`,
+	 * it also cancels the calls still waiting for their time.
 	 */
 	stop(options?: ScheduleOptions): void;
 }
@@ -706,7 +709,8 @@ export class Synth {
 	}
 
 	/**
-	 * Starts a sound. Throws on invalid arguments. If the sound cannot start,
+	 * Starts a sound at the next base tick, or at the first one at or after
+	 * `options.at`. Throws on invalid arguments. If the sound cannot start,
 	 * for example because 16 sounds are playing, `done` says so.
 	 */
 	start(program: Program, options: StartOptions = {}): SoundInstance {

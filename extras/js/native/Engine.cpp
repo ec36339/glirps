@@ -138,7 +138,7 @@ namespace glirps_js
 			sound.state = SoundState::playing;
 			sound.token = next_token_;
 			sound.program = program_id;
-				sound.bus = bus;
+			sound.bus = bus;
 			sound.seed = seed;
 			sound.waiting_controls = controls;
 			glirps::StartError error{};
@@ -190,7 +190,15 @@ namespace glirps_js
 		Sound* sound = findPlaying(token);
 		if (sound == nullptr)
 			return false;
-		finish(*sound, SoundState::free);
+		if (!sound->ticking)
+		{
+			// Nothing of it has been heard, so it can go at once.
+			finish(*sound, SoundState::free);
+			return true;
+		}
+		// Room is certain: each pending release holds a live instance.
+		pending_releases_.at(pending_release_count_++) = PendingRelease{sound->instance, sound->program};
+		sound->state = SoundState::free;
 		return true;
 	}
 
@@ -211,9 +219,7 @@ namespace glirps_js
 	{
 		advanceControl();
 		glirps::synthRender(synth_, glirps::shims::Span<float>(output.data(), output.size()));
-		for (Sound& sound : sounds_)
-			if (sound.state == SoundState::playing && sound.started)
-				sound.frames += glirps::sub_block_frame_count;
+		frames_ += glirps::sub_block_frame_count;
 	}
 
 	Engine::Sound* Engine::findPlaying(int token)
@@ -229,7 +235,9 @@ namespace glirps_js
 		const glirps::StartResult started = glirps::synthStart(synth_,
 			programs_.at(sound.program).data.program,
 			sound.seed,
-			0,
+			// The voices gate on the sound's first block, not at once, as the
+			// sound waits silently for its first base tick.
+			1,
 			sound.waiting_controls);
 		if (!started)
 		{
@@ -249,10 +257,15 @@ namespace glirps_js
 	{
 		if (sound.started)
 			glirps::synthRelease(synth_, sound.instance);
-		ProgramSlot& slot = programs_.at(sound.program);
+		releaseProgram(sound.program);
+		sound.state = next;
+	}
+
+	void Engine::releaseProgram(std::uint32_t program)
+	{
+		ProgramSlot& slot = programs_.at(program);
 		if (--slot.playing == 0 && slot.disposed)
 			freeProgram(slot);
-		sound.state = next;
 	}
 
 	// For a disposed program that no sound plays.
@@ -262,9 +275,27 @@ namespace glirps_js
 		slot.data = ProgramData{};
 	}
 
-	// Called before each sub-block.
+	// Called before each sub-block. When a base tick of the global grid
+	// starts in the coming sub-block, every sound evaluates it, a waiting
+	// sound included, which is how onsets land on the grid. Then each sound
+	// applies the block of an effective tick that starts in the coming
+	// sub-block, if one does. If several do, the last one wins.
 	void Engine::advanceControl()
 	{
+		// Positions come from the total tick count, so they do not drift at
+		// sample rates where a tick is not a whole number of sub-blocks.
+		const bool base_tick_is_due = base_ticks_ * sample_rate_hz_
+			< (frames_ + glirps::sub_block_frame_count) * glirps::control_grid_base_rate_hz;
+		if (base_tick_is_due)
+		{
+			for (std::uint32_t i = 0; i < pending_release_count_; ++i)
+			{
+				const PendingRelease& pending = pending_releases_.at(i);
+				glirps::synthRelease(synth_, pending.instance);
+				releaseProgram(pending.program);
+			}
+			pending_release_count_ = 0;
+		}
 		for (Sound& sound : sounds_)
 		{
 			if (sound.state != SoundState::playing)
@@ -275,49 +306,50 @@ namespace glirps_js
 				if (!tryStart(sound, error))
 					continue;
 			}
-			advanceSound(sound);
+			if (base_tick_is_due)
+			{
+				evaluateTick(sound);
+				if (sound.state != SoundState::playing)
+					continue;
+			}
+			applyDue(sound);
+		}
+		if (base_tick_is_due)
+			++base_ticks_;
+	}
+
+	// Evaluates base tick `base_ticks_` for the sound, and places each of its
+	// effective ticks on the global grid. The blocks of the previous base tick
+	// all started before this one, so none is left.
+	void Engine::evaluateTick(Sound& sound)
+	{
+		if (glirps::synthIsComplete(synth_, sound.instance))
+		{
+			finish(sound, SoundState::ended);
+			return;
+		}
+		sound.block_count = glirps::synthEvaluateTick(synth_,
+			sound.instance,
+			glirps::shims::Span<glirps::ParameterBlock>(sound.blocks.data(), sound.blocks.size()));
+		sound.next_block = 0;
+		sound.ticking = true;
+		const std::uint64_t multiplier = sound.block_count;
+		for (std::uint32_t i = 0; i < sound.block_count; ++i)
+		{
+			const std::uint64_t effective_tick = (base_ticks_ * multiplier) + i;
+			const std::uint64_t frame = effective_tick * sample_rate_hz_
+				/ (static_cast<std::uint64_t>(glirps::control_grid_base_rate_hz) * multiplier);
+			sound.block_sub_blocks.at(i) = frame / glirps::sub_block_frame_count;
 		}
 	}
 
-	// Applies the block of an effective tick that starts in the coming
-	// sub-block, if one does. If several do, the last one wins. The core
-	// evaluates a whole base tick at a time, so the next one is evaluated once
-	// its first effective tick is due. Positions come from the total tick
-	// count, so they do not drift at sample rates where a tick is not a whole
-	// number of sub-blocks.
-	void Engine::advanceSound(Sound& sound)
+	void Engine::applyDue(Sound& sound)
 	{
-		const std::uint64_t sub_block = sound.frames / glirps::sub_block_frame_count;
-		glirps::ParameterBlock due;
-		bool has_due = false;
-		const auto take_due = [&]
-		{
-			while (sound.next_block < sound.block_count && sound.spans.at(sound.next_block).start <= sub_block)
-			{
-				due = sound.blocks.at(sound.next_block++);
-				has_due = true;
-			}
-		};
-
-		take_due();
-		const bool base_tick_is_due = sound.ticks * sample_rate_hz_
-			< (sound.frames + glirps::sub_block_frame_count) * glirps::control_grid_base_rate_hz;
-		if (sound.next_block == sound.block_count && base_tick_is_due)
-		{
-			if (glirps::synthIsComplete(synth_, sound.instance))
-			{
-				finish(sound, SoundState::ended);
-				return;
-			}
-			sound.block_count = glirps::synthEvaluateTick(synth_,
-				sound.instance,
-				glirps::shims::Span<glirps::ParameterBlock>(sound.blocks.data(), sound.blocks.size()),
-				glirps::shims::Span<glirps::TickSubBlockSpan>(sound.spans.data(), sound.spans.size()));
-			sound.next_block = 0;
-			++sound.ticks;
-			take_due();
-		}
-		if (has_due)
-			glirps::synthApplyBlock(synth_, due);
+		const std::uint64_t sub_block = frames_ / glirps::sub_block_frame_count;
+		const glirps::ParameterBlock* due = nullptr;
+		while (sound.next_block < sound.block_count && sound.block_sub_blocks.at(sound.next_block) <= sub_block)
+			due = &sound.blocks.at(sound.next_block++);
+		if (due != nullptr)
+			glirps::synthApplyBlock(synth_, *due);
 	}
 }

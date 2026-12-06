@@ -17,8 +17,15 @@ namespace glirps_js
 	static_assert(max_buses >= max_sounds);
 
 	// Owns the synth, the loaded programs, and the playing sounds, and drives
-	// each sound's ticks while rendering. Every call, control and render, comes
+	// the sounds' ticks while rendering. Every call, control and render, comes
 	// from one thread.
+	//
+	// All sounds tick on one global base grid at `control_grid_base_rate_hz`,
+	// which starts at the first rendered frame, as the voices of one player
+	// do. A sound's onset lands on a base tick of that grid, and its effective
+	// ticks subdivide the same base ticks. Live controls, gate changes, and
+	// stops take effect at the next base tick, so a call made to several sounds
+	// is heard by all of them at once.
 	//
 	// A program is named by its id, and a playing sound by its token, which is
 	// positive and not reused. The engine lives as long as the wasm module.
@@ -47,8 +54,8 @@ namespace glirps_js
 		[[nodiscard]] bool disposeProgram(std::uint32_t id);
 
 		// Returns the new sound's token, or a negative result. The sound is heard
-		// on bus `bus`, from 0 to `busCount() - 1`, for as long as it plays.
-		// `controls` apply from the start.
+		// on bus `bus`, from 0 to `busCount() - 1`, for as long as it plays,
+		// from the next base tick of the grid. `controls` apply from the start.
 		[[nodiscard]] int start(std::uint32_t program_id,
 			std::uint64_t seed,
 			std::uint32_t bus,
@@ -63,7 +70,9 @@ namespace glirps_js
 		// Fails unless the sound is playing and its program is held.
 		[[nodiscard]] bool setGate(int token, bool on);
 
-		// Cuts the sound off at once. `takeEnded` does not report it.
+		// Cuts the sound off at the next base tick, or at once if it has not
+		// been heard yet. Its token is no longer valid, and `takeEnded` does
+		// not report it.
 		[[nodiscard]] bool stop(int token);
 
 		// Returns the token of a sound that completed, once for each, or 0.
@@ -106,13 +115,14 @@ namespace glirps_js
 			// The controls to start with, while the sound waits for a slot.
 			glirps::ControlParams waiting_controls;
 			glirps::ChipInstanceHandle instance;
-			// Frames rendered and base ticks evaluated since the sound started.
-			std::uint64_t frames = 0;
-			std::uint64_t ticks = 0;
+			// False until the sound's first base tick. A started sound waits
+			// silently for it, so that its onset lands on the global base grid.
+			bool ticking = false;
 			// The blocks of the base tick evaluated last, one per effective
-			// tick. Those from `next_block` on are still to be applied.
+			// tick, and the global sub-block each is applied at. Those from
+			// `next_block` on are still to be applied.
 			std::array<glirps::ParameterBlock, max_blocks_per_tick> blocks{};
-			std::array<glirps::TickSubBlockSpan, max_blocks_per_tick> spans{};
+			std::array<std::uint64_t, max_blocks_per_tick> block_sub_blocks{};
 			std::uint32_t block_count = 0;
 			std::uint32_t next_block = 0;
 		};
@@ -122,12 +132,23 @@ namespace glirps_js
 		// once.
 		static constexpr std::uint32_t max_instances = 2 * max_sounds;
 
+		// A stopped sound that has been heard, which goes on until the next
+		// base tick, so that stops land on the grid like everything else. Its
+		// sound slot is free already.
+		struct PendingRelease
+		{
+			glirps::ChipInstanceHandle instance;
+			std::uint32_t program = 0;
+		};
+
 		[[nodiscard]] Sound* findPlaying(int token);
 		[[nodiscard]] bool tryStart(Sound& sound, glirps::StartError& error);
 		void finish(Sound& sound, SoundState next);
+		void releaseProgram(std::uint32_t program);
 		static void freeProgram(ProgramSlot& slot);
 		void advanceControl();
-		void advanceSound(Sound& sound);
+		void evaluateTick(Sound& sound);
+		void applyDue(Sound& sound);
 
 		glirps::SynthHandle synth_ = nullptr;
 		std::uint32_t sample_rate_hz_ = 0;
@@ -136,6 +157,15 @@ namespace glirps_js
 		BusMixer bus_mixer_;
 		std::array<ProgramSlot, max_programs> programs_{};
 		std::array<Sound, max_sounds> sounds_{};
+		// Each holds a live instance, so there are never more than instances.
+		std::array<PendingRelease, max_instances> pending_releases_{};
+		std::uint32_t pending_release_count_ = 0;
+		// The global base grid, shared by every sound: frames rendered since
+		// the first render, and base ticks evaluated, which is the index of
+		// the next one. Base tick `k` is at frame `k * sample_rate_hz_ / 50`,
+		// rounded down.
+		std::uint64_t frames_ = 0;
+		std::uint64_t base_ticks_ = 0;
 		int next_token_ = 1;
 	};
 }
