@@ -8,7 +8,7 @@ A match covers only the golden cases, compared as 16-bit PCM, with their fixed r
 
 ## Setup
 
-`glirps::golden` exists in source builds only: with `FetchContent` or `add_subdirectory`. An installed package does not have it. Releases up to `v0.1.1` do not have it. Until a later release, fetch a commit of `develop`.
+`glirps::golden` exists in source builds only: with `FetchContent` or `add_subdirectory`. An installed package does not have it. Releases before `v0.2.0` do not have it.
 
 Set `GLIRPS_BUILD_GOLDEN` before GLIRPS is added, and link the target to a test program of your own:
 
