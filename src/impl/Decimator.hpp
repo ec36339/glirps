@@ -82,7 +82,8 @@ namespace glirps::impl
 		// Group delay in decimated output frames, `(taps - 1) / (2 * factor)`.
 		[[nodiscard]] std::uint32_t getGroupDelayInFrames() const noexcept
 		{
-			return static_cast<std::uint32_t>((taps_.size() - 1) / (2 * oversampling_factor_));
+			return static_cast<std::uint32_t>(
+				(taps_.size() - 1) / (2 * static_cast<std::size_t>(oversampling_factor_)));
 		}
 
 		// Resets for slot reuse.
