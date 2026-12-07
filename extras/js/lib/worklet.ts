@@ -15,9 +15,12 @@ import {
 /** The frames the engine renders at a time. */
 const subBlockFrames = 64;
 
+/** The rate of the engine's base ticks, which all sounds share. */
+const baseTickRate = 50;
+
 /** A command waiting for its time. */
 interface Scheduled {
-	/** The context time in frames. */
+	/** The context time in frames, which the command is heard from the first base tick at or after. */
 	readonly frame: number;
 	readonly command: SoundCommand;
 }
@@ -40,6 +43,8 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	#blockOffset = subBlockFrames;
 	/** Ordered by frame, and then by arrival. */
 	#queue: Scheduled[] = [];
+	/** The context frame of the engine's first frame, where its base grid starts, once it has rendered. */
+	#origin: number | undefined;
 	/** Disposed programs that a waiting start still needs. */
 	readonly #disposing = new Set<number>();
 	#stats = noStats();
@@ -64,9 +69,10 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 			let written = 0;
 			while (written < first.length) {
 				if (this.#blockOffset === subBlockFrames) {
-					// The sub-block rendered now is heard from here on, so
-					// commands run at the nearest boundary to their time.
-					this.#runQueue(engine, currentFrame + written + subBlockFrames / 2);
+					// The sub-block rendered now is heard from here on.
+					const boundary = currentFrame + written;
+					this.#origin ??= boundary;
+					this.#runQueue(engine, boundary);
 					this.#renderSubBlock(engine);
 				}
 				const count = Math.min(first.length - written, subBlockFrames - this.#blockOffset);
@@ -175,9 +181,23 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		return true;
 	}
 
-	/** Runs the commands that are due before `frame`. */
-	#runQueue(engine: EngineModule, frame: number): void {
-		for (let next = this.#queue[0]; next && next.frame < frame; next = this.#queue[0]) {
+	/**
+	 * The context frame of the sub-block that holds the first base tick at or
+	 * after `frame`. The engine applies a command at its next base tick, so a
+	 * command run before this sub-block is rendered is heard from that tick.
+	 */
+	#runFrame(origin: number, frame: number): number {
+		const engineFrame = Math.max(frame - origin, 0);
+		const tick = Math.ceil((engineFrame * baseTickRate) / sampleRate);
+		const tickFrame = Math.floor((tick * sampleRate) / baseTickRate);
+		return origin + Math.floor(tickFrame / subBlockFrames) * subBlockFrames;
+	}
+
+	/** Runs the commands that are due before the sub-block at `boundary` is rendered. */
+	#runQueue(engine: EngineModule, boundary: number): void {
+		// Every frame is after the origin, and the run frame of a later frame is not earlier.
+		const origin = this.#origin ?? boundary;
+		for (let next = this.#queue[0]; next && this.#runFrame(origin, next.frame) <= boundary; next = this.#queue[0]) {
 			this.#queue.shift();
 			this.#run(engine, next.command);
 			if (next.command.type === 'start') this.#disposeUnused(engine);

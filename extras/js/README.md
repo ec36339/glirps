@@ -61,8 +61,9 @@ Differences from the C++ library:
 
 - Connect `Synth.output`, which is bus 0, and every other bus you start sounds on. Until the buses lead to a destination, a browser need not run the synth, and its sounds may never end.
 - `at` is a time of the `AudioContext` in seconds.
-- A start or a stop happens at the engine's nearest block of 64 samples.
-- A change to a playing sound's gate or live controls, and a new grit scale, are heard from the sound's next base tick, up to 20 ms later, whatever its tick multiplier.
+- All sounds of a synth tick on one grid of base ticks, every 20 ms from the synth's first rendered frame, as the voices of one player do. A sound's effective ticks, with a tick multiplier above 1, divide the same base ticks.
+- A start, a stop, and a change to a playing sound's gate or live controls happen at the first base tick at or after their time, up to 20 ms later, whatever the sound's tick multiplier. A call made to several sounds at once is heard by all of them at the same time. A new grit scale is heard from the next base tick.
+- A base tick is heard from the engine's block of 64 samples that holds it, which can start up to 63 samples before the tick.
 - `context.suspend()` pauses everything the context plays, along with its clock, so waiting calls keep their places. To pause some sounds and not others, give them an `AudioContext` and a synth of their own.
 
 ## Routing and panning
