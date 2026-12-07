@@ -51,8 +51,11 @@ namespace glirps::impl
 		// position, which is where a renderer applies it, since rendering runs in
 		// fixed sub-blocks.
 		// Monotonic but not strictly so: an effective tick shorter than one
-		// sub-block puts two ticks in the same sub-block, and the later one
-		// wins there.
+		// sub-block puts two ticks in the same sub-block, and the later one's
+		// values win there. A renderer may apply only that later block: a live
+		// envelope change is on every block of its base tick, so skipping the
+		// earlier block does not lose it. It may also apply every block due in
+		// the sub-block, in order.
 		[[nodiscard]] std::uint64_t subBlockForTick(std::uint64_t tick_index,
 			std::uint32_t tick_multiplier) const noexcept
 		{

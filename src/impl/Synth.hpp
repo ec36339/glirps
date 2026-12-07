@@ -134,7 +134,9 @@ namespace glirps::impl
 		// `frequency_hz` is clamped to `[0, sample_rate_hz / 2]`.
 		//
 		// When `sub_block_spans` is non-empty, its first `written` entries
-		// are set to each emitted block's `TickSubBlockSpan`.
+		// are set to each emitted block's `TickSubBlockSpan`. A changed
+		// envelope is carried by every block written, so a consumer that
+		// applies only the last block due in a sub-block still applies it.
 		[[nodiscard]] std::uint32_t evaluateTick(ChipInstanceHandle instance,
 			std::span<ParameterBlock> blocks,
 			std::span<TickSubBlockSpan> sub_block_spans = {}) noexcept;

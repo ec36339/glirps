@@ -73,10 +73,12 @@ namespace glirps
 		bool hard_sync_on = true;
 		/// Whether this block replaces the voice's envelope times and sustain
 		/// level. False leaves the envelope as it is, and the four fields
-		/// below are then ignored. @ref synthEvaluateTick sets it on the first
-		/// block after a live envelope control changes, so an envelope costs
-		/// nothing on the other blocks. A block the consumer builds starts out
-		/// false.
+		/// below are then ignored. @ref synthEvaluateTick sets it on every
+		/// block of the base tick after a live envelope control changes, so a
+		/// consumer that applies only some of those blocks still applies the
+		/// change, and an envelope costs nothing on the blocks of other base
+		/// ticks. Setting the envelope a voice already has changes nothing. A
+		/// block the consumer builds starts out false.
 		bool has_envelope = false;
 		/// Envelope attack time in seconds, within `[attack_seconds_floor,
 		/// attack_seconds_ceiling]`. Read only under `has_envelope`.
@@ -123,6 +125,15 @@ namespace glirps
 	/// The time span of one block, as indices of sub-blocks
 	/// (`sub_block_frame_count` frames each) counted from the instance's first
 	/// block. Reported by @ref synthEvaluateTick.
+	///
+	/// When an effective tick is shorter than a sub-block, two blocks can share
+	/// a sub-block: they have the same `start`. A consumer that renders in
+	/// sub-blocks may then apply only the last block due in each one, whose
+	/// values win there, or every block due, in order. Either way no live
+	/// envelope change is lost, since every block of the base tick that carries
+	/// one carries it. Applying only the last block still skips what lasts no
+	/// longer than the skipped block, such as a table value or a gate pulse one
+	/// effective tick long.
 	struct TickSubBlockSpan
 	{
 		/// Sub-block containing this tick's own start.

@@ -430,11 +430,15 @@ namespace glirps_js
 
 	// Applies every block due by this sub-block, in order (#88). Effective ticks
 	// shorter than a sub-block put several blocks in one, and none may be
-	// skipped: a changed envelope is sent once, on the first block of a base
-	// tick, and a gate pulse can last one block. This relies on the core,
-	// which tests in `test/alignment.test.ts` guard:
+	// skipped: a gate pulse or a table value can last one block. A changed
+	// envelope is on every block of its base tick (#99), so it would survive a
+	// skip, and is applied several times here. This relies on the core, which
+	// tests in `test/alignment.test.ts` guard:
 	// - `synthApplyBlock` passes each block to the chip at once, envelopes
 	//   included, so an earlier block's envelope change is not lost.
+	// - Setting the envelope a voice already has changes nothing, so applying
+	//   the same envelope on several blocks in a row is harmless. The core's
+	//   `SynthEnvelopeSubBlockTests` guard this.
 	// - Gates are edge-triggered: off then on with no frames between restarts
 	//   the attack, and any block with a gate on counts as opening it, so the
 	//   sound can still be reported as ended.
