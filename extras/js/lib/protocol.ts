@@ -46,7 +46,7 @@ export type SoundCommand = { readonly sound: number; readonly at?: number } & (
 
 export type ToWorklet =
 	| { readonly type: 'init'; readonly request: number; readonly wasmBinary: ArrayBuffer;
-		readonly oversampling: number; readonly buses: number }
+		readonly oversampling: number; readonly buses: number; readonly controlAlignment: number }
 	| { readonly type: 'load'; readonly request: number; readonly program: Float64Array }
 	| { readonly type: 'dispose'; readonly program: number }
 	| SoundCommand

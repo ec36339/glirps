@@ -17,6 +17,7 @@ import { checkProgram } from './validate.js';
 
 const defaultOversampling = 4;
 const defaultBuses = 1;
+const defaultControlAlignment: ControlAlignment = 'baseTick';
 const initialOutputGain = 0.5;
 
 /**
@@ -41,6 +42,15 @@ export class SynthError extends Error {
 	}
 }
 
+/**
+ * Where each sound's grid of base ticks lies, and so when it starts and when
+ * it hears calls. See `CreateOptions.controlAlignment`.
+ */
+export type ControlAlignment = 'baseTick' | 'tick' | 'none';
+
+/** The values of `ControlAlignment`, in the order of the engine's `ControlAlignment`. */
+const controlAlignments: readonly ControlAlignment[] = ['baseTick', 'tick', 'none'];
+
 /** Options of `Synth.create`. */
 export interface CreateOptions {
 	/**
@@ -55,6 +65,29 @@ export interface CreateOptions {
 	 * Default 1.
 	 */
 	readonly buses?: number;
+	/**
+	 * Where each sound's grid of base ticks lies, and so when it starts and
+	 * when it hears calls. A sound hears live controls and gate changes at its
+	 * next base tick, up to 20 ms later, in every mode. It cannot change later.
+	 * Default `'baseTick'`.
+	 *
+	 * - `'baseTick'`: all sounds share one grid of base ticks, every 20 ms from
+	 *   the synth's first rendered frame, as the voices of one player do. A
+	 *   start or a stop is made at the first base tick at or after its time. A
+	 *   call made to several sounds at once is heard by all of them at the same
+	 *   time.
+	 * - `'tick'`: a sound starts at the first effective tick at or after its
+	 *   time, on the same grid divided by the sound's tick multiplier, so it
+	 *   stays in phase with every other sound of the same multiplier. A stop is
+	 *   made at the sound's next base tick. A sound with a tick multiplier of 1
+	 *   behaves as in `'baseTick'`.
+	 * - `'none'`: a start or a stop is made in the first block of 64 samples at
+	 *   or after its time. Each sound ticks on a grid of its own, from its start.
+	 *
+	 * In `'tick'` and `'none'`, a call made to several sounds at once is heard
+	 * by each at its own next base tick, up to 20 ms apart.
+	 */
+	readonly controlAlignment?: ControlAlignment;
 	/**
 	 * Replaces the location of the bundled wasm file, or provides its contents.
 	 * It must be the file this JavaScript was built with. A buffer is copied,
@@ -78,12 +111,14 @@ export interface ScheduleOptions {
 	/**
 	 * When to make the call: a time of the audio context in seconds, 0 or later.
 	 * Omitted or past means as soon as possible, but a call on a sound that has
-	 * not started waits for its start, except `stop` without `at`. All sounds of
-	 * a synth share one grid of base ticks, every 20 ms from the synth's first
-	 * rendered frame. A call is made at the first base tick at or after its
-	 * time, up to 20 ms later, in the engine's block of 64 samples that holds
-	 * that tick. A call made to several sounds at once is heard by all of them
-	 * at the same time.
+	 * not started waits for its start, except `stop` without `at`. A call is
+	 * made at the first base tick of the sound at or after its time, up to 20
+	 * ms later, in the engine's block of 64 samples that holds that tick. Where
+	 * a sound's base ticks lie, and when it starts and stops, depends on
+	 * `CreateOptions.controlAlignment`. With the default, `'baseTick'`, all
+	 * sounds of a synth share one grid of base ticks, every 20 ms from the
+	 * synth's first rendered frame, and a call made to several sounds at once
+	 * is heard by all of them at the same time.
 	 */
 	readonly at?: number;
 }
@@ -258,8 +293,10 @@ export interface SoundInstance {
 	 */
 	setGate(on: boolean, options?: ScheduleOptions): void;
 	/**
-	 * Cuts the sound off at its next base tick, which may click. Without `at`,
-	 * it also cancels the calls still waiting for their time.
+	 * Cuts the sound off at its next base tick, which may click. With the
+	 * `controlAlignment` `'none'`, it is cut off in the next block of 64
+	 * samples instead. Without `at`, it also cancels the calls still waiting
+	 * for their time.
 	 */
 	stop(options?: ScheduleOptions): void;
 }
@@ -571,20 +608,32 @@ function checkInteger(value: unknown, name: string, limit: LimitName): number {
 	return value as number;
 }
 
-function readCreateOptions(options: CreateOptions): { oversampling: number; buses: number; wasm: URL | ArrayBuffer } {
-	checkOptions(options, 'options', ['oversampling', 'buses', 'wasm']);
+interface CheckedCreateOptions {
+	readonly oversampling: number;
+	readonly buses: number;
+	readonly controlAlignment: ControlAlignment;
+	readonly wasm: URL | ArrayBuffer;
+}
+
+function readCreateOptions(options: CreateOptions): CheckedCreateOptions {
+	checkOptions(options, 'options', ['oversampling', 'buses', 'controlAlignment', 'wasm']);
 	const {
 		oversampling = defaultOversampling,
 		buses = defaultBuses,
+		controlAlignment = defaultControlAlignment,
 		wasm = new URL('./glirps-engine.wasm', import.meta.url),
 	} = options;
 	checkInteger(oversampling, 'oversampling', 'oversampling');
 	checkInteger(buses, 'buses', 'buses');
+	if (typeof controlAlignment !== 'string') throw new TypeError('controlAlignment must be a string');
+	if (!(controlAlignments as readonly string[]).includes(controlAlignment)) {
+		throw new RangeError(`controlAlignment must be one of ${controlAlignments.join(', ')}`);
+	}
 	if (!(wasm instanceof URL) && !(wasm instanceof ArrayBuffer)) {
 		throw new TypeError('wasm must be a URL or an ArrayBuffer');
 	}
 	// Copied now, so later changes to the caller's buffer have no effect.
-	return { oversampling, buses, wasm: wasm instanceof ArrayBuffer ? wasm.slice(0) : wasm };
+	return { oversampling, buses, controlAlignment, wasm: wasm instanceof ArrayBuffer ? wasm.slice(0) : wasm };
 }
 
 async function fetchWasm(url: URL): Promise<ArrayBuffer> {
@@ -614,6 +663,8 @@ export class Synth {
 	readonly output: GainNode;
 	/** The number of buses, as `CreateOptions.buses` set it. */
 	readonly busCount: number;
+	/** Where each sound's grid of base ticks lies, as `CreateOptions.controlAlignment` set it. */
+	readonly controlAlignment: ControlAlignment;
 	/** Receives problems that no call can report. By default they go to the console. */
 	onError: (message: string) => void = (message) => console.error(`glirps: ${message}`);
 
@@ -637,20 +688,20 @@ export class Synth {
 	 * stays open.
 	 */
 	static async create(context: AudioContext, options: CreateOptions = {}): Promise<Synth> {
-		const { oversampling, buses, wasm } = readCreateOptions(options);
+		const { oversampling, buses, controlAlignment, wasm } = readCreateOptions(options);
 		const wasmBinary = wasm instanceof URL ? await fetchWasm(wasm) : wasm;
 		await checkWasm(wasmBinary);
 
 		let synth: Synth;
 		try {
 			await context.audioWorklet.addModule(new URL('./worklet.js', import.meta.url));
-			synth = new Synth(context, buses);
+			synth = new Synth(context, buses, controlAlignment);
 		} catch (error) {
 			throw new SynthError('workletLoad', 'could not load the audio worklet', error);
 		}
 		try {
-			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling, buses }),
-					[wasmBinary]);
+			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling, buses,
+				controlAlignment: controlAlignments.indexOf(controlAlignment) }), [wasmBinary]);
 		} catch (error) {
 			synth.close();
 			throw new SynthError('engineStart', 'could not start the engine', error);
@@ -659,7 +710,7 @@ export class Synth {
 		return synth;
 	}
 
-	private constructor(context: AudioContext, buses: number) {
+	private constructor(context: AudioContext, buses: number, controlAlignment: ControlAlignment) {
 		this.#node = new AudioWorkletNode(context, processorName,
 			{ numberOfInputs: 0, numberOfOutputs: buses, outputChannelCount: Array<number>(buses).fill(1) });
 		this.#node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => this.#receive(data);
@@ -673,6 +724,7 @@ export class Synth {
 		});
 		this.output = this.#buses[0] as GainNode;
 		this.busCount = buses;
+		this.controlAlignment = controlAlignment;
 	}
 
 	/**
@@ -709,8 +761,9 @@ export class Synth {
 	}
 
 	/**
-	 * Starts a sound at the next base tick, or at the first one at or after
-	 * `options.at`. Throws on invalid arguments. If the sound cannot start,
+	 * Starts a sound as soon as possible, or at `options.at`: at the first base
+	 * tick, effective tick, or block of 64 samples at or after that time, as
+	 * `CreateOptions.controlAlignment` decides. Throws on invalid arguments. If the sound cannot start,
 	 * for example because 16 sounds are playing, `done` says so.
 	 */
 	start(program: Program, options: StartOptions = {}): SoundInstance {

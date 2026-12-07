@@ -32,6 +32,7 @@ export {
 export {
 	Synth,
 	SynthError,
+	type ControlAlignment,
 	type Controls,
 	type CreateOptions,
 	type DebugStats,
