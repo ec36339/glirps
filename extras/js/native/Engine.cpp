@@ -290,11 +290,12 @@ namespace glirps_js
 
 	bool Engine::tryStart(Sound& sound, glirps::StartError& error)
 	{
+		// `onset_delay_base_ticks` is 1: the voices gate on the sound's first
+		// block, not at once, as the sound waits silently for its first base
+		// tick.
 		const glirps::StartResult started = glirps::synthStart(synth_,
 			programs_.at(sound.program).data.program,
 			sound.seed,
-			// The voices gate on the sound's first block, not at once, as the
-			// sound waits silently for its first base tick.
 			1,
 			sound.waiting_controls);
 		if (!started)
