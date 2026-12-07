@@ -92,9 +92,10 @@ export type Gate =
 export interface GritProfile {
 	/**
 	 * How many times in each base tick of 20 ms the tables are evaluated and
-	 * the parameters computed, an integer from 1 to 16. Where updates come
-	 * faster than the engine's blocks of 64 samples, the last one in a block
-	 * wins. Default 1.
+	 * the parameters computed, an integer from 1 to 16. Above
+	 * `floor(sampleRate / 3200)`, updates come faster than the engine's blocks
+	 * of 64 samples: a value then changes at most once per block, to the last
+	 * update's, but no update is lost. Default 1.
 	 */
 	readonly tickMultiplier?: number;
 	/** Default `'truncate'`. */

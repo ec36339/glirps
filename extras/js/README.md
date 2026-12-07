@@ -137,7 +137,7 @@ Two things give a sound its lo-fi character:
 | `Synth.setGritScale` | Scales the quantization of pitch, pulse width, gains, and filter settings, from 0 (none) to 1 (each program's `grit.bitDepths`; the gain of a voice has a fixed resolution) |
 | `grit.tickMultiplier` | How often a sound's parameters are computed: from 50 times a second at 1 to 800 times at 16 |
 
-For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Where updates come faster than blocks of 64 samples, the last one in a block wins.
+For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes. Above a tick multiplier of `floor(sampleRate / 3200)` (13 at 44.1 kHz, 15 at 48 kHz), updates come faster than the engine's blocks of 64 samples. A value then changes at most once per block, to the last update's, but no update is lost: envelope changes and gate edges in between all take effect.
 
 `grit.enableSidAdsrDelayBug` simulates a bug of the reference chip, the ADSR delay bug: a gate on or off can hold a voice's level for up to about 33 ms, typically a new note after a slow release. It is off by default, and the grit scale does not affect it. It is new in format version 2.
 
