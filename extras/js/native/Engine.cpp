@@ -290,11 +290,12 @@ namespace glirps_js
 
 	bool Engine::tryStart(Sound& sound, glirps::StartError& error)
 	{
+		// `onset_delay_base_ticks` is 1: the voices gate on the sound's first
+		// block, not at once, as the sound waits silently for its first base
+		// tick.
 		const glirps::StartResult started = glirps::synthStart(synth_,
 			programs_.at(sound.program).data.program,
 			sound.seed,
-			// The voices gate on the sound's first block, not at once, as the
-			// sound waits silently for its first base tick.
 			1,
 			sound.waiting_controls);
 		if (!started)
@@ -364,9 +365,8 @@ namespace glirps_js
 	// Called before each sub-block. First, the stopped sounds whose base tick
 	// starts in the coming sub-block are released. Then each sound whose next
 	// base tick starts in it evaluates that tick, a waiting sound included,
-	// which is how onsets land on the grid. Then each sound applies the block
-	// of an effective tick that starts in the coming sub-block, if one does.
-	// If several do, the last one wins.
+	// which is how onsets land on the grid. Then each sound applies the blocks
+	// of the effective ticks that start in the coming sub-block, in order.
 	void Engine::advanceControl()
 	{
 		const std::uint64_t end = frames_ + sub_block_frames;
@@ -428,13 +428,22 @@ namespace glirps_js
 		sound.grid.next_tick += sound.multiplier;
 	}
 
+	// Applies every block due by this sub-block, in order (#88). Effective ticks
+	// shorter than a sub-block put several blocks in one, and none may be
+	// skipped: a changed envelope is sent once, on the first block of a base
+	// tick, and a gate pulse can last one block. This relies on the core,
+	// which tests in `test/alignment.test.ts` guard:
+	// - `synthApplyBlock` passes each block to the chip at once, envelopes
+	//   included, so an earlier block's envelope change is not lost.
+	// - Gates are edge-triggered: off then on with no frames between restarts
+	//   the attack, and any block with a gate on counts as opening it, so the
+	//   sound can still be reported as ended.
+	// - Each value starts a ramp to its target over the next sub-block, so
+	//   values end as the last block sets them.
 	void Engine::applyDue(Sound& sound)
 	{
 		const std::uint64_t sub_block = frames_ / sub_block_frames;
-		const glirps::ParameterBlock* due = nullptr;
 		while (sound.next_block < sound.block_count && sound.block_sub_blocks.at(sound.next_block) <= sub_block)
-			due = &sound.blocks.at(sound.next_block++);
-		if (due != nullptr)
-			glirps::synthApplyBlock(synth_, *due);
+			glirps::synthApplyBlock(synth_, sound.blocks.at(sound.next_block++));
 	}
 }
