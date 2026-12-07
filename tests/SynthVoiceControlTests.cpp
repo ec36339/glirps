@@ -1030,8 +1030,10 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeField_FirstBlockCarries
 	EXPECT_FALSE(after.voices.at(0).has_envelope);
 }
 
-// Only the first of the blocks of a base tick carries a changed envelope.
-TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldWithTickMultiplier_OnlyFirstBlockCarriesIt)
+// Every block of the base tick after a change carries the changed envelope,
+// so a consumer that applies only the later of two blocks sharing a sub-block
+// still applies it, and no block of the next base tick does.
+TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldWithTickMultiplier_EveryBlockOfTheTickCarriesIt)
 {
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
@@ -1043,13 +1045,18 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldWithTickMultiplier
 	// ACT
 	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::release_seconds, {.release_seconds = 2.0f})));
 	const std::vector<glirps::ParameterBlock> blocks = evaluateBlocks(sound);
+	const std::vector<glirps::ParameterBlock> next_blocks = evaluateBlocks(sound);
 
 	// ASSERT
 	ASSERT_EQ(blocks.size(), 4u);
-	EXPECT_TRUE(blocks.at(0).voices.at(0).has_envelope);
-	EXPECT_FALSE(blocks.at(1).voices.at(0).has_envelope);
-	EXPECT_FALSE(blocks.at(2).voices.at(0).has_envelope);
-	EXPECT_FALSE(blocks.at(3).voices.at(0).has_envelope);
+	ASSERT_EQ(next_blocks.size(), 4u);
+	for (const glirps::ParameterBlock& block : blocks)
+	{
+		EXPECT_TRUE(block.voices.at(0).has_envelope);
+		EXPECT_FLOAT_EQ(block.voices.at(0).release_seconds, 2.0f);
+	}
+	for (const glirps::ParameterBlock& block : next_blocks)
+		EXPECT_FALSE(block.voices.at(0).has_envelope);
 }
 
 // A reset brings back the authored envelope value, through a block, and a

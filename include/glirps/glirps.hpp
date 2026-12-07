@@ -265,7 +265,9 @@ namespace glirps
 	/// Advances the instance by one base tick, writing the resulting
 	/// blocks to `blocks` and returning the count written. When `sub_block_spans` is
 	/// non-empty, its first `written` entries receive each block's sub-block
-	/// span.
+	/// span. A live envelope change is carried by every block written, so a
+	/// consumer may apply only the last block due in a sub-block without losing
+	/// it; see @ref TickSubBlockSpan.
 	/// @param synth The synth owning the instance.
 	/// @param instance The instance to advance.
 	/// @param blocks Receives the emitted parameter blocks.

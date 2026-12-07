@@ -1603,9 +1603,11 @@ namespace glirps::impl
 				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
 				block_voice.ring_mod_on = external.ring_mod;
 				block_voice.hard_sync_on = external.hard_sync;
-				// A changed envelope goes out once, on the first block of the
-				// call; the renderer keeps it until the next change.
-				if (t == 0 && external.envelope_dirty)
+				// A changed envelope goes out on every block of the call, so a
+				// consumer that applies only the last block due in a sub-block
+				// still applies it. The renderer keeps it until the next change,
+				// and setting the same envelope again changes nothing.
+				if (external.envelope_dirty)
 				{
 					const EnvelopeSpec envelope = external.envelopeOr(voice.envelope);
 					block_voice.has_envelope = true;
@@ -1636,7 +1638,7 @@ namespace glirps::impl
 		}
 		if (count > 0)
 		{
-			// Every voice's changed envelope went out with the first block.
+			// Every voice's changed envelope went out with every block.
 			for (ExternalVoiceControl& external : slot.external_voices)
 				external.envelope_dirty = false;
 			slot_state.chip_gate_open.store(chip_gate_on);
