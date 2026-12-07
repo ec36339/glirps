@@ -4,13 +4,19 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { createSynth, firstSound, held, peak, rms } from './play.js';
+import {
+	baseTicks,
+	blockFrames,
+	blockOf,
+	createSynth,
+	effectiveTicks,
+	firstSound,
+	held,
+	nextBlock,
+	peak,
+	rms,
+} from './play.js';
 import type { ControlAlignment, SoundProgram } from '../lib/glirps.js';
-
-const blockFrames = 64;
-const blockOf = (frame: number) => Math.floor(frame / blockFrames);
-/** The first frame at or after `frame` that starts a block of the engine. */
-const nextBlock = (frame: number) => Math.ceil(frame / blockFrames) * blockFrames;
 
 const saw = (tickMultiplier = 1): SoundProgram =>
 	({ ...held({ waveform: 'sawtooth' }), grit: { tickMultiplier } });
@@ -23,35 +29,6 @@ function lastSound(samples: Float32Array): number {
 	let i = samples.length - 1;
 	while (i >= 0 && Math.abs(samples[i] as number) <= 1e-6) --i;
 	return i;
-}
-
-/**
- * The frames of a sound's effective ticks, as the engine places them, for a
- * sound started for frame `at` (a whole number) of a synth that rendered first
- * at time 0. Tick `i` is the sound's `i`th effective tick, from 0.
- */
-function effectiveTicks(alignment: ControlAlignment, sampleRate: number, multiplier: number, at: number) {
-	const frame = (tick: number) => Math.floor((tick * sampleRate) / (50 * multiplier));
-	switch (alignment) {
-		case 'baseTick': {
-			const first = Math.ceil((at * 50) / sampleRate) * multiplier;
-			return (i: number) => frame(first + i);
-		}
-		case 'tick': {
-			const first = Math.ceil((at * 50 * multiplier) / sampleRate);
-			return (i: number) => frame(first + i);
-		}
-		case 'none': {
-			const origin = nextBlock(at);
-			return (i: number) => origin + frame(i);
-		}
-	}
-}
-
-/** The same for the sound's base ticks: tick `k` is its `k`th base tick, from 0. */
-function baseTicks(alignment: ControlAlignment, sampleRate: number, multiplier: number, at: number) {
-	const ticks = effectiveTicks(alignment, sampleRate, multiplier, at);
-	return (k: number) => ticks(k * multiplier);
 }
 
 interface Start {

@@ -118,7 +118,8 @@ export interface ScheduleOptions {
 	 * `CreateOptions.controlAlignment`. With the default, `'baseTick'`, all
 	 * sounds of a synth share one grid of base ticks, every 20 ms from the
 	 * synth's first rendered frame, and a call made to several sounds at once
-	 * is heard by all of them at the same time.
+	 * is heard by all of them at the same time. A start with
+	 * `StartOptions.immediate` is made in the block that holds its time.
 	 */
 	readonly at?: number;
 }
@@ -137,6 +138,36 @@ export interface StartOptions extends ScheduleOptions {
 	readonly bus?: number;
 	/** Live controls that apply from the start. */
 	readonly controls?: Controls;
+	/**
+	 * Starts the sound in the engine's block of 64 samples that holds its time,
+	 * instead of at its first base tick, which saves up to 20 ms of latency,
+	 * 10 ms on average. Default `false`.
+	 *
+	 * It is meant for single sounds that must answer at once, where even a
+	 * small delay would be noticeable, such as a live instrument or some sound
+	 * effects in a game. Sounds that must line up with each other, such as
+	 * music, should start on the grid.
+	 *
+	 * The sound's first base tick is cut short: it is evaluated at once and
+	 * ends where the next tick of the sound's grid starts. With the
+	 * `controlAlignment` `'baseTick'`, that is the next base tick of the global
+	 * grid. With `'tick'`, it is the sound's next effective tick on the global
+	 * grid, so that it stays in phase with every sound of the same tick
+	 * multiplier. From its second base tick on, the sound ticks on its grid,
+	 * with the same timing as a sound started without the option. If a tick of
+	 * the sound's grid falls in the block it starts in, it starts on that tick,
+	 * as without the option.
+	 *
+	 * With a tick multiplier above 1, the effective ticks of the short first
+	 * base tick keep their places on the grid, as if the base tick had started
+	 * in full. Those already past when the sound starts are all applied in its
+	 * first block, in order, so the last of them sets the values, and a gate
+	 * pulse among them is not lost. The others follow on the grid.
+	 *
+	 * With the `controlAlignment` `'none'`, it does nothing: a sound already
+	 * starts in the first block of 64 samples at or after its time.
+	 */
+	readonly immediate?: boolean;
 }
 
 /**
@@ -763,7 +794,8 @@ export class Synth {
 	/**
 	 * Starts a sound as soon as possible, or at `options.at`: at the first base
 	 * tick, effective tick, or block of 64 samples at or after that time, as
-	 * `CreateOptions.controlAlignment` decides. Throws on invalid arguments. If the sound cannot start,
+	 * `CreateOptions.controlAlignment` decides, or with `options.immediate` in
+	 * the block of 64 samples that holds that time. Throws on invalid arguments. If the sound cannot start,
 	 * for example because 16 sounds are playing, `done` says so.
 	 */
 	start(program: Program, options: StartOptions = {}): SoundInstance {
@@ -772,8 +804,9 @@ export class Synth {
 			throw new TypeError('program must be a program that this synth loaded');
 		}
 		if (program.disposed) throw new TypeError('the program is disposed');
-		checkOptions(options, 'options', ['seed', 'bus', 'controls', 'at']);
-		const { seed = 0, bus = 0, controls = {} } = options;
+		checkOptions(options, 'options', ['seed', 'bus', 'controls', 'at', 'immediate']);
+		const { seed = 0, bus = 0, controls = {}, immediate = false } = options;
+		if (typeof immediate !== 'boolean') throw new TypeError('options.immediate must be a boolean');
 		const { seedLow, seedHigh } = splitSeed(seed);
 		this.#checkBus(bus, 'options.bus');
 		const values = readControls(controls, 'options.controls');
@@ -782,7 +815,7 @@ export class Synth {
 		const id = this.#nextSound++;
 		const sound = new Sound(id, program.held, (message) => this.#send(message));
 		this.#sounds.set(id, sound);
-		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, bus,
+		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, bus, immediate,
 			controls: encodeControls(values), ...when });
 		return sound;
 	}

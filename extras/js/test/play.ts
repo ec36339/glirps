@@ -3,7 +3,14 @@
 import assert from 'node:assert/strict';
 
 import { FakeContext } from './fake-audio.js';
-import { Synth, type CreateOptions, type SoundProgram, type StartOptions, type Voice } from '../lib/glirps.js';
+import {
+	Synth,
+	type ControlAlignment,
+	type CreateOptions,
+	type SoundProgram,
+	type StartOptions,
+	type Voice,
+} from '../lib/glirps.js';
 
 export async function createSynth(options: { sampleRate?: number; quantumFrames?: number } = {},
 	create: CreateOptions = {}) {
@@ -48,3 +55,39 @@ export const risingCrossings = (samples: Float32Array) =>
 	samples.reduce((count, s, i) => count + (i > 0 && s > 0 && (samples[i - 1] as number) <= 0 ? 1 : 0), 0);
 /** The first sample that is not silent, or -1. */
 export const firstSound = (samples: Float32Array) => samples.findIndex((sample) => Math.abs(sample) > 1e-4);
+
+// The engine's grid, as the tests expect it.
+
+export const blockFrames = 64;
+export const blockOf = (frame: number) => Math.floor(frame / blockFrames);
+/** The first frame at or after `frame` that starts a block of the engine. */
+export const nextBlock = (frame: number) => Math.ceil(frame / blockFrames) * blockFrames;
+
+/**
+ * The frames of a sound's effective ticks, as the engine places them, for a
+ * sound started for frame `at` (a whole number) of a synth that rendered first
+ * at time 0. Tick `i` is the sound's `i`th effective tick, from 0.
+ */
+export function effectiveTicks(alignment: ControlAlignment, sampleRate: number, multiplier: number, at: number) {
+	const frame = (tick: number) => Math.floor((tick * sampleRate) / (50 * multiplier));
+	switch (alignment) {
+		case 'baseTick': {
+			const first = Math.ceil((at * 50) / sampleRate) * multiplier;
+			return (i: number) => frame(first + i);
+		}
+		case 'tick': {
+			const first = Math.ceil((at * 50 * multiplier) / sampleRate);
+			return (i: number) => frame(first + i);
+		}
+		case 'none': {
+			const origin = nextBlock(at);
+			return (i: number) => origin + frame(i);
+		}
+	}
+}
+
+/** The same for the sound's base ticks: tick `k` is its `k`th base tick, from 0. */
+export function baseTicks(alignment: ControlAlignment, sampleRate: number, multiplier: number, at: number) {
+	const ticks = effectiveTicks(alignment, sampleRate, multiplier, at);
+	return (k: number) => ticks(k * multiplier);
+}

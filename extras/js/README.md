@@ -54,7 +54,7 @@ Differences from the C++ library:
 - Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
 - The seed is 0 unless a start names one, and the gain of each output bus starts at 0.5.
 - A synth has one mono output bus unless `CreateOptions.buses` asks for up to 16, and a sound is heard on the bus that its start names, 0 by default.
-- There is no onset delay. `CreateOptions.controlAlignment` decides where a sound's onset lands, and `StartOptions.at` and `Voice.startSubtick` serve most other uses.
+- There is no onset delay. `CreateOptions.controlAlignment` and `StartOptions.immediate` decide where a sound's onset lands, and `StartOptions.at` and `Voice.startSubtick` serve most other uses.
 - How sounds line up with each other is set for the whole synth by `CreateOptions.controlAlignment`, `'baseTick'` by default. See [Timing](#timing).
 - The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
 
@@ -73,6 +73,7 @@ Differences from the C++ library:
 | `'none'` | In the first block of 64 samples at or after its time | In the first block of 64 samples at or after its time | Its own, from its start | Heard by each at its own base tick, up to 20 ms apart |
 
 - `'baseTick'` suits music, where sounds should behave like the voices of one player. `'none'` starts and stops sounds as early as it can, for example sound effects that follow input. `'tick'` is in between: a sound starts at most one effective tick late, and sounds of the same tick multiplier keep their ticks in phase. With a tick multiplier of 1, `'tick'` is the same as `'baseTick'`.
+- `StartOptions.immediate` starts one sound in the block of 64 samples that holds its time, which saves up to 20 ms of latency, 10 ms on average. It is meant for single sounds where even a small delay would be noticeable, such as a live instrument or some sound effects in a game, in a synth whose other sounds stay on the grid. The sound's first base tick is evaluated at once and cut short, to end at the sound's next base tick on the grid with `'baseTick'`, or at its next effective tick on the grid with `'tick'`. From then on, the sound ticks on the grid like any other. With a tick multiplier above 1, the effective ticks of the short first base tick keep their places on the grid, and those already past are all applied in the sound's first block, in order. With `'none'`, the option does nothing.
 - A tick is heard from the engine's block of 64 samples that holds it, which can start up to 63 samples before the tick. Only `'none'` never starts or stops a sound before its time.
 - `context.suspend()` pauses everything the context plays, along with its clock, so waiting calls keep their places. To pause some sounds and not others, give them an `AudioContext` and a synth of their own.
 

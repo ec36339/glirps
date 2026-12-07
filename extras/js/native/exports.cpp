@@ -85,12 +85,14 @@ extern "C"
 	// The sound is heard on bus `bus`, from 0 to `gjs_bus_count() - 1`, from
 	// its first base tick at or after frame `at`, counted from the first
 	// rendered frame. Frames are whole numbers in doubles, which hold them
-	// exactly for far longer than a context runs.
+	// exactly for far longer than a context runs. If `immediate` is not 0,
+	// the start is immediate: see `Engine::start`.
 	EMSCRIPTEN_KEEPALIVE int gjs_start(std::uint32_t program_id,
 		std::uint32_t seed_low,
 		std::uint32_t seed_high,
 		std::uint32_t bus,
 		double at,
+		int immediate,
 		const double* controls)
 	{
 		glirps::ControlParams params;
@@ -98,14 +100,14 @@ extern "C"
 			return glirps_js::result_invalid;
 		constexpr std::uint32_t seed_low_bits = 32;
 		const std::uint64_t seed = (static_cast<std::uint64_t>(seed_high) << seed_low_bits) | seed_low;
-		return engine.start(program_id, seed, bus, toFrame(at), params);
+		return engine.start(program_id, seed, bus, toFrame(at), immediate != 0, params);
 	}
 
 	// The frame at which a start of the program asked for frame `at` is heard,
-	// or a negative result.
-	EMSCRIPTEN_KEEPALIVE double gjs_start_frame(std::uint32_t program_id, double at)
+	// immediate if `immediate` is not 0, or a negative result.
+	EMSCRIPTEN_KEEPALIVE double gjs_start_frame(std::uint32_t program_id, double at, int immediate)
 	{
-		return static_cast<double>(engine.startFrame(program_id, toFrame(at)));
+		return static_cast<double>(engine.startFrame(program_id, toFrame(at), immediate != 0));
 	}
 
 	// The frame at which a call to the sound asked for frame `at` takes effect:

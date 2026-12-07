@@ -208,7 +208,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		const at = Math.max(entry.frame - origin, 0);
 		let due: number;
 		if (command.type === 'start') {
-			due = engine._gjs_start_frame(command.program, at);
+			due = engine._gjs_start_frame(command.program, at, command.immediate ? 1 : 0);
 		} else {
 			if (this.#waitingStarts.has(command.sound)) return undefined;
 			const token = this.#tokens.get(command.sound);
@@ -294,7 +294,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 
 	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>, at: number): void {
 		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh, command.bus,
-			Math.max(at, 0), this.#writeControls(engine, command.controls));
+			Math.max(at, 0), command.immediate ? 1 : 0, this.#writeControls(engine, command.controls));
 		if (token > 0) {
 			this.#tokens.set(command.sound, token);
 			this.#sounds.set(token, command.sound);

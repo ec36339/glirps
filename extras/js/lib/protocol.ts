@@ -37,7 +37,7 @@ export interface Stats {
  */
 export type SoundCommand = { readonly sound: number; readonly at?: number } & (
 	| { readonly type: 'start'; readonly program: number; readonly seedLow: number; readonly seedHigh: number;
-		readonly bus: number; readonly controls: ControlImage }
+		readonly bus: number; readonly immediate: boolean; readonly controls: ControlImage }
 	| { readonly type: 'updateControls'; readonly controls: ControlImage }
 	| { readonly type: 'resetControls'; readonly controls: ControlImage }
 	| { readonly type: 'setGate'; readonly on: boolean }

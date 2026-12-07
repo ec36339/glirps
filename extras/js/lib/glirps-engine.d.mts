@@ -9,8 +9,9 @@ export interface EngineModule {
 	_gjs_load_program(count: number): number;
 	_gjs_dispose_program(program: number): number;
 	_gjs_control_scratch(): number;
-	_gjs_start(program: number, seedLow: number, seedHigh: number, bus: number, at: number, controls: number): number;
-	_gjs_start_frame(program: number, at: number): number;
+	_gjs_start(program: number, seedLow: number, seedHigh: number, bus: number, at: number, immediate: number,
+		controls: number): number;
+	_gjs_start_frame(program: number, at: number, immediate: number): number;
 	_gjs_call_frame(token: number, isStop: number, at: number): number;
 	_gjs_update_controls(token: number, controls: number): number;
 	_gjs_set_grit_scale(scale: number): void;
