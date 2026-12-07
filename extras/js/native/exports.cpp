@@ -7,6 +7,7 @@
 
 #include <emscripten/emscripten.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
@@ -26,13 +27,37 @@ namespace
 }
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+namespace
+{
+	// A frame from JavaScript. Negative, and anything that is not a number, is
+	// 0, and a frame is at most the largest safe integer.
+	std::uint64_t toFrame(double frame)
+	{
+		constexpr double max_frame = 9007199254740991.0;
+		if (!(frame > 0))
+			return 0;
+		return static_cast<std::uint64_t>(std::min(frame, max_frame));
+	}
+}
+
 extern "C"
 {
-	// `bus_count` mono output buses, from 1 to `max_buses`.
-	EMSCRIPTEN_KEEPALIVE int
-	gjs_create(std::uint32_t sample_rate_hz, std::uint32_t oversampling, std::uint32_t bus_count)
+	// `bus_count` mono output buses, from 1 to `max_buses`. `alignment` is a
+	// value of `glirps_js::ControlAlignment`.
+	EMSCRIPTEN_KEEPALIVE int gjs_create(std::uint32_t sample_rate_hz,
+		std::uint32_t oversampling,
+		std::uint32_t bus_count,
+		std::uint32_t alignment)
 	{
-		return engine.create(sample_rate_hz, oversampling, bus_count) ? 0 : glirps_js::result_invalid;
+		constexpr auto alignments = static_cast<std::uint32_t>(glirps_js::ControlAlignment::none) + 1;
+		if (alignment >= alignments)
+			return glirps_js::result_invalid;
+		return engine.create(sample_rate_hz,
+				   oversampling,
+				   bus_count,
+				   static_cast<glirps_js::ControlAlignment>(alignment))
+			? 0
+			: glirps_js::result_invalid;
 	}
 
 	EMSCRIPTEN_KEEPALIVE std::uint32_t gjs_bus_count() { return engine.busCount(); }
@@ -57,11 +82,15 @@ extern "C"
 	// `controls` is the image of the live controls that apply from the start,
 	// in the layout of `Layout.hpp`: the control scratch buffer, or any other
 	// array of `controls_size` numbers.
-	// The sound is heard on bus `bus`, from 0 to `gjs_bus_count() - 1`.
+	// The sound is heard on bus `bus`, from 0 to `gjs_bus_count() - 1`, from
+	// its first base tick at or after frame `at`, counted from the first
+	// rendered frame. Frames are whole numbers in doubles, which hold them
+	// exactly for far longer than a context runs.
 	EMSCRIPTEN_KEEPALIVE int gjs_start(std::uint32_t program_id,
 		std::uint32_t seed_low,
 		std::uint32_t seed_high,
 		std::uint32_t bus,
+		double at,
 		const double* controls)
 	{
 		glirps::ControlParams params;
@@ -69,7 +98,22 @@ extern "C"
 			return glirps_js::result_invalid;
 		constexpr std::uint32_t seed_low_bits = 32;
 		const std::uint64_t seed = (static_cast<std::uint64_t>(seed_high) << seed_low_bits) | seed_low;
-		return engine.start(program_id, seed, bus, params);
+		return engine.start(program_id, seed, bus, toFrame(at), params);
+	}
+
+	// The frame at which a start of the program asked for frame `at` is heard,
+	// or a negative result.
+	EMSCRIPTEN_KEEPALIVE double gjs_start_frame(std::uint32_t program_id, double at)
+	{
+		return static_cast<double>(engine.startFrame(program_id, toFrame(at)));
+	}
+
+	// The frame at which a call to the sound asked for frame `at` takes effect:
+	// a stop if `is_stop` is not 0, and otherwise a change to its live controls
+	// or gate.
+	EMSCRIPTEN_KEEPALIVE double gjs_call_frame(int token, int is_stop, double at)
+	{
+		return static_cast<double>(engine.callFrame(token, is_stop != 0, toFrame(at)));
 	}
 
 	// `controls` is as for `gjs_start`; its reset flags restore controls.

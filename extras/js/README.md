@@ -54,16 +54,26 @@ Differences from the C++ library:
 - Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
 - The seed is 0 unless a start names one, and the gain of each output bus starts at 0.5.
 - A synth has one mono output bus unless `CreateOptions.buses` asks for up to 16, and a sound is heard on the bus that its start names, 0 by default.
-- There is no onset delay. `StartOptions.at` and `Voice.startSubtick` serve most of its uses.
+- There is no onset delay. `CreateOptions.controlAlignment` decides where a sound's onset lands, and `StartOptions.at` and `Voice.startSubtick` serve most other uses.
+- How sounds line up with each other is set for the whole synth by `CreateOptions.controlAlignment`, `'baseTick'` by default. See [Timing](#timing).
 - The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
 
 ## Timing
 
 - Connect `Synth.output`, which is bus 0, and every other bus you start sounds on. Until the buses lead to a destination, a browser need not run the synth, and its sounds may never end.
 - `at` is a time of the `AudioContext` in seconds.
-- All sounds of a synth tick on one grid of base ticks, every 20 ms from the synth's first rendered frame, as the voices of one player do. A sound's effective ticks, with a tick multiplier above 1, divide the same base ticks.
-- A start, a stop, and a change to a playing sound's gate or live controls happen at the first base tick at or after their time, up to 20 ms later, whatever the sound's tick multiplier. A call made to several sounds at once is heard by all of them at the same time. A new grit scale is heard from the next base tick.
-- A base tick is heard from the engine's block of 64 samples that holds it, which can start up to 63 samples before the tick.
+- Each sound ticks on a grid of base ticks, every 20 ms, and its effective ticks, with a tick multiplier above 1, divide its base ticks. The synth has a global grid of base ticks too, every 20 ms from its first rendered frame.
+- A change to a playing sound's gate or live controls is heard from the sound's next base tick at or after its time, up to 20 ms later, whatever the sound's tick multiplier. So is a new grit scale.
+- `CreateOptions.controlAlignment` decides where each sound's grid lies, and so when a sound starts and stops and when it hears a call. It is fixed for the life of the synth:
+
+| `controlAlignment` | A start | A stop | A sound's grid | A call made to several sounds at once |
+| --- | --- | --- | --- | --- |
+| `'baseTick'`, the default | At the first base tick of the global grid at or after its time | At the first base tick of the global grid at or after its time | The global grid, as the voices of one player | Heard by all of them at the same time |
+| `'tick'` | At the first effective tick of the sound's tick multiplier, on the global grid, at or after its time | At the sound's first base tick at or after its time | Offset from the global grid by whole effective ticks, so it stays in phase with every sound of the same multiplier | Heard by each at its own base tick, up to 20 ms apart |
+| `'none'` | In the first block of 64 samples at or after its time | In the first block of 64 samples at or after its time | Its own, from its start | Heard by each at its own base tick, up to 20 ms apart |
+
+- `'baseTick'` suits music, where sounds should behave like the voices of one player. `'none'` starts and stops sounds as early as it can, for example sound effects that follow input. `'tick'` is in between: a sound starts at most one effective tick late, and sounds of the same tick multiplier keep their ticks in phase. With a tick multiplier of 1, `'tick'` is the same as `'baseTick'`.
+- A tick is heard from the engine's block of 64 samples that holds it, which can start up to 63 samples before the tick. Only `'none'` never starts or stops a sound before its time.
 - `context.suspend()` pauses everything the context plays, along with its clock, so waiting calls keep their places. To pause some sounds and not others, give them an `AudioContext` and a synth of their own.
 
 ## Routing and panning

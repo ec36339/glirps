@@ -15,14 +15,18 @@ import {
 /** The frames the engine renders at a time. */
 const subBlockFrames = 64;
 
-/** The rate of the engine's base ticks, which all sounds share. */
-const baseTickRate = 50;
-
 /** A command waiting for its time. */
 interface Scheduled {
-	/** The context time in frames, which the command is heard from the first base tick at or after. */
+	/**
+	 * The context time in frames. The command takes effect at the first frame
+	 * at or after it that the engine allows, which depends on the synth's
+	 * control alignment and on the sound: see `Engine::startFrame` and
+	 * `Engine::callFrame`.
+	 */
 	readonly frame: number;
 	readonly command: SoundCommand;
+	/** The context frame of the sub-block before which the command runs, once known. */
+	run?: number;
 }
 
 /** Counted in place, so that rendering does not allocate for it. */
@@ -43,7 +47,12 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	#blockOffset = subBlockFrames;
 	/** Ordered by frame, and then by arrival. */
 	#queue: Scheduled[] = [];
-	/** The context frame of the engine's first frame, where its base grid starts, once it has rendered. */
+	/** The sounds whose start waits in the queue, while `#runQueue` looks through it. */
+	readonly #waitingStarts = new Set<number>();
+	/**
+	 * The context frame of the engine's first frame, which the engine counts
+	 * its frames and its global grid from, once it has rendered.
+	 */
 	#origin: number | undefined;
 	/** Disposed programs that a waiting start still needs. */
 	readonly #disposing = new Set<number>();
@@ -181,27 +190,60 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		return true;
 	}
 
+	/** The context frame of the sub-block that holds `frame`. */
+	static #subBlockOf(origin: number, frame: number): number {
+		return origin + Math.floor(Math.max(frame - origin, 0) / subBlockFrames) * subBlockFrames;
+	}
+
 	/**
-	 * The context frame of the sub-block that holds the first base tick at or
-	 * after `frame`. The engine applies a command at its next base tick, so a
-	 * command run before this sub-block is rendered is heard from that tick.
+	 * The context frame of the sub-block that holds the frame at which the
+	 * engine makes the command, which is at or after its own. The engine makes
+	 * a command at the first frame it allows from the time it is run, so a
+	 * command run before this sub-block is rendered is made at that frame,
+	 * not later. Undefined while the command waits for its sound's start.
 	 */
-	#runFrame(origin: number, frame: number): number {
-		const engineFrame = Math.max(frame - origin, 0);
-		const tick = Math.ceil((engineFrame * baseTickRate) / sampleRate);
-		const tickFrame = Math.floor((tick * sampleRate) / baseTickRate);
-		return origin + Math.floor(tickFrame / subBlockFrames) * subBlockFrames;
+	#runFrame(engine: EngineModule, origin: number, entry: Scheduled): number | undefined {
+		if (entry.run !== undefined) return entry.run;
+		const { command } = entry;
+		const at = Math.max(entry.frame - origin, 0);
+		let due: number;
+		if (command.type === 'start') {
+			due = engine._gjs_start_frame(command.program, at);
+		} else {
+			if (this.#waitingStarts.has(command.sound)) return undefined;
+			const token = this.#tokens.get(command.sound);
+			// The sound has ended, so the command does nothing and can run now.
+			if (token === undefined) return origin;
+			due = engine._gjs_call_frame(token, command.type === 'stop' ? 1 : 0, at);
+		}
+		// The sound's grid is fixed, so the frame stays the same.
+		entry.run = GlirpsProcessor.#subBlockOf(origin, origin + Math.max(due, 0));
+		return entry.run;
 	}
 
 	/** Runs the commands that are due before the sub-block at `boundary` is rendered. */
 	#runQueue(engine: EngineModule, boundary: number): void {
-		// Every frame is after the origin, and the run frame of a later frame is not earlier.
 		const origin = this.#origin ?? boundary;
-		for (let next = this.#queue[0]; next && this.#runFrame(origin, next.frame) <= boundary; next = this.#queue[0]) {
-			this.#queue.shift();
-			this.#run(engine, next.command);
-			if (next.command.type === 'start') this.#disposeUnused(engine);
+		// Different sounds have different grids, so a command can be due while
+		// one before it is not. The commands of one sound are due in order.
+		for (let i = 0; i < this.#queue.length;) {
+			const entry = this.#queue[i] as Scheduled;
+			// No command is made before its own frame, and the rest are later.
+			if (GlirpsProcessor.#subBlockOf(origin, entry.frame) > boundary) break;
+			const run = this.#runFrame(engine, origin, entry);
+			if (run === undefined || run > boundary) {
+				if (entry.command.type === 'start') this.#waitingStarts.add(entry.command.sound);
+				++i;
+				continue;
+			}
+			this.#queue.splice(i, 1);
+			this.#run(engine, entry.command, entry.frame - origin);
+			if (entry.command.type === 'start') this.#disposeUnused(engine);
+			// A stop cancels the commands of its sound, so look again from the start.
+			this.#waitingStarts.clear();
+			i = 0;
 		}
+		this.#waitingStarts.clear();
 	}
 
 	#cancel(sound: number): void {
@@ -218,9 +260,10 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		}
 	}
 
-	#run(engine: EngineModule, command: SoundCommand): void {
+	/** Runs the command, for engine frame `at`, or for now if it is 0. */
+	#run(engine: EngineModule, command: SoundCommand, at = 0): void {
 		if (command.type === 'start') {
-			this.#start(engine, command);
+			this.#start(engine, command, at);
 			return;
 		}
 		// The sound may have ended while the command was on its way.
@@ -249,9 +292,9 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		return address;
 	}
 
-	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>): void {
+	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>, at: number): void {
 		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh, command.bus,
-			this.#writeControls(engine, command.controls));
+			Math.max(at, 0), this.#writeControls(engine, command.controls));
 		if (token > 0) {
 			this.#tokens.set(command.sound, token);
 			this.#sounds.set(token, command.sound);
@@ -267,7 +310,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		const warn = (text: string) => this.#post({ type: 'warning', message: text });
 		try {
 			const engine = await createEngineModule({ wasmBinary: message.wasmBinary, print: warn, printErr: warn });
-			if (engine._gjs_create(sampleRate, message.oversampling, message.buses) !== 0) {
+			if (engine._gjs_create(sampleRate, message.oversampling, message.buses, message.controlAlignment) !== 0) {
 				throw new Error(`the engine cannot run at ${sampleRate} Hz`);
 			}
 			this.#buses = message.buses;

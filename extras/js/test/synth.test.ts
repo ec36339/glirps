@@ -44,7 +44,10 @@ describe('Synth.create', () => {
 		for (const oversampling of [0, 17, 1.5, NaN]) {
 			await assert.rejects(Synth.create(context, { oversampling }), RangeError);
 		}
-		const invalid = [{ oversampling: '4' }, { wasm: 'glirps.wasm' }, { quality: 1 }, null];
+		for (const controlAlignment of ['', 'base', 'BaseTick', 'subtick']) {
+			await assert.rejects(Synth.create(context, { controlAlignment: controlAlignment as never }), RangeError);
+		}
+		const invalid = [{ oversampling: '4' }, { wasm: 'glirps.wasm' }, { quality: 1 }, { controlAlignment: 1 }, null];
 		for (const options of invalid) {
 			await assert.rejects(Synth.create(context, options as never), TypeError);
 		}

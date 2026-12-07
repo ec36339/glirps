@@ -16,16 +16,38 @@ namespace glirps_js
 	// Every sound can have a bus of its own.
 	static_assert(max_buses >= max_sounds);
 
+	// Where each sound's base grid lies, and so when it starts and hears
+	// calls. Fixed for the life of the engine. The values are those of the
+	// wasm interface.
+	enum class ControlAlignment : std::uint8_t
+	{
+		// On the global base grid: every sound ticks with every other one.
+		base_tick = 0,
+		// On the global grid of the sound's own effective ticks.
+		tick = 1,
+		// On a base grid of the sound's own, from its first block.
+		none = 2,
+	};
+
 	// Owns the synth, the loaded programs, and the playing sounds, and drives
 	// the sounds' ticks while rendering. Every call, control and render, comes
 	// from one thread.
 	//
-	// All sounds tick on one global base grid at `control_grid_base_rate_hz`,
-	// which starts at the first rendered frame, as the voices of one player
-	// do. A sound's onset lands on a base tick of that grid, and its effective
-	// ticks subdivide the same base ticks. Live controls, gate changes, and
-	// stops take effect at the next base tick, so a call made to several sounds
-	// is heard by all of them at once.
+	// Frames are counted from the first rendered frame, where the global base
+	// grid at `control_grid_base_rate_hz` starts. Each sound ticks on a base
+	// grid of its own, which the alignment places:
+	//
+	// - `base_tick`: on the global base grid, as the voices of one player.
+	//   A call made to several sounds is heard by all of them at once.
+	// - `tick`: its base ticks lie on effective ticks of the global grid, for
+	//   the sound's tick multiplier, so it stays in phase with every other
+	//   sound of that multiplier.
+	// - `none`: its base grid starts at its own first block.
+	//
+	// A sound's onset lands on its first base tick, and its effective ticks
+	// subdivide its base ticks. Live controls and gate changes take effect at
+	// its next base tick, and so does a stop, except in `none`, where a stop
+	// takes effect at once.
 	//
 	// A program is named by its id, and a playing sound by its token, which is
 	// positive and not reused. The engine lives as long as the wasm module.
@@ -41,7 +63,10 @@ namespace glirps_js
 
 		// Creates and configures the synth, with `bus_count` mono output buses, from
 		// 1 to `max_buses`. Call once, before anything else.
-		[[nodiscard]] bool create(std::uint32_t sample_rate_hz, std::uint32_t oversampling, std::uint32_t bus_count);
+		[[nodiscard]] bool create(std::uint32_t sample_rate_hz,
+			std::uint32_t oversampling,
+			std::uint32_t bus_count,
+			ControlAlignment alignment);
 
 		// The number of buses `render` writes.
 		[[nodiscard]] std::uint32_t busCount() const noexcept { return bus_mixer_.busCount(); }
@@ -55,11 +80,24 @@ namespace glirps_js
 
 		// Returns the new sound's token, or a negative result. The sound is heard
 		// on bus `bus`, from 0 to `busCount() - 1`, for as long as it plays,
-		// from the next base tick of the grid. `controls` apply from the start.
+		// from its first base tick, which is at or after both frame `at` and
+		// the coming sub-block. `controls` apply from the start.
 		[[nodiscard]] int start(std::uint32_t program_id,
 			std::uint64_t seed,
 			std::uint32_t bus,
+			std::uint64_t at,
 			const glirps::ControlParams& controls);
+
+		// The frame at which a start of the program asked for frame `at` is
+		// heard, if the sound starts at once, or a negative result.
+		[[nodiscard]] std::int64_t startFrame(std::uint32_t program_id, std::uint64_t at) const;
+
+		// The frame at which a call to the sound asked for frame `at` takes
+		// effect: a stop if `is_stop`, and otherwise a change to its live
+		// controls or gate. Frame `at` itself for a past frame, a sound that
+		// has not started, or a token that is not playing. A call made
+		// before the coming sub-block takes effect at that frame.
+		[[nodiscard]] std::uint64_t callFrame(int token, bool is_stop, std::uint64_t at) const;
 
 		// Sets and restores live controls, as `synthUpdateControlParams` does.
 		[[nodiscard]] bool updateControls(int token, const glirps::ControlParams& controls);
@@ -70,8 +108,8 @@ namespace glirps_js
 		// Fails unless the sound is playing and its program is held.
 		[[nodiscard]] bool setGate(int token, bool on);
 
-		// Cuts the sound off at the next base tick, or at once if it has not
-		// been heard yet. Its token is no longer valid, and `takeEnded` does
+		// Cuts the sound off at its next base tick, or at once if it has not
+		// been heard yet or the alignment is `none`. Its token is no longer valid, and `takeEnded` does
 		// not report it.
 		[[nodiscard]] bool stop(int token);
 
@@ -102,6 +140,13 @@ namespace glirps_js
 			ended,
 		};
 
+		// Where a sound's base grid lies: see `Sound::grid`.
+		struct Grid
+		{
+			std::uint64_t origin = 0;
+			std::uint64_t next_tick = 0;
+		};
+
 		struct Sound
 		{
 			SoundState state = SoundState::free;
@@ -111,12 +156,20 @@ namespace glirps_js
 			// False while the sound waits for a free instance slot.
 			bool started = false;
 			std::uint64_t seed = 0;
+			// The frame the start was asked for.
+			std::uint64_t at = 0;
 			bool gate_on = true;
 			// The controls to start with, while the sound waits for a slot.
 			glirps::ControlParams waiting_controls;
 			glirps::ChipInstanceHandle instance;
+			// The sound's base grid, placed when it starts: its effective tick
+			// `i` is at frame `grid.origin + i * sample_rate_hz_ / (50 *
+			// multiplier)`, rounded down, and `next_tick` is the effective
+			// tick that its next base tick starts with.
+			Grid grid;
+			std::uint32_t multiplier = 1;
 			// False until the sound's first base tick. A started sound waits
-			// silently for it, so that its onset lands on the global base grid.
+			// silently for it, so that its onset lands on its base grid.
 			bool ticking = false;
 			// The blocks of the base tick evaluated last, one per effective
 			// tick, and the global sub-block each is applied at. Those from
@@ -132,13 +185,14 @@ namespace glirps_js
 		// once.
 		static constexpr std::uint32_t max_instances = 2 * max_sounds;
 
-		// A stopped sound that has been heard, which goes on until the next
-		// base tick, so that stops land on the grid like everything else. Its
-		// sound slot is free already.
+		// A stopped sound that has been heard, which goes on until its next
+		// base tick at `frame`, so that stops land on its grid like everything
+		// else. Its sound slot is free already.
 		struct PendingRelease
 		{
 			glirps::ChipInstanceHandle instance;
 			std::uint32_t program = 0;
+			std::uint64_t frame = 0;
 		};
 
 		[[nodiscard]] Sound* findPlaying(int token);
@@ -146,12 +200,17 @@ namespace glirps_js
 		void finish(Sound& sound, SoundState next);
 		void releaseProgram(std::uint32_t program);
 		static void freeProgram(ProgramSlot& slot);
+		// The grid of a sound with `multiplier` that starts at or after frame `at`.
+		[[nodiscard]] Grid placeGrid(std::uint32_t multiplier, std::uint64_t at) const;
+		// The frame of effective tick `tick` on a grid.
+		[[nodiscard]] std::uint64_t tickFrame(const Grid& grid, std::uint32_t multiplier, std::uint64_t tick) const;
 		void advanceControl();
 		void evaluateTick(Sound& sound);
 		void applyDue(Sound& sound);
 
 		glirps::SynthHandle synth_ = nullptr;
 		std::uint32_t sample_rate_hz_ = 0;
+		ControlAlignment alignment_ = ControlAlignment::base_tick;
 		// Mixes the instances into the buses. The synth keeps a pointer to it, and
 		// the engine lives as long as the module, so it stays where it is.
 		BusMixer bus_mixer_;
@@ -160,12 +219,9 @@ namespace glirps_js
 		// Each holds a live instance, so there are never more than instances.
 		std::array<PendingRelease, max_instances> pending_releases_{};
 		std::uint32_t pending_release_count_ = 0;
-		// The global base grid, shared by every sound: frames rendered since
-		// the first render, and base ticks evaluated, which is the index of
-		// the next one. Base tick `k` is at frame `k * sample_rate_hz_ / 50`,
-		// rounded down.
+		// Frames rendered since the first render. Base tick `k` of the global
+		// grid is at frame `k * sample_rate_hz_ / 50`, rounded down.
 		std::uint64_t frames_ = 0;
-		std::uint64_t base_ticks_ = 0;
 		int next_token_ = 1;
 	};
 }
