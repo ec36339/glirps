@@ -33,9 +33,9 @@ namespace glirps
 	struct BlockRendererCreateResult final
 	{
 		/// The created handle on success; null on failure.
-		BlockRendererHandle renderer;
+		BlockRendererHandle renderer{};
 		/// The reason for failure. Meaningful only when the result is falsy.
-		BlockRendererCreateError error;
+		BlockRendererCreateError error{};
 
 		/// Returns true on success.
 		[[nodiscard]] explicit operator bool() const noexcept { return renderer != nullptr; }

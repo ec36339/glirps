@@ -50,9 +50,9 @@ namespace glirps
 	struct CreateResult final
 	{
 		/// The created handle on success; null on failure.
-		SynthHandle synth;
+		SynthHandle synth{};
 		/// The reason for failure. Meaningful only when the result is falsy.
-		CreateError error;
+		CreateError error{};
 
 		/// Returns true on success.
 		[[nodiscard]] explicit operator bool() const noexcept { return synth != nullptr; }
@@ -66,7 +66,7 @@ namespace glirps
 		/// The started instance on success; a null handle on failure.
 		ChipInstanceHandle instance;
 		/// The reason for failure. Meaningful only when the result is falsy.
-		StartError error;
+		StartError error{};
 
 		/// Returns true on success.
 		[[nodiscard]] explicit operator bool() const noexcept { return !instance.isNull(); }
