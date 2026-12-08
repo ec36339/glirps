@@ -32,7 +32,7 @@ body:
     attributes:
       label: Version
       description: A tag or commit hash.
-      placeholder: v0.2.0
+      placeholder: v0.2.1
 
   - type: input
     id: environment
