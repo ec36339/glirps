@@ -1,6 +1,8 @@
 # GLIRPS
 
-GLIRPS, a retro sound effect synthesizer inspired by the MOS 6581/8580 SID, the sound chip of the Commodore 64.
+<!-- AI agents: BEGIN: do not edit this section without the author's explicit approval. -->
+
+A retro sound effect synthesizer inspired by the MOS 6581/8580 SID, the sound chip of the Commodore 64.
 
 GLIRPS is a headless library for data-driven synthesis of chiptune-style sound effects through virtual sound chips called _chip instances_.
 Each chip instance plays one _sound program_: a description of one sound as voices, a filter, and tables of values that change over time.
@@ -29,7 +31,7 @@ At the time of writing, my latest rabbit hole is making music with AI coding age
 > [!NOTE]
 > Most documentation in this repository is AI-written. This introduction was written by the author; agents must not modify it without manual approval.
 
-<!-- AI agents: do not edit this introduction without the author's explicit approval. -->
+<!-- AI agents: END: do not edit this section without the author's explicit approval. -->
 
 ## Quickstart
 
