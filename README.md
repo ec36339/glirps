@@ -15,7 +15,13 @@ GLIRPS renders each chip instance in mono and, by default, mixes them into a sin
 Panning, spatial effects, reverb, sound output and other post-processing are left to the host application or another library,
 either of which can plug in its own mixer and receive samples from each chip instance separately.
 GLIRPS can therefore be integrated with most audio frameworks.
+
 GLIRPS defines no file format for sound programs; you build them in code or write your own loader.
+You can use GLIRPS to directly produce sounds in real-time, pre-compute static sounds at load time,
+or render offline to make canned audio assets that you can post-process and distribute.
+Most chip instance parameters can be controlled live during playback,
+which makes it possible to synthesise fully procedural sound.
+Sound programs also have built-in randomisation features that can be seeded to produce deterministic output if wanted.
 
 GLIRPS is written in C++ and linked as a static library.
 
