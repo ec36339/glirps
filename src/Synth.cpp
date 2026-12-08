@@ -1078,6 +1078,9 @@ namespace glirps::impl
 			// `reset_flags` is restored instead, even if also flagged; `start`
 			// passes false, as a fresh instance is already in its authored
 			// state. Requires `program`.
+			// Every voice index is below the voice count of `program`, which `start`
+			// keeps within `max_voices_per_instance`, so `at()` cannot fail.
+			// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 			void applyControlParams(const ControlParams& params, bool honour_resets) noexcept
 			{
 				const std::uint32_t resets = honour_resets ? params.reset_flags : 0;
@@ -1219,6 +1222,8 @@ namespace glirps::impl
 		// matching generation. Equality alone implies claimed, since only
 		// odd values are ever minted as a handle's generation. Control
 		// side.
+		// `at()` runs only after the slot is checked against the size.
+		// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 		[[nodiscard]] bool isLive(ChipInstanceHandle instance) const noexcept
 		{
 			if (instance.isNull())
@@ -1270,6 +1275,10 @@ namespace glirps::impl
 
 	void Synth::setMixer(Mixer& mixer) noexcept { impl_->mixer = &mixer; }
 
+	// Every slot index is below the size of the slot arrays, which all have
+	// one size, and every voice index is below the voice count that the checks
+	// at the top accept, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	std::expected<ChipInstanceHandle, StartError> Synth::start(const SoundProgram& program,
 		std::uint64_t instance_seed,
 		std::uint32_t onset_delay_base_ticks,
@@ -1430,6 +1439,8 @@ namespace glirps::impl
 		return ChipInstanceHandle(static_cast<std::uint32_t>(free_index), new_generation);
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	bool Synth::isComplete(ChipInstanceHandle instance) const noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1437,6 +1448,8 @@ namespace glirps::impl
 		return impl_->slot_states.at(instance.getSlot().get()).completed_generation.load() == instance.getGeneration();
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::release(ChipInstanceHandle instance) noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1460,6 +1473,8 @@ namespace glirps::impl
 		// mid-flight on.
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::setGate(ChipInstanceHandle instance, bool gate_on) noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1472,6 +1487,8 @@ namespace glirps::impl
 		control.gate_held = gate_on;
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::updateControlParams(ChipInstanceHandle instance, ControlParams params) noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1479,6 +1496,8 @@ namespace glirps::impl
 		impl_->control_slots.at(instance.getSlot().get()).applyControlParams(params, true);
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	std::uint32_t Synth::getBlocksPerBaseTick(ChipInstanceHandle instance) const noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1486,6 +1505,9 @@ namespace glirps::impl
 		return impl_->control_slots.at(instance.getSlot().get()).program->grit.tick_multiplier;
 	}
 
+	// `isLive` has checked the slot of `instance`, and every voice index is
+	// below the voice count that `start` accepted, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	std::uint32_t Synth::evaluateTick(ChipInstanceHandle instance,
 		std::span<ParameterBlock> blocks,
 		std::span<TickSubBlockSpan> sub_block_spans) noexcept
@@ -1659,6 +1681,8 @@ namespace glirps::impl
 		return mixer.getChannelCount();
 	}
 
+	// `isLive` has checked the slot of `block.target`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::applyBlock(const ParameterBlock& block) noexcept
 	{
 		if (!impl_->isLive(block.target))
@@ -1673,6 +1697,9 @@ namespace glirps::impl
 		}
 	}
 
+	// Every slot index is below the size of the slot arrays, which all have
+	// one size, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::render(std::span<float> output) noexcept
 	{
 		const DenormalGuard guard;
