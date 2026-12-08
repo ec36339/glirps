@@ -1237,12 +1237,9 @@ namespace glirps::impl
 
 	Synth::~Synth() = default;
 
-	void Synth::configure(std::uint32_t sample_rate_hz) noexcept
-	{
-		configure(sample_rate_hz, default_oversampling_factor);
-	}
+	void Synth::configure(std::uint32_t sample_rate_hz) { configure(sample_rate_hz, default_oversampling_factor); }
 
-	void Synth::configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept
+	void Synth::configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor)
 	{
 		// Discards every instance. Writing render-owned state here is safe
 		// only because the consumer stops `render` first.

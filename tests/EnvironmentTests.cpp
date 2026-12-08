@@ -3,8 +3,8 @@
 #include "glirps/glirps_handles.hpp"
 #include "glirps/glirps_render.hpp"
 
-#include "ScopedAllocationCounter.hpp"
 #include "EnvironmentTestSupport.hpp"
+#include "ScopedAllocationCounter.hpp"
 #include "SoundProgramTestSupport.hpp"
 
 #include <gmock/gmock.h>
@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <vector>
 
 namespace
@@ -183,6 +184,68 @@ TEST(EnvironmentTests, BlockRendererCreate_AllocatorFailsAtEachAllocation_Report
 	EXPECT_GT(failures, 0U);
 	EXPECT_FALSE(wrong_error);
 	EXPECT_EQ(leaks, 0U);
+}
+
+// A higher oversampling factor needs more decimator taps. When their
+// allocation fails, `synthConfigure` throws, and a later call can still
+// configure the synth.
+TEST(EnvironmentTests, SynthConfigure_AllocationFails_ThrowsAndCanBeConfiguredAgain)
+{
+	// ARRANGE
+	TrackingAllocator allocator;
+	const glirps::Environment environment = allocator.makeEnvironment();
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeProgramEnvironment(storage);
+	std::vector<float> output(glirps::sub_block_frame_count, 0.0f);
+	constexpr std::uint32_t high_oversampling_factor = 4 * glirps::default_oversampling_factor;
+
+	// ACT
+	bool started = false;
+	{
+		const glirps::SynthOwner synth(createSynthEnvironment(&environment));
+		allocator.fail_at = allocator.attempt_count;
+		EXPECT_THROW(glirps::synthConfigure(synth.get(), test_sample_rate_hz_environment, high_oversampling_factor),
+			std::bad_alloc);
+		allocator.fail_at = glirps::test_support::no_failure;
+		glirps::synthConfigure(synth.get(), test_sample_rate_hz_environment, high_oversampling_factor);
+		started = static_cast<bool>(glirps::synthStart(synth.get(), program, 0));
+		glirps::synthRender(synth.get(), glirps::shims::toSpan(output));
+	}
+
+	// ASSERT
+	EXPECT_TRUE(started);
+	EXPECT_EQ(allocator.getLiveCount(), 0U);
+	EXPECT_FALSE(allocator.mismatched_free);
+}
+
+// As for the synth, for a block renderer.
+TEST(EnvironmentTests, BlockRendererReconfigure_AllocationFails_ThrowsAndCanBeReconfiguredAgain)
+{
+	// ARRANGE
+	TrackingAllocator allocator;
+	const glirps::Environment environment = allocator.makeEnvironment();
+	constexpr std::uint32_t high_oversampling_factor = 4 * test_oversampling_factor_environment;
+
+	// ACT
+	{
+		const glirps::BlockRendererCreateResult created = glirps::blockRendererCreate(test_sample_rate_hz_environment,
+			test_oversampling_factor_environment,
+			&environment);
+		ASSERT_TRUE(created);
+		const glirps::BlockRendererOwner renderer(created.renderer);
+		allocator.fail_at = allocator.attempt_count;
+		EXPECT_THROW(
+			glirps::blockRendererReconfigure(renderer.get(), test_sample_rate_hz_environment, high_oversampling_factor),
+			std::bad_alloc);
+		allocator.fail_at = glirps::test_support::no_failure;
+		EXPECT_NO_THROW(glirps::blockRendererReconfigure(renderer.get(),
+			test_sample_rate_hz_environment,
+			high_oversampling_factor));
+	}
+
+	// ASSERT
+	EXPECT_EQ(allocator.getLiveCount(), 0U);
+	EXPECT_FALSE(allocator.mismatched_free);
 }
 
 TEST(EnvironmentTests, SynthCreate_NullEnvironment_ReturnsAWorkingSynth)

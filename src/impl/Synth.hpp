@@ -29,8 +29,7 @@ namespace glirps::impl
 	public:
 		// Allocates the chip instance and voice pools at the given fixed
 		// sizes. Only construction and `configure` may allocate, through
-		// `allocator`. A failed allocation throws `std::bad_alloc` from the
-		// constructor and terminates the program in `configure`.
+		// `allocator`. A failed allocation throws `std::bad_alloc`.
 		Synth(std::uint32_t max_chip_instances,
 			std::uint32_t max_voices,
 			const AllocatorRef& allocator = AllocatorRef());
@@ -44,10 +43,10 @@ namespace glirps::impl
 		// Derives every rate-dependent constant. Control side. Must be called
 		// before the first `render` and again whenever the rate changes.
 		// Discards every instance in flight.
-		void configure(std::uint32_t sample_rate_hz) noexcept;
+		void configure(std::uint32_t sample_rate_hz);
 
 		// As above, with an explicit oversampling factor.
-		void configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept;
+		void configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor);
 
 		// Sets the grit scale, from 0 (no quantization) to 1 (the program's
 		// grit profile, the default). Control side; takes effect on the next

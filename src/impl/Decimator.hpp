@@ -43,9 +43,9 @@ namespace glirps::impl
 		}
 
 		// Recomputes the taps and clears history for a new `output_rate_hz` and
-		// `oversampling_factor`.
-		// NOLINTNEXTLINE(bugprone-exception-escape): only a failed allocation can throw, as documented.
-		void reconfigure(std::uint32_t output_rate_hz, std::uint32_t oversampling_factor) noexcept
+		// `oversampling_factor`. A failed allocation throws `std::bad_alloc`, and
+		// leaves the decimator to be reconfigured again before it is used.
+		void reconfigure(std::uint32_t output_rate_hz, std::uint32_t oversampling_factor)
 		{
 			output_rate_hz_ = output_rate_hz;
 			oversampling_factor_ = oversampling_factor;

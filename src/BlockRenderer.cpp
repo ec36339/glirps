@@ -38,7 +38,7 @@ namespace glirps::impl
 
 	BlockRenderer::~BlockRenderer() = default;
 
-	void BlockRenderer::reconfigure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept
+	void BlockRenderer::reconfigure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor)
 	{
 		impl_->chip.reconfigure(sample_rate_hz, oversampling_factor);
 	}

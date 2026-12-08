@@ -161,11 +161,11 @@ namespace glirps
 	///   filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
 	/// @pre No other call on `synth` is in progress, including calls from the render side such as @ref synthRender.
 	/// @post Every instance is expired, so @ref synthIsComplete reports true for it.
-	/// @warning An oversampling factor above `default_oversampling_factor` can allocate; if allocation fails, the
-	///   program terminates.
+	/// @throws std::bad_alloc An oversampling factor above `default_oversampling_factor` can allocate, and a failed
+	///   allocation throws. `synth` may then only be configured again or destroyed.
 	/// @threading Called from the control side. May block in the memory allocator.
 	/// @ingroup synth
-	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept;
+	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor);
 
 	/// Sets the grit scale.
 	/// @param synth The synth to update.

@@ -158,7 +158,7 @@ namespace glirps
 	}
 	// NOLINTEND(cppcoreguidelines-owning-memory)
 
-	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept
+	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor)
 	{
 		synth->logger.log(LogSeverity::debug,
 			"synthConfigure: sample rate {} Hz, oversampling factor {}",

@@ -81,7 +81,7 @@ namespace glirps
 
 	void blockRendererReconfigure(BlockRendererHandle renderer,
 		std::uint32_t sample_rate_hz,
-		std::uint32_t oversampling_factor) noexcept
+		std::uint32_t oversampling_factor)
 	{
 		renderer->logger.log(LogSeverity::debug,
 			"blockRendererReconfigure: sample rate {} Hz, oversampling factor {}",

@@ -93,8 +93,10 @@ namespace glirps::impl
 		// Recomputes every rate-dependent constant for `sample_rate_hz` and
 		// `oversampling_factor`. This also resets render state (oscillator
 		// phase, envelope level, gate), so it is not safe to call on a slot
-		// whose render state must survive the call.
-		void reconfigure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept
+		// whose render state must survive the call. A failed allocation throws
+		// `std::bad_alloc`, and leaves the instance to be reconfigured again
+		// before it is used.
+		void reconfigure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor)
 		{
 			sample_rate_hz_ = sample_rate_hz;
 			oversampling_factor_ = oversampling_factor;
