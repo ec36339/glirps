@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks that a version can be released. Needs `gh` and, in GH_TOKEN, a token.
 #
-# `source` checks that the version is the one in the sources of the commit, and
-# that CI passed for that commit on `develop`.
+# `source` checks that the version is the one in the sources of the commit, that
+# `CHANGELOG.md` has its section, and that CI passed for that commit on
+# `develop`.
 #
 # `unused` checks that no tag and no release has the version. GitHub lists draft
 # releases only to a token that may write contents, and a draft has no tag, so
@@ -49,6 +50,8 @@ if [[ $mode == source ]]; then
 	if ! grep -qF "FIND_PACKAGE_ARGS ${version%.*} CONFIG" README.md; then
 		fail "README.md does not ask for version ${version%.*} in FIND_PACKAGE_ARGS."
 	fi
+	# The notes of the release are taken from it.
+	bash .github/scripts/changelog-section.sh "$version" >/dev/null
 
 	passed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
 		-f head_sha="$GITHUB_SHA" -f branch=develop -f event=push -f status=success --jq .total_count)

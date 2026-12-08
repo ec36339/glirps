@@ -15,6 +15,11 @@ An issue may not get a quick reply, and not every suggestion will be accepted.
 
 Pull requests are not open to everyone at the moment. If you have something you would like to contribute, feel free to get in touch.
 
+Changes are recorded in [`CHANGELOG.md`](CHANGELOG.md), which is also the source of the release notes:
+
+- A pull request that changes the API, the behavior, or the rendered output adds an entry under `[Unreleased]`, in the section that fits, such as *Breaking changes* or *New features*.
+- The pull request that sets the version of a release renames `[Unreleased]` to the version and the date, and puts the section in final form. The release workflow refuses a version without a section and copies the section into the draft of the release.
+
 You are free to fork the project and change your copy under the terms of the [MIT license](LICENSE).
 
 ## What you post
