@@ -136,7 +136,7 @@ namespace glirps::shims
 		}
 
 		/// @return The raw handle value, not checked for null.
-		T get() const noexcept
+		[[nodiscard]] T get() const noexcept
 		{
 			return handle_;
 		}
@@ -144,7 +144,7 @@ namespace glirps::shims
 		/// Returns the raw handle value after asserting it is not null through
 		/// `Traits::assertValid`.
 		/// @return The raw handle value.
-		T require() const
+		[[nodiscard]] T require() const
 		{
 			Traits::assertValid(handle_);
 			return handle_;
@@ -193,7 +193,7 @@ namespace glirps::shims
 		}
 
 		/// @return The deleter.
-		const DeleterType& getDeleter() const noexcept
+		[[nodiscard]] const DeleterType& getDeleter() const noexcept
 		{
 			return deleter_;
 		}

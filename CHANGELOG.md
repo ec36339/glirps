@@ -9,6 +9,7 @@ While a version is in development, its changes collect under [Unreleased]. The p
 ### Breaking changes
 
 - **Enum sizes** ([#66](https://github.com/ec36339/glirps/issues/66)): `Waveform`, `FilterMode`, `SteppingMode` and `StartError` are one byte, as the other enums already were. This changes the layout of the structs that hold them, so rebuild everything that uses GLIRPS. Their values are unchanged.
+- **`[[nodiscard]]` on `Handle`** ([#66](https://github.com/ec36339/glirps/issues/66)): ignoring the result of `get`, `require` or `getDeleter` gives a warning, which fails a build with `-Werror`. To check a handle without using it, use `assert(handle)`.
 
 ## [0.2.1] - 2026-12-08
 
