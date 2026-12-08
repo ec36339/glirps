@@ -153,10 +153,10 @@ namespace glirps_js
 
 		// Reads the rest of one table, after its target and voice.
 		template<typename Row>
-		void readTable(Reader& reader, ProgramData& data, bool& has_table, glirps::Table<Row>& table)
+		void readTable(Reader& reader, ProgramData& data, glirps::Table<Row>& table)
 		{
 			// Each target has at most one table.
-			if (has_table)
+			if (table.enabled)
 				reader.fail();
 			const bool loops = reader.flag();
 			const auto loop_start = reader.integer<std::uint32_t>();
@@ -190,7 +190,7 @@ namespace glirps_js
 			if (!reader.ok())
 				return;
 
-			has_table = true;
+			table.enabled = true;
 			table.segments = storage->segments.data();
 			table.segment_count = segment_count;
 			table.values = storage->values.get();
@@ -214,34 +214,34 @@ namespace glirps_js
 			switch (target)
 			{
 			case TableTarget::waveform:
-				readTable(reader, data, tables.has_waveform, tables.waveform);
+				readTable(reader, data, tables.waveform);
 				break;
 			case TableTarget::arpeggio:
-				readTable(reader, data, tables.has_arpeggio, tables.arpeggio);
+				readTable(reader, data, tables.arpeggio);
 				break;
 			case TableTarget::pitch_slide:
-				readTable(reader, data, tables.has_pitch_slide, tables.pitch_slide);
+				readTable(reader, data, tables.pitch_slide);
 				break;
 			case TableTarget::pitch_offset:
-				readTable(reader, data, tables.has_pitch_offset, tables.pitch_offset);
+				readTable(reader, data, tables.pitch_offset);
 				break;
 			case TableTarget::pulse_width_delta:
-				readTable(reader, data, tables.has_pulse_width_delta, tables.pulse_width_delta);
+				readTable(reader, data, tables.pulse_width_delta);
 				break;
 			case TableTarget::pulse_width:
-				readTable(reader, data, tables.has_pulse_width, tables.pulse_width);
+				readTable(reader, data, tables.pulse_width);
 				break;
 			case TableTarget::gain:
-				readTable(reader, data, tables.has_gain, tables.gain);
+				readTable(reader, data, tables.gain);
 				break;
 			case TableTarget::gate:
-				readTable(reader, data, tables.has_gate, tables.gate);
+				readTable(reader, data, tables.gate);
 				break;
 			case TableTarget::cutoff:
-				readTable(reader, data, filter.has_cutoff, filter.cutoff);
+				readTable(reader, data, filter.cutoff);
 				break;
 			case TableTarget::resonance:
-				readTable(reader, data, filter.has_resonance, filter.resonance);
+				readTable(reader, data, filter.resonance);
 				break;
 			case TableTarget::count:
 				reader.fail();

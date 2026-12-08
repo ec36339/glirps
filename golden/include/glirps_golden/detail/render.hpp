@@ -84,8 +84,8 @@ namespace glirps::golden::detail
 	inline void addModulationSource(ProgramStorage& storage, std::vector<VoiceProgram>& voices, VoiceProgram source)
 	{
 		source.gain = 0.0f;
-		source.tables.has_arpeggio = true;
 		source.tables.arpeggio = makeIntTable(storage, {19});
+		source.tables.arpeggio.enabled = true;
 		voices.push_back(source);
 	}
 
@@ -94,44 +94,44 @@ namespace glirps::golden::detail
 	{
 		dry.waveform = Waveform::pulse;
 		dry.bypass_filter = true;
-		dry.tables.has_arpeggio = true;
 		dry.tables.arpeggio = makeIntTable(storage, {24});
+		dry.tables.arpeggio.enabled = true;
 		voices.push_back(dry);
 	}
 
 	inline void addVoiceTables(ProgramStorage& storage, VoiceTables& tables)
 	{
-		tables.has_waveform = true;
 		tables.waveform = makeWaveformTable(storage, {Waveform::pulse, Waveform::sawtooth}, 0, 4);
-		tables.has_arpeggio = true;
+		tables.waveform.enabled = true;
 		tables.arpeggio
 			= makeIntTable(storage, {0, 4, 7}, 0, 2, {std::nullopt, ValueRange<std::int32_t>{.min = 2, .max = 5}});
-		tables.has_pitch_slide = true;
+		tables.arpeggio.enabled = true;
 		tables.pitch_slide = makeFloatTable(storage, {15.0f});
-		tables.has_pulse_width = true;
+		tables.pitch_slide.enabled = true;
 		tables.pulse_width = makeFloatTable(storage, {0.1f, 0.5f, 0.8f}, 0, 3);
-		tables.has_gain = true;
+		tables.pulse_width.enabled = true;
 		tables.gain = makeFloatTable(storage, {1.0f, 0.4f}, 0, 5);
-		tables.has_gate = true;
+		tables.gain.enabled = true;
 		tables.gate = makeBoolTable(storage, {true, true, true, false}, 0, 2);
+		tables.gate.enabled = true;
 	}
 
 	inline void addPitchOffsetTable(ProgramStorage& storage, VoiceTables& tables, InterpolationMode mode)
 	{
-		tables.has_pitch_offset = true;
 		tables.pitch_offset = makePitchOffsetTable(storage, mode);
+		tables.pitch_offset.enabled = true;
 	}
 
 	inline void addCutoffTable(ProgramStorage& storage, SoundProgram& program)
 	{
-		program.filter.tables.has_cutoff = true;
 		program.filter.tables.cutoff = makeFloatTable(storage, {500.0f, 2000.0f, 6000.0f}, 0, 4);
+		program.filter.tables.cutoff.enabled = true;
 	}
 
 	inline void addResonanceTable(ProgramStorage& storage, SoundProgram& program)
 	{
-		program.filter.tables.has_resonance = true;
 		program.filter.tables.resonance = makeFloatTable(storage, {0.7f, 12.0f, 3.0f}, 0, 4);
+		program.filter.tables.resonance.enabled = true;
 	}
 
 	// Adds `feature` to `program` and `voices`. `voices` holds only
@@ -183,8 +183,8 @@ namespace glirps::golden::detail
 			addPitchOffsetTable(storage, voices.front().tables, InterpolationMode::catmull_rom);
 			break;
 		case Feature::pulse_width_delta:
-			voices.front().tables.has_pulse_width_delta = true;
 			voices.front().tables.pulse_width_delta = makeFloatTable(storage, {0.02f});
+			voices.front().tables.pulse_width_delta.enabled = true;
 			break;
 		case Feature::resonance_table:
 			addFilter(program, {.lowpass = true});
@@ -194,8 +194,8 @@ namespace glirps::golden::detail
 			// On for 120 ms, off for 40 ms, with a release slow enough that
 			// the gate on finds the chip's counter past the attack's period.
 			voices.front().envelope.release_seconds = 2.0f;
-			voices.front().tables.has_gate = true;
 			voices.front().tables.gate = makeBoolTable(storage, {true, true, true, false}, 0, 2);
+			voices.front().tables.gate.enabled = true;
 			break;
 		case Feature::filter_routing:
 			addFilter(program, {.lowpass = true});

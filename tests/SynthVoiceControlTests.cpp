@@ -121,8 +121,8 @@ TEST(SynthVoiceControlTests, UpdateControlParams_ResonanceOverrideOverTable_Hold
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
 	glirps::SoundProgram program = makeSustainedProgram(storage);
-	program.filter.tables.has_resonance = true;
 	program.filter.tables.resonance = glirps::test_support::makeFloatTable(storage, {1.0f, 2.0f, 3.0f, 4.0f});
+	program.filter.tables.resonance.enabled = true;
 	const StartedInstance sound(program);
 	sound.update(glirps::ControlParams{.flags = glirps::ControlFlag::resonance_q, .resonance_q = 10.0f});
 
@@ -314,8 +314,8 @@ TEST(SynthVoiceControlTests, UpdateControlParams_PulseWidthOffsetOverDeltaTable_
 	const glirps::SoundProgram program = makeSustainedProgram(storage);
 	glirps::VoiceProgram& voice = storage.voice_storage.front();
 	voice.pulse_width = 0.5f;
-	voice.tables.has_pulse_width_delta = true;
 	voice.tables.pulse_width_delta = glirps::test_support::makeFloatTable(storage, {0.05f, 0.05f, 0.05f, 0.05f});
+	voice.tables.pulse_width_delta.enabled = true;
 	const StartedInstance sound(program,
 		voiceParams(0, {.flags = glirps::VoiceControlFlag::pulse_width, .pulse_width = 0.2f}));
 
@@ -358,8 +358,8 @@ TEST(SynthVoiceControlTests, UpdateControlParams_VoiceGainMultiplierOverTable_Sc
 	glirps::test_support::TestProgramStorage storage;
 	const glirps::SoundProgram program = makeSustainedProgram(storage);
 	glirps::VoiceProgram& voice = storage.voice_storage.front();
-	voice.tables.has_gain = true;
 	voice.tables.gain = glirps::test_support::makeFloatTable(storage, {0.8f, 0.6f, 0.4f, 0.2f});
+	voice.tables.gain.enabled = true;
 	const StartedInstance sound(program,
 		voiceParams(0, {.flags = glirps::VoiceControlFlag::gain_multiplier, .gain_multiplier = 0.5f}));
 
@@ -583,9 +583,9 @@ TEST(SynthVoiceControlTests, UpdateControlParams_WaveformOverrideOverTable_Holds
 	glirps::test_support::TestProgramStorage storage;
 	const glirps::SoundProgram program = makeSustainedProgram(storage);
 	glirps::VoiceProgram& voice = storage.voice_storage.front();
-	voice.tables.has_waveform = true;
 	voice.tables.waveform = glirps::test_support::makeWaveformTable(storage,
 		{glirps::Waveform::triangle, glirps::Waveform::sawtooth, glirps::Waveform::pulse, glirps::Waveform::triangle});
+	voice.tables.waveform.enabled = true;
 	const StartedInstance sound(program,
 		voiceParams(0, {.flags = glirps::VoiceControlFlag::waveform, .waveform = glirps::Waveform::noise}));
 
@@ -861,9 +861,9 @@ TEST(SynthVoiceControlTests, UpdateControlParams_OpenVoiceGateOverClosedGateTabl
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
 	glirps::SoundProgram program = makeSustainedProgram(storage);
-	storage.voice_storage.at(0).tables.has_gate = true;
 	storage.voice_storage.at(0).tables.gate
 		= glirps::test_support::makeBoolTable(storage, std::vector<bool>(16, false), 0);
+	storage.voice_storage.at(0).tables.gate.enabled = true;
 	program = storage.program;
 	const StartedInstance sound(program);
 
@@ -1322,8 +1322,8 @@ namespace
 		modulator.has_hard_sync_source = false;
 		modulator.waveform = glirps::Waveform::triangle;
 		modulator.gain = 0.0f;
-		modulator.tables.has_arpeggio = true;
 		modulator.tables.arpeggio = glirps::test_support::makeIntTable(storage, {12}, 0);
+		modulator.tables.arpeggio.enabled = true;
 		glirps::test_support::setVoices(storage, {carrier, modulator});
 		return storage.program;
 	}

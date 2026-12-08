@@ -232,9 +232,9 @@ TEST(SynthTests, Start_InvalidPrograms_RejectedAndNoSlotClaimed)
 	glirps::test_support::TestProgramStorage empty_table_storage;
 	const glirps::SoundProgram& empty_table = empty_table_storage.program;
 	glirps::test_support::resizeVoices(empty_table_storage, 1);
-	empty_table_storage.voice_storage.at(0).tables.has_gain = true;
 	empty_table_storage.voice_storage.at(0).tables.gain
 		= glirps::test_support::makeFloatTable(empty_table_storage, {}, 0);
+	empty_table_storage.voice_storage.at(0).tables.gain.enabled = true;
 
 	// ACT & ASSERT
 	auto invalid_empty = synth.start(empty, 0);
@@ -877,9 +877,9 @@ TEST(SynthTests, EvaluateTick_TableWithLoopPoint_YieldsExpectedValueSequence)
 	synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {0, 1, 2, 3}, 2);
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -906,12 +906,12 @@ TEST(SynthTests, EvaluateTick_TablesOfDifferentLengths_AdvanceIndependently)
 	synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {0, 4, 7}, 0);
-	program_storage.voice_storage.at(0).tables.has_gain = true;
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	program_storage.voice_storage.at(0).tables.gain
 		= glirps::test_support::makeFloatTable(program_storage, {1.0f, 0.8f, 0.6f, 0.4f, 0.2f}, 4);
+	program_storage.voice_storage.at(0).tables.gain.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -938,9 +938,9 @@ TEST(SynthTests, EvaluateTick_ArpeggioTable_YieldsExpectedFrequencies)
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {0, 4, 7}, 0);
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -965,12 +965,12 @@ TEST(SynthTests, EvaluateTick_PitchSlideAndPulseWidthDelta_AccumulateAndClamp)
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
 	program_storage.voice_storage.at(0).pulse_width = 0.5f;
-	program_storage.voice_storage.at(0).tables.has_pitch_slide = true;
 	program_storage.voice_storage.at(0).tables.pitch_slide
 		= glirps::test_support::makeFloatTable(program_storage, {-10.0f, -10.0f}, 1);
-	program_storage.voice_storage.at(0).tables.has_pulse_width_delta = true;
+	program_storage.voice_storage.at(0).tables.pitch_slide.enabled = true;
 	program_storage.voice_storage.at(0).tables.pulse_width_delta
 		= glirps::test_support::makeFloatTable(program_storage, {0.6f, 0.6f}, 1);
+	program_storage.voice_storage.at(0).tables.pulse_width_delta.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -1325,9 +1325,9 @@ TEST(SynthTests, EvaluateTick_LongSlide_ClampsFrequencyAndKeepsEnvelopeRunning)
 	descending_synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage descending_program_storage;
 	auto descending_program = sustainedTriangleProgram(descending_program_storage);
-	descending_program_storage.voice_storage.at(0).tables.has_pitch_slide = true;
 	descending_program_storage.voice_storage.at(0).tables.pitch_slide
 		= glirps::test_support::makeFloatTable(descending_program_storage, {-2000.0f}, 0);
+	descending_program_storage.voice_storage.at(0).tables.pitch_slide.enabled = true;
 	auto descending_handle = descending_synth.start(descending_program, 0);
 	ASSERT_TRUE(descending_handle.has_value());
 
@@ -1336,9 +1336,9 @@ TEST(SynthTests, EvaluateTick_LongSlide_ClampsFrequencyAndKeepsEnvelopeRunning)
 	ascending_synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage ascending_program_storage;
 	auto ascending_program = sustainedTriangleProgram(ascending_program_storage);
-	ascending_program_storage.voice_storage.at(0).tables.has_pitch_slide = true;
 	ascending_program_storage.voice_storage.at(0).tables.pitch_slide
 		= glirps::test_support::makeFloatTable(ascending_program_storage, {20000.0f}, 0);
+	ascending_program_storage.voice_storage.at(0).tables.pitch_slide.enabled = true;
 	auto ascending_handle = ascending_synth.start(ascending_program, 0);
 	ASSERT_TRUE(ascending_handle.has_value());
 
@@ -1382,16 +1382,16 @@ TEST(SynthTests, EvaluateTick_TablesPushBoundedFieldsPastBothEnds_StaysInRange)
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_gain = true;
 	program_storage.voice_storage.at(0).tables.gain
 		= glirps::test_support::makeFloatTable(program_storage, {-5.0f, 5.0f}, 1);
-	program_storage.voice_storage.at(0).tables.has_pulse_width_delta = true;
+	program_storage.voice_storage.at(0).tables.gain.enabled = true;
 	program_storage.voice_storage.at(0).tables.pulse_width_delta
 		= glirps::test_support::makeFloatTable(program_storage, {-5.0f, 10.0f}, 1);
-	program.filter.tables.has_cutoff = true;
+	program_storage.voice_storage.at(0).tables.pulse_width_delta.enabled = true;
 	program.filter.tables.cutoff = glirps::test_support::makeFloatTable(program_storage, {-5.0f, 999999.0f}, 1);
-	program.filter.tables.has_resonance = true;
+	program.filter.tables.cutoff.enabled = true;
 	program.filter.tables.resonance = glirps::test_support::makeFloatTable(program_storage, {-5.0f, 999.0f}, 1);
+	program.filter.tables.resonance.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -1470,9 +1470,9 @@ TEST(SynthTests, EvaluateTick_FrequencyChange_TakesEffectAtBoundary)
 	// to add spurious crossings to the frequency estimate.
 	program.filter.modes
 		= glirps::FilterModeSet{.lowpass = false, .bandpass = false, .highpass = false, .notch = false};
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {0, 12}, 1);
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -1519,9 +1519,9 @@ TEST(SynthTests, EvaluateTick_TableOfSeveralHundredValues_LoadsAndRendersWithout
 	std::vector<float> gain_rows(long_table_row_count);
 	for (std::size_t i = 0; i < long_table_row_count; ++i)
 		gain_rows.at(i) = 1.0f - static_cast<float>(i % 2) * 0.5f;
-	program_storage.voice_storage.at(0).tables.has_gain = true;
 	program_storage.voice_storage.at(0).tables.gain
 		= glirps::test_support::makeFloatTable(program_storage, gain_rows, 0);
+	program_storage.voice_storage.at(0).tables.gain.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -1761,9 +1761,9 @@ TEST(SynthTests, IsComplete_PerVoiceGateTableRetrigger_NotCompleteUntilChipWideG
 		.release_seconds = 0.006f};
 	std::vector<bool> gate_rows(20, true);
 	gate_rows.at(5) = false;
-	program_storage.voice_storage.at(0).tables.has_gate = true;
 	program_storage.voice_storage.at(0).tables.gate
 		= glirps::test_support::makeBoolTable(program_storage, gate_rows, 0);
+	program_storage.voice_storage.at(0).tables.gate.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -2095,9 +2095,9 @@ TEST(SynthTests, Start_LoopStartPastTableEnd_Rejected)
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_gain = true;
 	program_storage.voice_storage.at(0).tables.gain
 		= glirps::test_support::makeFloatTable(program_storage, {1.0f, 0.5f}, 5);
+	program_storage.voice_storage.at(0).tables.gain.enabled = true;
 
 	// ACT
 	auto handle = synth.start(program, 0);
@@ -2118,9 +2118,9 @@ TEST(SynthTests, EvaluateTick_HugeArpeggioRow_ProducesDefinedClampedFrequency)
 	synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {std::numeric_limits<std::int32_t>::max()}, 0);
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -2292,12 +2292,12 @@ TEST(SynthTests, Start_InvertedValueRange_Rejected)
 	synth.configure(test_sample_rate_hz_synth);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_gain = true;
 	program_storage.voice_storage.at(0).tables.gain = glirps::test_support::makeFloatTable(program_storage,
 		{1.0f},
 		0,
 		1,
 		{glirps::ValueRange<float>{.min = 0.8f, .max = 0.2f}});
+	program_storage.voice_storage.at(0).tables.gain.enabled = true;
 
 	// ACT
 	auto handle = synth.start(program, 0);
@@ -2402,8 +2402,8 @@ TEST(SynthTests, Render_HardSyncSourceRouting_ProducesDifferentOutputThanUnroute
 			.sustain_level = 1.0f,
 			.release_seconds = 0.006f};
 		glirps::VoiceProgram modulator = carrier;
-		modulator.tables.has_arpeggio = true;
 		modulator.tables.arpeggio = glirps::test_support::makeIntTable(program_storage, {12}, 0);
+		modulator.tables.arpeggio.enabled = true;
 		if (routed)
 		{
 			carrier.has_hard_sync_source = true;
@@ -2446,9 +2446,9 @@ TEST(SynthTests, EvaluateTick_StepIntervalTwoTicks_AdvancesAtHalfTheRateOfOneTic
 	{
 		glirps::test_support::TestProgramStorage program_storage;
 		auto program = sustainedTriangleProgram(program_storage);
-		program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 		program_storage.voice_storage.at(0).tables.arpeggio
 			= glirps::test_support::makeIntTable(program_storage, {0, 12}, 1, ticks_per_value);
+		program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 		return program_storage;
 	};
 	auto storage_rate1 = build(1);
@@ -2495,9 +2495,9 @@ TEST(SynthTests, EvaluateTick_PitchSlideBounds_ClampsAccumulatorNarrowerThanUnbo
 	synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_pitch_slide = true;
 	program_storage.voice_storage.at(0).tables.pitch_slide
 		= glirps::test_support::makeFloatTable(program_storage, {-50.0f}, 0);
+	program_storage.voice_storage.at(0).tables.pitch_slide.enabled = true;
 	program_storage.voice_storage.at(0).tables.pitch_slide_bounds
 		= glirps::AccumulateBounds{.has_min = true, .min = -80.0f};
 	auto handle = synth.start(program, 0);
@@ -2533,9 +2533,9 @@ TEST(SynthTests, EvaluateTick_PulseWidthDeltaBounds_ClampsNarrowerThanRuntimeRan
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
 	program_storage.voice_storage.at(0).pulse_width = 0.5f;
-	program_storage.voice_storage.at(0).tables.has_pulse_width_delta = true;
 	program_storage.voice_storage.at(0).tables.pulse_width_delta
 		= glirps::test_support::makeFloatTable(program_storage, {0.6f}, 0);
+	program_storage.voice_storage.at(0).tables.pulse_width_delta.enabled = true;
 	program_storage.voice_storage.at(0).tables.pulse_width_delta_bounds
 		= glirps::AccumulateBounds{.has_max = true, .max = 0.7f};
 	auto handle = synth.start(program, 0);
@@ -2565,9 +2565,9 @@ TEST(SynthTests, EvaluateTick_GateTable_AndedWithChipWideGate_NeverOverrides)
 	auto program = sustainedTriangleProgram(program_storage);
 	program.gate.has_release_subtick = true;
 	program.gate.release_subtick = 3 * glirps::subticks_per_base_tick;
-	program_storage.voice_storage.at(0).tables.has_gate = true;
 	program_storage.voice_storage.at(0).tables.gate
 		= glirps::test_support::makeBoolTable(program_storage, {false, true, true, true, true}, 4);
+	program_storage.voice_storage.at(0).tables.gate.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -2604,9 +2604,9 @@ TEST(SynthTests, EvaluateTick_StartSubtick_HoldsInactiveThenBeginsFreshAtTime)
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
 	program_storage.voice_storage.at(0).start_subtick = 2 * glirps::subticks_per_base_tick;
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {0, 4, 7}, 0);
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	auto handle = synth.start(program, 0);
 	ASSERT_TRUE(handle.has_value());
 
@@ -2654,12 +2654,12 @@ TEST(SynthTests, EvaluateTick_RandomValue_SameSeedDeterministic_DifferentSeedsDi
 	{
 		glirps::test_support::TestProgramStorage program_storage;
 		auto program = sustainedTriangleProgram(program_storage);
-		program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 		program_storage.voice_storage.at(0).tables.arpeggio = glirps::test_support::makeIntTable(program_storage,
 			{0},
 			0,
 			1,
 			{glirps::ValueRange<std::int32_t>{.min = -24, .max = 24}});
+		program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 		return program_storage;
 	};
 	auto storage_a = stochastic_arpeggio_program();
@@ -2731,9 +2731,9 @@ TEST(SynthTests, EvaluateTick_OnsetDelay_HoldsInactiveThenBeginsFreshAtTheDelaye
 	synth.setGritScale(0.0f);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
-	program_storage.voice_storage.at(0).tables.has_arpeggio = true;
 	program_storage.voice_storage.at(0).tables.arpeggio
 		= glirps::test_support::makeIntTable(program_storage, {0, 4, 7}, 0);
+	program_storage.voice_storage.at(0).tables.arpeggio.enabled = true;
 	auto handle = synth.start(program, 0, 3);
 	ASSERT_TRUE(handle.has_value());
 

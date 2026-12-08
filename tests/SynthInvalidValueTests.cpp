@@ -235,8 +235,8 @@ INSTANTIATE_TEST_SUITE_P(Values,
 			[](TestProgramStorage& s)
 			{
 				editVoice(s).pulse_width = nan_value;
-				editVoice(s).tables.has_pulse_width_delta = true;
 				editVoice(s).tables.pulse_width_delta = glirps::test_support::makeFloatTable(s, {0.1f});
+				editVoice(s).tables.pulse_width_delta.enabled = true;
 			}},
 		// Two finite tables whose values leave the float range in cents, with
         // opposite signs, so their sum is NaN.
@@ -244,19 +244,19 @@ INSTANTIATE_TEST_SUITE_P(Values,
 			[](TestProgramStorage& s)
 			{
 				constexpr float float_max = std::numeric_limits<float>::max();
-				editVoice(s).tables.has_pitch_slide = true;
 				editVoice(s).tables.pitch_slide = glirps::test_support::makeFloatTable(s, {float_max});
-				editVoice(s).tables.has_pitch_offset = true;
+				editVoice(s).tables.pitch_slide.enabled = true;
 				editVoice(s).tables.pitch_offset = glirps::test_support::makeFloatTable(s, {-float_max});
+				editVoice(s).tables.pitch_offset.enabled = true;
 			}},
 		InvalidValue{"WaveformNotAnEnumerator",
 			[](TestProgramStorage& s) { editVoice(s).waveform = static_cast<glirps::Waveform>(99); }},
 		InvalidValue{"WaveformTableValueNotAnEnumerator",
 			[](TestProgramStorage& s)
 			{
-				editVoice(s).tables.has_waveform = true;
 				editVoice(s).tables.waveform
 					= glirps::test_support::makeWaveformTable(s, {static_cast<glirps::Waveform>(-1)});
+				editVoice(s).tables.waveform.enabled = true;
 			}}),
 	[](const testing::TestParamInfo<InvalidValue>& info) { return std::string(info.param.name); });
 

@@ -27,43 +27,27 @@ namespace glirps
 		std::int32_t cents = 0;
 	};
 
-	/// Per-voice tables. If a `has_` flag is false, its table is ignored and the
-	/// parameter keeps its base value.
+	/// Per-voice tables. A table whose `Table::enabled` is false is ignored, and
+	/// its parameter keeps its base value.
 	struct VoiceTables
 	{
-		/// Whether `waveform` is active.
-		bool has_waveform = false;
 		/// Waveform selection.
 		Table<Waveform> waveform;
-		/// Whether `arpeggio` is active.
-		bool has_arpeggio = false;
 		/// Semitone offset from the base pitch.
 		Table<std::int32_t> arpeggio;
-		/// Whether `pitch_slide` is active.
-		bool has_pitch_slide = false;
 		/// Cents added to a running pitch accumulator once per effective tick.
 		Table<float> pitch_slide;
-		/// Whether `pitch_offset` is active.
-		bool has_pitch_offset = false;
 		/// Absolute pitch offset from the base pitch, in fractional semitones.
 		Table<float> pitch_offset;
-		/// Whether `pulse_width_delta` is active.
-		bool has_pulse_width_delta = false;
 		/// Duty added to a running pulse width once per effective tick.
 		Table<float> pulse_width_delta;
-		/// Whether `pulse_width` is active. Exclusive with
-		/// `has_pulse_width_delta`.
-		bool has_pulse_width = false;
-		/// Absolute pulse width, replacing the base pulse width.
+		/// Absolute pulse width, replacing the base pulse width. Not enabled
+		/// together with `pulse_width_delta`.
 		Table<float> pulse_width;
-		/// Whether `gain` is active.
-		bool has_gain = false;
 		/// Voice gain, as a linear multiplier.
 		Table<float> gain;
-		/// Whether `gate` is active.
-		bool has_gate = false;
 		/// Per-voice retrigger gate, ANDed with the gate that `synthSetGate` or
-		/// `release_subtick` establishes. If `has_gate` is false, the table never
+		/// `release_subtick` establishes. If `gate.enabled` is false, the table never
 		/// closes the gate.
 		Table<bool> gate;
 		/// Narrows `pitch_slide`'s runtime clamp.
@@ -109,15 +93,11 @@ namespace glirps
 		bool bypass_filter = false;
 	};
 
-	/// Per-chip filter tables. `has_` flags work as in `VoiceTables`.
+	/// Per-chip filter tables. `Table::enabled` works as in `VoiceTables`.
 	struct FilterTables
 	{
-		/// Whether `cutoff` is active.
-		bool has_cutoff = false;
 		/// Filter cutoff, in hertz.
 		Table<float> cutoff;
-		/// Whether `resonance` is active.
-		bool has_resonance = false;
 		/// Filter resonance, as a Q factor.
 		Table<float> resonance;
 	};

@@ -43,7 +43,7 @@ Every time in a sound program, except the envelope times in seconds, is in *subt
 | `output_gain` | linear multiplier | `[0, 1]` | Base shared output gain, relative to `nominal_source_level_db` |
 | `voices` | list | 1 to `max_voices_per_instance` entries | The voices this sound plays |
 
-In these tables, a list field is a non-owning pointer plus its count (`scale` and `scale_count`, `voices` and `voice_count`), and "empty" means the count is 0. An optional field is a value plus a `has_` presence flag, and "absent" means that flag is false.
+In these tables, a list field is a non-owning pointer plus its count (`scale` and `scale_count`, `voices` and `voice_count`), and "empty" means the count is 0. An optional field is a value plus a `has_` presence flag, and "absent" means that flag is false. A table is present when its `enabled` member is true.
 
 ### `Pitch`
 
@@ -135,6 +135,7 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | --- | --- | --- | --- |
 | `segments`, `segment_count` | see `Segment` | non-empty, strictly ascending `start_subtick`, each starting at or after the previous segment's end | The timed segments of this table |
 | `values`, `value_count` | see `TableValue<Row>` | non-empty | Pool every segment indexes into |
+| `enabled` | boolean | none | `false` (the default): the table is ignored and need not be valid, and its parameter keeps its base value. `true`: the table drives its parameter |
 | `loops` | boolean | none | `false`: the last value holds once the last segment ends. `true`: evaluation wraps to `loop_start_subtick` |
 | `loop_start_subtick` | subticks of table time | below the table end; meaningful only when `loops` is true | Where evaluation wraps to |
 
