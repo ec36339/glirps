@@ -66,6 +66,7 @@ target_sources(glirps
 			include/glirps/BlockRendererHandle.hpp
 			include/glirps/ChipInstanceHandle.hpp
 			include/glirps/ControlParams.hpp
+			include/glirps/EnvelopeSpec.hpp
 			include/glirps/Environment.hpp
 			include/glirps/FilterMode.hpp
 			include/glirps/frequency.hpp

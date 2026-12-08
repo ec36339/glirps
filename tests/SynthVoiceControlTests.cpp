@@ -1016,7 +1016,8 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeField_FirstBlockCarries
 
 	// ACT
 	const glirps::ParameterBlock before = sound.nextBlock();
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.25f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.25f}})));
 	const glirps::ParameterBlock changed = sound.nextBlock();
 	const glirps::ParameterBlock after = sound.nextBlock();
 
@@ -1043,7 +1044,8 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldWithTickMultiplier
 	const StartedInstance sound(program);
 
 	// ACT
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::release_seconds, {.release_seconds = 2.0f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::release_seconds, {.envelope = {.release_seconds = 2.0f}})));
 	const std::vector<glirps::ParameterBlock> blocks = evaluateBlocks(sound);
 	const std::vector<glirps::ParameterBlock> next_blocks = evaluateBlocks(sound);
 
@@ -1069,9 +1071,11 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeFieldThenReset_Restores
 	storage.voice_storage.front().envelope.decay_seconds = 0.2f;
 	program = storage.program;
 	const StartedInstance sound(program);
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.decay_seconds = 3.0f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.envelope = {.decay_seconds = 3.0f}})));
 	const glirps::ParameterBlock changed = sound.nextBlock();
-	glirps::VoiceControl reset = envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.decay_seconds = 5.0f});
+	glirps::VoiceControl reset
+		= envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.envelope = {.decay_seconds = 5.0f}});
 	reset.reset_flags = glirps::VoiceControlFlag::decay_seconds;
 
 	// ACT
@@ -1098,14 +1102,17 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeOutOfRangeAndNonFinite_
 	// ACT
 	sound.update(voiceParams(0,
 		envelopeControl(all,
-			{.attack_seconds = 100.0f, .decay_seconds = 0.0f, .sustain_level = 2.0f, .release_seconds = 1.0e9f})));
+			{.envelope = {.attack_seconds = 100.0f,
+				 .decay_seconds = 0.0f,
+				 .sustain_level = 2.0f,
+				 .release_seconds = 1.0e9f}})));
 	const glirps::VoiceParameters clamped = sound.nextBlock().voices.at(0);
 	sound.update(voiceParams(0,
 		envelopeControl(all,
-			{.attack_seconds = std::numeric_limits<float>::quiet_NaN(),
-				.decay_seconds = std::numeric_limits<float>::infinity(),
-				.sustain_level = std::numeric_limits<float>::quiet_NaN(),
-				.release_seconds = -std::numeric_limits<float>::infinity()})));
+			{.envelope = {.attack_seconds = std::numeric_limits<float>::quiet_NaN(),
+				 .decay_seconds = std::numeric_limits<float>::infinity(),
+				 .sustain_level = std::numeric_limits<float>::quiet_NaN(),
+				 .release_seconds = -std::numeric_limits<float>::infinity()}})));
 	const glirps::VoiceParameters ignored = sound.nextBlock().voices.at(0);
 
 	// ASSERT
@@ -1125,7 +1132,8 @@ TEST(SynthVoiceControlTests, UpdateControlParams_EnvelopeField_ChangesOneVoiceAl
 	const StartedInstance sound(program);
 
 	// ACT
-	sound.update(voiceParams(1, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.4f})));
+	sound.update(voiceParams(1,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.4f}})));
 	const glirps::ParameterBlock block = sound.nextBlock();
 
 	// ASSERT
@@ -1140,7 +1148,8 @@ TEST(SynthVoiceControlTests, Start_EnvelopeControl_AppliedToTheVoice)
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
 	const glirps::SoundProgram program = makeSustainedProgram(storage);
-	glirps::VoiceControl slow = envelopeControl(glirps::VoiceControlFlag::attack_seconds, {.attack_seconds = 2.0f});
+	glirps::VoiceControl slow
+		= envelopeControl(glirps::VoiceControlFlag::attack_seconds, {.envelope = {.attack_seconds = 2.0f}});
 	slow.reset_flags = glirps::VoiceControlFlag::attack_seconds;
 	const StartedInstance fast(program);
 	const StartedInstance slowed(program, voiceParams(0, slow));
@@ -1170,7 +1179,8 @@ TEST(SynthVoiceControlTests, Render_SustainLevelChange_MovesLevelWithoutRetrigge
 	const float before = peakOf(renderTickSamples(sound, 2));
 
 	// ACT
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.2f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.2f}})));
 	static_cast<void>(renderTickSamples(sound, 2));
 	const float after = peakOf(renderTickSamples(sound, 2));
 
@@ -1188,8 +1198,8 @@ TEST(SynthVoiceControlTests, Render_ReleaseTimeChange_LengthensTheRelease)
 	const glirps::SoundProgram program = makeSustainedProgram(storage);
 	const StartedInstance short_release(program);
 	const StartedInstance long_release(program);
-	long_release.update(
-		voiceParams(0, envelopeControl(glirps::VoiceControlFlag::release_seconds, {.release_seconds = 2.0f})));
+	long_release.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::release_seconds, {.envelope = {.release_seconds = 2.0f}})));
 	static_cast<void>(renderTickSamples(short_release, 2));
 	const float full = peakOf(renderTickSamples(long_release, 3));
 
@@ -1236,7 +1246,8 @@ TEST(SynthVoiceControlTests, Render_SustainRaised_Default_RaisesLevel)
 	const float before = peakOf(renderTickSamples(sound, 2));
 
 	// ACT
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.9f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.9f}})));
 	static_cast<void>(renderTickSamples(sound, 4));
 	const float after = peakOf(renderTickSamples(sound, 2));
 
@@ -1257,7 +1268,8 @@ TEST(SynthVoiceControlTests, Render_SustainRaised_NoRise_FallsToSilence)
 	const float before = peakOf(renderTickSamples(sound, 2));
 
 	// ACT
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.9f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.9f}})));
 	static_cast<void>(renderTickSamples(sound, 6));
 	const float after = peakOf(renderTickSamples(sound, 4));
 
@@ -1275,7 +1287,8 @@ TEST(SynthVoiceControlTests, Render_SustainRaisedNoRise_GateCycleSoundsAtRaisedL
 	const glirps::SoundProgram program = makeDecayingProgram(storage, true);
 	const StartedInstance sound(program);
 	static_cast<void>(renderTickSamples(sound, 8));
-	sound.update(voiceParams(0, envelopeControl(glirps::VoiceControlFlag::sustain_level, {.sustain_level = 0.9f})));
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.9f}})));
 	static_cast<void>(renderTickSamples(sound, 10));
 
 	// ACT
@@ -1485,8 +1498,8 @@ TEST(SynthVoiceControlTests, Render_AttackTimeChangeDuringAttack_ReachesFullLeve
 	static_cast<void>(renderTickSamples(shortened, 2));
 
 	// ACT: the control applies from the next evaluated tick, so skip it.
-	shortened.update(
-		voiceParams(0, envelopeControl(glirps::VoiceControlFlag::attack_seconds, {.attack_seconds = 0.002f})));
+	shortened.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::attack_seconds, {.envelope = {.attack_seconds = 0.002f}})));
 	static_cast<void>(renderTickSamples(unchanged, 1));
 	static_cast<void>(renderTickSamples(shortened, 1));
 	const float rising = peakOf(renderTickSamples(unchanged, 3));
@@ -1513,8 +1526,8 @@ TEST(SynthVoiceControlTests, Render_DecayTimeChangeDuringDecay_SettlesAtSustainS
 	static_cast<void>(renderTickSamples(shortened, 3));
 
 	// ACT: the control applies from the next evaluated tick, so skip it.
-	shortened.update(
-		voiceParams(0, envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.decay_seconds = 0.006f})));
+	shortened.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::decay_seconds, {.envelope = {.decay_seconds = 0.006f}})));
 	static_cast<void>(renderTickSamples(unchanged, 1));
 	static_cast<void>(renderTickSamples(shortened, 1));
 	const float falling = peakOf(renderTickSamples(unchanged, 4));

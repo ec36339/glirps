@@ -10,6 +10,7 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 - **Enum sizes** ([#66](https://github.com/ec36339/glirps/issues/66)): `Waveform`, `FilterMode`, `SteppingMode` and `StartError` are one byte, as the other enums already were. This changes the layout of the structs that hold them, so rebuild everything that uses GLIRPS. Their values are unchanged.
 - **`[[nodiscard]]` on `Handle`** ([#66](https://github.com/ec36339/glirps/issues/66)): ignoring the result of `get`, `require` or `getDeleter` gives a warning, which fails a build with `-Werror`. To check a handle without using it, use `assert(handle)`.
+- **`VoiceControl::envelope`** ([#66](https://github.com/ec36339/glirps/issues/66)): the four envelope members of `VoiceControl` are replaced by one `EnvelopeSpec envelope`, so the defaults are set in one place. Write `control.envelope.sustain_level` for `control.sustain_level`. The flags keep their names, such as `VoiceControlFlag::sustain_level`. `EnvelopeSpec` moves to its own header, `EnvelopeSpec.hpp`, which `SoundProgram.hpp` and `ControlParams.hpp` include.
 
 ### Behavior changes
 

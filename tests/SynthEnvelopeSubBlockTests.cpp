@@ -119,7 +119,7 @@ namespace
 	{
 		glirps::ControlParams params;
 		params.voices.at(0).flags = glirps::VoiceControlFlag::sustain_level;
-		params.voices.at(0).sustain_level = sustain_level;
+		params.voices.at(0).envelope.sustain_level = sustain_level;
 		return params;
 	}
 
@@ -403,23 +403,23 @@ TEST_P(EnvelopeRepeatedSendTests, EveryBlockApplied_EnvelopeOnEveryBlock_Matches
 		if (tick == 1)
 		{
 			control.flags = glirps::VoiceControlFlag::attack_seconds;
-			control.attack_seconds = 0.05f;
+			control.envelope.attack_seconds = 0.05f;
 		}
 		else if (tick == 8)
 		{
 			control.flags = glirps::VoiceControlFlag::sustain_level | glirps::VoiceControlFlag::decay_seconds;
-			control.sustain_level = 0.3f;
-			control.decay_seconds = 0.12f;
+			control.envelope.sustain_level = 0.3f;
+			control.envelope.decay_seconds = 0.12f;
 		}
 		else if (tick == 18 || tick == 26)
 		{
 			control.flags = glirps::VoiceControlFlag::sustain_level;
-			control.sustain_level = tick == 18 ? 0.7f : 0.2f;
+			control.envelope.sustain_level = tick == 18 ? 0.7f : 0.2f;
 		}
 		else if (tick == 34)
 		{
 			control.flags = glirps::VoiceControlFlag::release_seconds;
-			control.release_seconds = 0.2f;
+			control.envelope.release_seconds = 0.2f;
 		}
 		for (const SubBlockInstance* sound : {&repeated_sound, &once_sound})
 		{

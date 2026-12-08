@@ -910,19 +910,19 @@ namespace glirps::impl
 				const std::array<bool, 4> changed{attack.update(changes(VoiceControlFlag::attack_seconds,
 													  attack_seconds_floor,
 													  attack_seconds_ceiling,
-													  control.attack_seconds)),
+													  control.envelope.attack_seconds)),
 					decay.update(changes(VoiceControlFlag::decay_seconds,
 						fall_seconds_floor,
 						fall_seconds_ceiling,
-						control.decay_seconds)),
+						control.envelope.decay_seconds)),
 					sustain.update(changes(VoiceControlFlag::sustain_level,
 						sustain_level_floor,
 						sustain_level_ceiling,
-						control.sustain_level)),
+						control.envelope.sustain_level)),
 					release.update(changes(VoiceControlFlag::release_seconds,
 						fall_seconds_floor,
 						fall_seconds_ceiling,
-						control.release_seconds))};
+						control.envelope.release_seconds))};
 				if (std::ranges::any_of(changed, [](bool field_changed) { return field_changed; }))
 					envelope_dirty = true;
 			}

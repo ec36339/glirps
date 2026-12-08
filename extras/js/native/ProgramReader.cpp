@@ -355,10 +355,10 @@ namespace glirps_js
 			voice.waveform = reader.choice(glirps::Waveform::noise);
 			voice.bypass_filter = reader.flag();
 			voice.gate = reader.flag();
-			voice.attack_seconds = reader.real();
-			voice.decay_seconds = reader.real();
-			voice.sustain_level = reader.real();
-			voice.release_seconds = reader.real();
+			voice.envelope.attack_seconds = reader.real();
+			voice.envelope.decay_seconds = reader.real();
+			voice.envelope.sustain_level = reader.real();
+			voice.envelope.release_seconds = reader.real();
 			voice.ring_mod = reader.flag();
 			voice.hard_sync = reader.flag();
 		}

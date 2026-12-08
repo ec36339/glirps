@@ -11,7 +11,8 @@ A sound program is built from plain aggregates in namespace `glirps`. None has a
 
 | Header | Types |
 | --- | --- |
-| `SoundProgram.hpp` | `SoundProgram`, `Pitch`, `VoiceProgram`, `VoiceTables`, `EnvelopeSpec`, `FilterProgram`, `FilterTables`, `GateProgram` |
+| `SoundProgram.hpp` | `SoundProgram`, `Pitch`, `VoiceProgram`, `VoiceTables`, `FilterProgram`, `FilterTables`, `GateProgram` |
+| `EnvelopeSpec.hpp` | `EnvelopeSpec`, also used by `VoiceControl` for live changes |
 | `Table.hpp` | `Table<Row>`, `Segment`, `ValueRange<Row>`, `TableValue<Row>`, `InterpolationMode`, `AccumulateBounds` |
 | `GritProfile.hpp` | `GritProfile`, `BitDepths`, `SteppingMode` |
 | `FilterMode.hpp` | `FilterModeSet` |
@@ -77,7 +78,7 @@ The model follows the reSID emulator's description of the chip, in its `envelope
 
 #### The SID sustain no-rise behavior
 
-This setting, which is off by default, simulates how the reference chip's envelope treats a sustain level that is raised while a voice sounds. It matters only when [a live control](chip-instance.md#per-voice-control) raises `VoiceControl::sustain_level`, since a program's sustain level never changes.
+This setting, which is off by default, simulates how the reference chip's envelope treats a sustain level that is raised while a voice sounds. It matters only when [a live control](chip-instance.md#per-voice-control) raises the sustain level in `VoiceControl::envelope`, since a program's sustain level never changes.
 
 On the chip, the envelope stops falling when its level equals the sustain level. A sustain raised above the level of a voice that decays or sustains is never equalled: the level keeps falling at the decay rate until it reaches silence, and stays there until the next gate on.[^reSID-sustain]
 
