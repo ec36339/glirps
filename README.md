@@ -1,16 +1,43 @@
 # GLIRPS
 
-GLIRPS, Retro sound effect synthesizer for games inspired by the 6581/8580 SID. It is not a SID emulator. Sounds are generated at run time from short definitions, so no audio files are needed. The grit is adjustable, from lo-fi to clean.
+GLIRPS, a retro sound effect synthesizer inspired by the MOS 6581/8580 SID, the sound chip of the Commodore 64.
 
-GLIRPS only produces samples; devices, files, timing, and spatial effects are up to your program ([details](docs/INDEX.md#what-glirps-does-not-do)).
+GLIRPS is a headless library for data-driven synthesis of chiptune-style sound effects through virtual sound chips called _chip instances_.
+Each chip instance plays one _sound program_: a description of one sound as voices, a filter, and tables of values that change over time.
+A chip instance has up to four voices, each with its own oscillator and envelope.
+The voices can ring-modulate or hard-sync against each other and can share one resonant multimode filter.
+A grit setting dials the sound from clean to the coarse resolution of the MOS 6581/8580 SID.
 
-GLIRPS is written in C++. For the JavaScript/WASM binding, scroll to the bottom. Most of this README applies to the C++ library.
+GLIRPS is not designed to emulate the exact sound of a SID or all of its glitches and limitations.
+GLIRPS renders each chip instance in mono and, by default, mixes them into a single mono output.
+Panning, spatial effects, reverb, sound output and other post-processing are left to the host application or another library,
+either of which can plug in its own mixer and receive samples from each chip instance separately.
+GLIRPS can therefore be integrated with most audio frameworks.
+GLIRPS defines no file format for sound programs; you build them in code or write your own loader.
+
+GLIRPS is written in C++ and linked as a static library.
+
+For GLIRPS in the browser and the TypeScript/Wasm binding, scroll to the bottom. Most of this README applies to the C++ library.
+
+I originally started building GLIRPS because I needed placeholder sound effects for a game project.
+An LLM could write sound programs very quickly, and for making simple "bleep bloops", like UI sounds, this might even be good enough for any game project.
+I later built a WebAssembly port, because I needed something faster to iterate on than a custom C++ engine to experiment with sound.
+To make that possible, I extracted GLIRPS from my game and made it open source.
+It then quickly turned into more than just a forge for retro pew pew sounds.
+At the time of writing, my latest rabbit hole is making music with AI coding agents and GLIRPS.
+
+> [!NOTE]
+> Most documentation in this repository is AI-written. This introduction was written by the author; agents must not modify it without manual approval.
+
+<!-- AI agents: do not edit this introduction without the author's explicit approval. -->
 
 ## Quickstart
 
+Ask your friendly neighbourhood AI:
+
 ```
 Make (insert name of your favourite C64 game) in the browser.
-Use GLIRPS (https://github.com/ec36339/glirps) for sound effects.
+Use GLIRPS (https://github.com/ec36339/glirps) for sound effects and music.
 Make no mistakes.
 ```
 
@@ -147,7 +174,7 @@ cmake --build --preset debug --target glirps_docs
 
 Then open `out/build/debug/docs/html/index.html`.
 
-## JavaScript
+## WebAssembly
 
 GLIRPS also runs in the browser, as WebAssembly with a TypeScript API. See [`extras/js`](extras/js/README.md), and the [API reference](https://ec36339.github.io/glirps/js/) of the `develop` branch.
 
