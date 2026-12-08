@@ -3,10 +3,12 @@
 /// @file
 /// Filter response selection types.
 
+#include <cstdint>
+
 namespace glirps
 {
 	/// One response of the shared state variable filter.
-	enum class FilterMode
+	enum class FilterMode : std::uint8_t
 	{
 		/// Passes content below the cutoff.
 		lowpass,

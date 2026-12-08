@@ -6,6 +6,10 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **Enum sizes** ([#66](https://github.com/ec36339/glirps/issues/66)): `Waveform`, `FilterMode`, `SteppingMode` and `StartError` are one byte, as the other enums already were. This changes the layout of the structs that hold them, so rebuild everything that uses GLIRPS. Their values are unchanged.
+
 ## [0.2.1] - 2026-12-08
 
 ### Highlights
