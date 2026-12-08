@@ -18,6 +18,10 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 - **Result structs** ([#66](https://github.com/ec36339/glirps/issues/66)): the members of `CreateResult`, `StartResult` and `BlockRendererCreateResult` are value-initialized, so a default-initialized result holds a null handle and the first error enumerator instead of indeterminate values. They stay trivially copyable aggregates.
 
+### Fixes
+
+- **Strict warnings** ([#66](https://github.com/ec36339/glirps/issues/66)): the public headers, and the library sources that `FetchContent` builds with the flags of the consumer, compile without warnings under `-Wall -Wextra`, so a consumer can build with `-Werror`. Before, `glirps_handles.hpp` warned about unused parameters in release builds, and the sources about missing designated initializers.
+
 ## [0.2.1] - 2026-12-08
 
 ### Highlights

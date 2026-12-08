@@ -64,7 +64,7 @@ namespace glirps
 	struct StartResult final
 	{
 		/// The started instance on success; a null handle on failure.
-		ChipInstanceHandle instance;
+		ChipInstanceHandle instance{};
 		/// The reason for failure. Meaningful only when the result is falsy.
 		StartError error{};
 

@@ -5,10 +5,10 @@
 /// scope exit. The other headers do not include this one.
 
 #include "BlockRendererHandle.hpp"
+#include "Handle.hpp"
 #include "SynthHandle.hpp"
 #include "glirps.hpp"
 #include "glirps_render.hpp"
-#include "Handle.hpp"
 
 #include <cassert>
 
@@ -34,7 +34,7 @@ namespace glirps::shims
 		static bool isNull(glirps::SynthHandle h) noexcept { return h == nullptr; }
 		/// Asserts that `h` is not null.
 		/// @param h The handle to check.
-		static void assertValid(glirps::SynthHandle h) noexcept { assert(h != nullptr); }
+		static void assertValid([[maybe_unused]] glirps::SynthHandle h) noexcept { assert(h != nullptr); }
 	};
 
 	/// Handle traits for `glirps::BlockRendererHandle`, destroying it with
@@ -57,7 +57,7 @@ namespace glirps::shims
 		static bool isNull(glirps::BlockRendererHandle h) noexcept { return h == nullptr; }
 		/// Asserts that `h` is not null.
 		/// @param h The handle to check.
-		static void assertValid(glirps::BlockRendererHandle h) noexcept { assert(h != nullptr); }
+		static void assertValid([[maybe_unused]] glirps::BlockRendererHandle h) noexcept { assert(h != nullptr); }
 	};
 }
 
