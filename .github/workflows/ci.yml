@@ -326,8 +326,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
         run: bash .github/scripts/check-format.sh "$BASE_SHA"
 
-  # clang-tidy on every native C++ source file. Findings are reported and do not
-  # fail the job. The `javascript` job checks the sources of the binding.
+  # clang-tidy on every native C++ source file. Any finding fails the job. The
+  # `javascript` job checks the sources of the binding in the same way.
   tidy:
     name: Static analysis
     if: github.event.action != 'edited' || github.event.changes.base
