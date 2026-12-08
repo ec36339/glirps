@@ -145,6 +145,7 @@ namespace glirps_js
 		std::uint64_t seed,
 		std::uint32_t bus,
 		std::uint64_t at,
+		bool immediate,
 		const glirps::ControlParams& controls)
 	{
 		if (program_id >= max_programs || !programs_.at(program_id).used || programs_.at(program_id).disposed
@@ -161,6 +162,7 @@ namespace glirps_js
 			sound.bus = bus;
 			sound.seed = seed;
 			sound.at = at;
+			sound.immediate = immediate;
 			sound.waiting_controls = controls;
 			glirps::StartError error{};
 			if (!tryStart(sound, error) && !isTemporary(error))
@@ -174,10 +176,12 @@ namespace glirps_js
 		return result_full;
 	}
 
-	std::int64_t Engine::startFrame(std::uint32_t program_id, std::uint64_t at) const
+	std::int64_t Engine::startFrame(std::uint32_t program_id, std::uint64_t at, bool immediate) const
 	{
 		if (program_id >= max_programs || !programs_.at(program_id).used)
 			return result_invalid;
+		if (immediate && alignment_ != ControlAlignment::none)
+			return static_cast<std::int64_t>(at);
 		const std::uint32_t multiplier = programs_.at(program_id).data.program.grit.tick_multiplier;
 		const Grid grid = placeGrid(multiplier, at);
 		return static_cast<std::int64_t>(tickFrame(grid, multiplier, grid.next_tick));
@@ -290,14 +294,22 @@ namespace glirps_js
 
 	bool Engine::tryStart(Sound& sound, glirps::StartError& error)
 	{
-		// `onset_delay_base_ticks` is 1: the voices gate on the sound's first
-		// block, not at once, as the sound waits silently for its first base
-		// tick.
-		const glirps::StartResult started = glirps::synthStart(synth_,
-			programs_.at(sound.program).data.program,
-			sound.seed,
-			1,
-			sound.waiting_controls);
+		// A sound that waited for a slot starts on its grid from now on. The
+		// core takes the blocks per base tick from the program's tick
+		// multiplier, and refuses a program whose multiplier is out of range.
+		const glirps::SoundProgram& program = programs_.at(sound.program).data.program;
+		const std::uint32_t multiplier = std::max<std::uint32_t>(program.grit.tick_multiplier, 1);
+		const Grid grid = placeGrid(multiplier, std::max(sound.at, frames_));
+		// An immediate start is cut short only if no tick of its grid falls in
+		// the coming sub-block. Otherwise it starts on that tick, as any other.
+		const bool short_first_tick = sound.immediate && alignment_ != ControlAlignment::none
+			&& tickFrame(grid, multiplier, grid.next_tick) >= frames_ + sub_block_frames;
+		// With an `onset_delay_base_ticks` of 1, the voices gate on the
+		// sound's first block, not at once, as the sound waits silently for
+		// its first base tick. With 0, they gate on in the base block, as the
+		// short first base tick is evaluated in the coming sub-block.
+		const glirps::StartResult started
+			= glirps::synthStart(synth_, program, sound.seed, short_first_tick ? 0 : 1, sound.waiting_controls);
 		if (!started)
 		{
 			error = started.error;
@@ -305,8 +317,8 @@ namespace glirps_js
 		}
 		sound.instance = started.instance;
 		sound.multiplier = glirps::synthGetBlocksPerBaseTick(synth_, sound.instance);
-		// A sound that waited for a slot starts on its grid from now on.
-		sound.grid = placeGrid(sound.multiplier, std::max(sound.at, frames_));
+		sound.grid = grid;
+		sound.short_first_tick = short_first_tick;
 		bus_mixer_.assign(started.instance.getSlot(), sound.bus);
 		sound.started = true;
 		if (!sound.gate_on)
@@ -365,7 +377,8 @@ namespace glirps_js
 	// Called before each sub-block. First, the stopped sounds whose base tick
 	// starts in the coming sub-block are released. Then each sound whose next
 	// base tick starts in it evaluates that tick, a waiting sound included,
-	// which is how onsets land on the grid. Then each sound applies the blocks
+	// which is how onsets land on the grid. So does an immediate sound that
+	// has just started, with its short first base tick. Then each sound applies the blocks
 	// of the effective ticks that start in the coming sub-block, in order.
 	void Engine::advanceControl()
 	{
@@ -395,9 +408,11 @@ namespace glirps_js
 				if (!tryStart(sound, error))
 					continue;
 			}
-			if (tickFrame(sound.grid, sound.multiplier, sound.grid.next_tick) < end)
+			const bool short_first_tick = sound.short_first_tick;
+			if (short_first_tick || tickFrame(sound.grid, sound.multiplier, sound.grid.next_tick) < end)
 			{
-				evaluateTick(sound);
+				sound.short_first_tick = false;
+				evaluateTick(sound, short_first_tick);
 				if (sound.state != SoundState::playing)
 					continue;
 			}
@@ -408,7 +423,14 @@ namespace glirps_js
 	// Evaluates the sound's next base tick, and places each of its effective
 	// ticks on its grid. The blocks of the previous base tick all started
 	// before this one, so none is left.
-	void Engine::evaluateTick(Sound& sound)
+	//
+	// A short first base tick is the one in progress on the sound's grid,
+	// which ends where `next_tick` starts: its effective ticks are those just
+	// before `next_tick`. The ones already past, before the grid's start
+	// included, are due at once, so `applyDue` applies them in the coming
+	// sub-block, in order. `next_tick` stays, so that the sound's next base
+	// tick is evaluated there, on the grid.
+	void Engine::evaluateTick(Sound& sound, bool short_first_tick)
 	{
 		if (glirps::synthIsComplete(synth_, sound.instance))
 		{
@@ -420,12 +442,19 @@ namespace glirps_js
 			glirps::shims::Span<glirps::ParameterBlock>(sound.blocks.data(), sound.blocks.size()));
 		sound.next_block = 0;
 		sound.ticking = true;
+		const std::uint64_t first_tick
+			= short_first_tick ? sound.grid.next_tick : sound.grid.next_tick + sound.multiplier;
 		for (std::uint32_t i = 0; i < sound.block_count; ++i)
 		{
-			const std::uint64_t frame = tickFrame(sound.grid, sound.multiplier, sound.grid.next_tick + i);
+			// Effective tick `first_tick - multiplier + i`, or 0 for a tick
+			// before the grid's start.
+			const std::uint64_t ahead = sound.multiplier - i;
+			const std::uint64_t frame
+				= first_tick >= ahead ? tickFrame(sound.grid, sound.multiplier, first_tick - ahead) : 0;
 			sound.block_sub_blocks.at(i) = frame / sub_block_frames;
 		}
-		sound.grid.next_tick += sound.multiplier;
+		if (!short_first_tick)
+			sound.grid.next_tick += sound.multiplier;
 	}
 
 	// Applies every block due by this sub-block, in order (#88). Effective ticks

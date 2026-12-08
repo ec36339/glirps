@@ -45,7 +45,12 @@ namespace glirps_js
 	// - `none`: its base grid starts at its own first block.
 	//
 	// A sound's onset lands on its first base tick, and its effective ticks
-	// subdivide its base ticks. Live controls and gate changes take effect at
+	// subdivide its base ticks. An immediate start, except in `none`, is heard
+	// from the coming sub-block instead: its first base tick is evaluated at
+	// once and is cut short, to end where the next tick of its grid starts.
+	// Its effective ticks keep their places on the grid, so those already
+	// past are applied at once, in order. From its second base tick on, it
+	// ticks on its grid like any other sound. Live controls and gate changes take effect at
 	// its next base tick, and so does a stop, except in `none`, where a stop
 	// takes effect at once.
 	//
@@ -81,16 +86,20 @@ namespace glirps_js
 		// Returns the new sound's token, or a negative result. The sound is heard
 		// on bus `bus`, from 0 to `busCount() - 1`, for as long as it plays,
 		// from its first base tick, which is at or after both frame `at` and
-		// the coming sub-block. `controls` apply from the start.
+		// the coming sub-block. If `immediate`, and the alignment is not
+		// `none`, it is heard from the coming sub-block instead, with a short
+		// first base tick. `controls` apply from the start.
 		[[nodiscard]] int start(std::uint32_t program_id,
 			std::uint64_t seed,
 			std::uint32_t bus,
 			std::uint64_t at,
+			bool immediate,
 			const glirps::ControlParams& controls);
 
 		// The frame at which a start of the program asked for frame `at` is
-		// heard, if the sound starts at once, or a negative result.
-		[[nodiscard]] std::int64_t startFrame(std::uint32_t program_id, std::uint64_t at) const;
+		// heard, if the sound starts at once, or a negative result. That is
+		// frame `at` itself for an immediate start, except in `none`.
+		[[nodiscard]] std::int64_t startFrame(std::uint32_t program_id, std::uint64_t at, bool immediate) const;
 
 		// The frame at which a call to the sound asked for frame `at` takes
 		// effect: a stop if `is_stop`, and otherwise a change to its live
@@ -158,6 +167,12 @@ namespace glirps_js
 			std::uint64_t seed = 0;
 			// The frame the start was asked for.
 			std::uint64_t at = 0;
+			// Whether the start was asked to be immediate.
+			bool immediate = false;
+			// True from an immediate start until its short first base tick is
+			// evaluated, in the coming sub-block. False if a tick of the grid
+			// falls in that sub-block, as the sound then starts on it.
+			bool short_first_tick = false;
 			bool gate_on = true;
 			// The controls to start with, while the sound waits for a slot.
 			glirps::ControlParams waiting_controls;
@@ -205,7 +220,7 @@ namespace glirps_js
 		// The frame of effective tick `tick` on a grid.
 		[[nodiscard]] std::uint64_t tickFrame(const Grid& grid, std::uint32_t multiplier, std::uint64_t tick) const;
 		void advanceControl();
-		void evaluateTick(Sound& sound);
+		void evaluateTick(Sound& sound, bool short_first_tick);
 		void applyDue(Sound& sound);
 
 		glirps::SynthHandle synth_ = nullptr;
