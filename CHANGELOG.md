@@ -1,0 +1,171 @@
+# Changelog
+
+All notable changes to GLIRPS, newest first. The section of a version is the text of its release on GitHub, which the release workflow copies from here.
+
+While a version is in development, its changes collect under [Unreleased]. The pull request that sets the version gives the section its number and date, and puts it in final form.
+
+## [Unreleased]
+
+### Breaking changes
+
+- **Enum sizes** ([#66](https://github.com/ec36339/glirps/issues/66)): `Waveform`, `FilterMode`, `SteppingMode` and `StartError` are one byte, as the other enums already were. This changes the layout of the structs that hold them, so rebuild everything that uses GLIRPS. Their values are unchanged.
+- **`[[nodiscard]]` on `Handle`** ([#66](https://github.com/ec36339/glirps/issues/66)): ignoring the result of `get`, `require` or `getDeleter` gives a warning, which fails a build with `-Werror`. To check a handle without using it, use `assert(handle)`.
+- **`VoiceControl::envelope`** ([#66](https://github.com/ec36339/glirps/issues/66)): the four envelope members of `VoiceControl` are replaced by one `EnvelopeSpec envelope`, so the defaults are set in one place. Write `control.envelope.sustain_level` for `control.sustain_level`. The flags keep their names, such as `VoiceControlFlag::sustain_level`. `EnvelopeSpec` moves to its own header, `EnvelopeSpec.hpp`, which `SoundProgram.hpp` and `ControlParams.hpp` include.
+- **`Table::enabled`** ([#66](https://github.com/ec36339/glirps/issues/66)): a table says itself whether it is active. The `has_` flags of `VoiceTables` and `FilterTables` are gone: write `tables.gain.enabled = true` for `tables.has_gain = true`. `VoiceTables` shrinks from 416 to 352 bytes on 64-bit systems, as it no longer pads a flag before every table. Set `enabled` after assigning a whole table, or inside its initializer, as in `tables.gain = {.segments = …, .enabled = true}`: assigning a table without it disables it again. Positional initialization of `Table` breaks, as `enabled` comes before `loops`.
+- **`synthConfigure` and `blockRendererReconfigure` may throw** ([#66](https://github.com/ec36339/glirps/issues/66)): they are no longer `noexcept`. When an oversampling factor above the one the synth or renderer was created with needs memory that cannot be allocated, they throw `std::bad_alloc` instead of terminating the program. The synth or renderer may then only be configured again or destroyed.
+
+### Behavior changes
+
+- **Result structs** ([#66](https://github.com/ec36339/glirps/issues/66)): the members of `CreateResult`, `StartResult` and `BlockRendererCreateResult` are value-initialized, so a default-initialized result holds a null handle and the first error enumerator instead of indeterminate values. They stay trivially copyable aggregates.
+
+### Fixes
+
+- **Strict warnings** ([#66](https://github.com/ec36339/glirps/issues/66)): the public headers, and the library sources that `FetchContent` builds with the flags of the consumer, compile without warnings under `-Wall -Wextra`, so a consumer can build with `-Werror`. Before, `glirps_handles.hpp` warned about unused parameters in release builds, and the sources about missing designated initializers.
+
+## [0.2.1] - 2026-12-08
+
+### Highlights
+
+This release fixes a major timing bug in glirps-js ([#87](https://github.com/ec36339/glirps/issues/87)). Each sound counted its 20 ms ticks from its own start, and it started at the block of 64 samples nearest its start time. Sounds started at different times therefore ticked at different moments. A live control sent to several sounds reached each of them at a different time, and at 44.1 kHz a sound could start off the 20 ms grid. Now all sounds of a synth tick together on one grid of base ticks at 50 Hz. The C++ library is not affected: there, the application decides when each sound starts, and the onset delay lets it start sounds on the grid.
+
+The fix changes timing and can break music written for earlier versions. A start or a stop now waits for the next base tick, up to 20 ms. Cues less than 20 ms apart can fall on the same tick. Intervals that are not multiples of 20 ms come out uneven: cues 30 ms apart alternate between 20 and 40 ms. Sounds that respond to input can also start up to 20 ms later.
+
+Two new options give you control over this. The synth option `controlAlignment` decides where sounds land on the grid:
+
+- `'baseTick'`, the default, updates all sounds together once per 50 Hz frame, like a C64 music player.
+- `'none'` is the workaround for music written for earlier versions. A sound starts and stops in the first block of 64 samples at or after its time, at most 1.5 ms later, so it plays almost as before.
+- `'tick'` lies in between: a sound starts on the next effective tick of its tick multiplier.
+
+The start option `immediate` starts one sound in the block that holds its start time instead of on the next tick. This can make it up to 20 ms sooner. The sound then rejoins the grid. It suits sounds that must respond at once, such as some sound effects or a live instrument:
+
+```ts
+document.addEventListener('keydown', () => synth.start(lead, { immediate: true }));
+```
+
+Testing the new grid uncovered two older bugs ([#88](https://github.com/ec36339/glirps/issues/88), [#99](https://github.com/ec36339/glirps/issues/99)). At high tick multipliers, live envelope changes and short gate pulses could be lost. On the new grid, which ones were lost depended on when a sound started, so this release fixes both. Now none are lost, whenever a sound starts.
+
+GLIRPS was built for sound effects, not music, but it can play music, and these changes make that easier. Experimentation is encouraged.
+
+### Getting GLIRPS
+
+For the browser, `glirps-js-0.2.1.zip`, attached to this release, holds what a web page needs; see its `README.md` or [`extras/js`](https://github.com/ec36339/glirps/blob/v0.2.1/extras/js/README.md). The TypeScript API may still change, and no compatibility is promised.
+
+The C++ library is used from source, as before: with `FetchContent` and `GIT_TAG v0.2.1`, or as an installed package. `find_package(glirps 0.2 …)` finds this release. There are no API or ABI changes from 0.2.0, but see the behavior changes in parameter blocks and log messages below.
+
+To learn it, see the [tutorial](https://github.com/ec36339/glirps/blob/v0.2.1/docs/tutorial.md), and the [online API reference and guides](https://ec36339.github.io/glirps/), which follow the `develop` branch.
+
+### New features
+
+- **Control alignment** ([#100](https://github.com/ec36339/glirps/issues/100)): `CreateOptions.controlAlignment` chooses where each sound's ticks lie: `'baseTick'` (the default: one global grid for all sounds), `'tick'` (each sound on the global grid of its own tick multiplier) or `'none'` (sounds start and stop in the first block of 64 samples at or after their time, and tick from their own start). `Synth.controlAlignment` reports it. See the README's "Timing" for when to use each.
+- **Immediate starts** ([#98](https://github.com/ec36339/glirps/issues/98)): `StartOptions.immediate` starts a sound in the block of 64 samples that holds its start time instead of on its first tick, up to 20 ms earlier, 10 ms on average. Its first base tick is cut short, and from then on it ticks on the grid like any other sound. It is meant for single sounds where latency is noticeable, such as a live instrument or a game's sound effects. It has no effect with `'none'`.
+
+### Behavior changes
+
+- **Start and stop times in the browser** ([#87](https://github.com/ec36339/glirps/issues/87)): with the default alignment, a start or a stop takes effect on the first base tick of the synth's grid at or after its time, so it can be heard up to 20 ms later than before. Use `controlAlignment: 'none'` to start and stop sounds almost as in 0.2.0, or `immediate` for single starts.
+- **Live controls and gate changes in the browser** ([#87](https://github.com/ec36339/glirps/issues/87)): as before, a sound hears them on its next base tick, up to 20 ms later. With the default alignment, that is now a tick of the shared grid, so all sounds hear a change at the same time. With `'tick'` and `'none'`, each sound hears it on its own base tick; with `'none'`, as in 0.2.0.
+- **Stops in the browser** ([#87](https://github.com/ec36339/glirps/issues/87)): with the default alignment, a stop of a sound that has been heard takes effect on the first base tick at or after its time. Its sound slot is free at once. With `'none'`, a stop takes effect at once, as in 0.2.0.
+- **Live envelope changes in parameter blocks** ([#99](https://github.com/ec36339/glirps/issues/99)): `synthEvaluateTick` now sets `VoiceParameters::has_envelope` on every block of the base tick after a live envelope change, not on the first block only. Setting the envelope a voice already has changes nothing, so consumers that apply every block see no difference. Consumers that apply only the last block due in a sub-block no longer lose the change. Golden hashes are unchanged.
+- **High tick multipliers in the browser** ([#88](https://github.com/ec36339/glirps/issues/88)): above `floor(sampleRate / 3200)` (13 at 44.1 kHz, 15 at 48 kHz), every block due in a block of 64 samples is applied in order. A value still changes at most once per block, but no envelope change or gate pulse is lost.
+- **Log messages** ([#65](https://github.com/ec36339/glirps/issues/65)): a log message that cannot be formatted is reported with a fixed prefix and its format string.
+
+### Known issues
+
+- With sustain 0, releasing a note cuts it off. The release should run at a fixed rate from the current level ([#74](https://github.com/ec36339/glirps/issues/74)).
+- Changing the sustain level live jumps to the new level instead of moving to it ([#75](https://github.com/ec36339/glirps/issues/75)).
+- Under the default grit profile, live gain moves in 4-bit steps; the docs do not say so yet ([#90](https://github.com/ec36339/glirps/issues/90)).
+- The browser API does not yet say when the synth first rendered, so a caller cannot align their own 20 ms grid with the synth's.
+
+## [0.2.0] - 2026-12-06
+
+### Highlights
+
+- **Live controls**: a playing sound can change voice by voice, without restarting: each voice's pitch, pulse width, gain, waveform, filter routing, gate, envelope, ring modulation and hard sync, and the shared filter's resonance and modes.
+- **Bus Routing and Panning in the Browser**: a synth can have up to 16 mono output buses, and each sound starts on one of them. Each bus is a Web Audio node, so sounds can be panned, processed apart, or placed in 3D space with the browser's own components, such as `PannerNode`.
+- **More accurate sound**: envelopes, noise and output level are more precise, fixing all five known issues of 0.1.1. Voices can bypass the filter, and new optional settings reproduce more of the reference chip's quirks.
+
+### Getting GLIRPS
+
+For the browser, `glirps-js-0.2.0.zip`, attached to this release, holds what a web page needs; see its `README.md` or [`extras/js`](https://github.com/ec36339/glirps/blob/v0.2.0/extras/js/README.md). The TypeScript API may still change, and no compatibility is promised.
+
+The C++ library is used from source, as before: with `FetchContent` and `GIT_TAG v0.2.0`, or as an installed package. Ask for version 0.2: an installed package accepts only the same minor version, so `find_package(glirps 0.1 …)` does not find this release.
+
+To learn it, see the [tutorial](https://github.com/ec36339/glirps/blob/v0.2.0/docs/tutorial.md), and the [online API reference and guides](https://ec36339.github.io/glirps/), which follow the `develop` branch.
+
+### Breaking changes
+
+- **C++ binary interface:** `ControlParams` grows from 20 to 204 bytes, and `VoiceProgram` and `VoiceParameters` gain members. Rebuild everything that uses GLIRPS. The new members come last and have defaults, so designated initializers still compile; structured bindings of these structs do not ([#41](https://github.com/ec36339/glirps/issues/41), [#60](https://github.com/ec36339/glirps/issues/60), [#68](https://github.com/ec36339/glirps/issues/68)).
+- **TypeScript types:** `Gate` and `Loop` now accept the time under either name, so reading `gate.releaseTick` or `loop.fromTick` gives `number | undefined`. Read the new names, or check for both ([#59](https://github.com/ec36339/glirps/issues/59)).
+
+### New features
+
+- **Per-voice filter routing** ([#41](https://github.com/ec36339/glirps/issues/41)): `VoiceProgram::bypass_filter` (TypeScript `Voice.bypassFilter`) sends a voice around the shared filter, so a filtered bass can play under an unfiltered lead within one sound.
+- **Live per-voice controls** ([#60](https://github.com/ec36339/glirps/issues/60), [#62](https://github.com/ec36339/glirps/issues/62), [#68](https://github.com/ec36339/glirps/issues/68)): `ControlParams::voices` (TypeScript `Controls.voices`) holds a `VoiceControl` per voice: pitch and pulse width offsets, a gain multiplier, a waveform, filter routing, a per-voice gate, attack, decay, sustain and release, and ring modulation and hard sync on or off. Each resets to the authored value on its own. The shared filter also gets live `resonance_q` and `filter_modes`. In TypeScript, see `resetVoiceControls` and the README's "Live controls".
+- **Output buses in the browser** ([#64](https://github.com/ec36339/glirps/issues/64)): `CreateOptions.buses` (1 to 16) gives a synth several mono outputs, and `StartOptions.bus` picks one per sound. Each `Synth.bus(i)` is a `GainNode` to connect anywhere, for example to a `StereoPannerNode`. `synth.output` is bus 0, so existing code is unchanged.
+- **SID ADSR delay bug** ([#61](https://github.com/ec36339/glirps/issues/61)): the grit setting `enable_sid_adsr_delay_bug` (`grit.enableSidAdsrDelayBug`) reproduces the reference chip's ADSR delay bug, where a gate change can hold a voice's level for up to about 33 ms. Off by default.
+- **SID sustain without a rise** ([#68](https://github.com/ec36339/glirps/issues/68)): the grit setting `enable_sid_sustain_no_rise` (`grit.enableSidSustainNoRise`) makes a live raised sustain behave as on the chip: the level keeps falling until the next gate cycle. Off by default.
+- **Golden render checks** ([#55](https://github.com/ec36339/glirps/issues/55)): set `GLIRPS_BUILD_GOLDEN` and link `glirps::golden` to check that a build with your own compiler settings renders the golden cases as CI does. See [Golden render checks](https://github.com/ec36339/glirps/blob/v0.2.0/docs/golden-checks.md).
+- **Times in whole subticks** ([#59](https://github.com/ec36339/glirps/issues/59)): TypeScript sound programs can give times in whole subticks, as in C++: `gate.releaseSubtick`, `startSubtick`, `intervalSubticks`, and `loop.fromSubtick`. To convert, multiply by 16, or write `n * subticksPerBaseTick`.
+- A [TypeScript API reference](https://ec36339.github.io/glirps/) is published ([#47](https://github.com/ec36339/glirps/issues/47)).
+
+TypeScript sound programs that use the new grit settings are format version 2 (`enableSidAdsrDelayBug`) or 3 (`enableSidSustainNoRise`). Older programs still load.
+
+### Behavior changes
+
+Rendered output changes, so recorded hashes of your own renders may no longer match:
+
+- **Output level** ([#53](https://github.com/ec36339/glirps/issues/53), fixes [#36](https://github.com/ec36339/glirps/issues/36)): a value on a grit step stays on it. With the default grit profile, full output gain is no longer one step low, so most sounds are about 0.63 dB louder.
+- **Envelope precision** ([#53](https://github.com/ec36339/glirps/issues/53), fixes [#24](https://github.com/ec36339/glirps/issues/24)): attack, decay and release follow their curves over the documented durations, and long decays and releases no longer stall. Output differs slightly; a release can end one tick later.
+- **Noise seed** ([#57](https://github.com/ec36339/glirps/issues/57), fixes [#25](https://github.com/ec36339/glirps/issues/25)): noise depends on the whole 64-bit seed, so noise changes for every seed. Seeds such as 0 and 1 no longer give identical noise.
+- **Noise at high pitch** ([#57](https://github.com/ec36339/glirps/issues/57), fixes [#15](https://github.com/ec36339/glirps/issues/15)): the noise register shifts once for every clock edge. Noise changes above a 32nd of the sample rate times the oversampling factor: in the browser's default 4x at 48 kHz, above 6000 Hz. At the C++ default of 16x, nothing the synth plays changes.
+- **Envelope rate presets** ([#61](https://github.com/ec36339/glirps/issues/61), fixes [#16](https://github.com/ec36339/glirps/issues/16)): `blockRendererSetVoiceEnvelope` rate indices 1 to 14 now give the reference chip's datasheet durations. For example, index 1's attack goes from 3.48 ms to 8 ms, and index 8's from 167 ms to 100 ms. Sound programs are not affected.
+- **Out-of-range routing sources** ([#56](https://github.com/ec36339/glirps/issues/56)): `blockRendererSetRingModSource` and `blockRendererSetHardSyncSource` turn the routing off for a source index past the last voice, instead of terminating the program later. The new constant `no_source_voice` names "no source".
+- **Initial controls** ([#60](https://github.com/ec36339/glirps/issues/60)): `synthStart` applies its initial controls, including `pitch_cents` and `cutoff_hz`, from the very first block.
+
+### Deprecations
+
+- In TypeScript, the times in base ticks (`releaseTick`, `startTick`, `intervalTicks`, `fromTick`) and the limits `tick`, `releaseTick` and `intervalTicks` still work, but are deprecated and will be removed in 1.0. A time given under both names is rejected ([#59](https://github.com/ec36339/glirps/issues/59)).
+
+### Known issues
+
+- With sustain 0, releasing a note cuts it off. The release should run at a fixed rate from the current level ([#74](https://github.com/ec36339/glirps/issues/74)).
+- Changing the sustain level live jumps to the new level instead of moving to it ([#75](https://github.com/ec36339/glirps/issues/75)).
+- In the browser, sounds do not share one control grid ([#87](https://github.com/ec36339/glirps/issues/87)), and at high tick multipliers a tick can be lost ([#88](https://github.com/ec36339/glirps/issues/88)).
+- Under the default grit profile, live gain moves in 4-bit steps; the docs do not say so yet ([#90](https://github.com/ec36339/glirps/issues/90)).
+
+## [0.1.1] - 2026-11-29
+
+### Highlights
+
+GLIRPS now runs in the browser, with a TypeScript API and a ready-to-use package. The synth handles problem values more safely, including very low sustain levels that could keep a release from completing. A new tutorial and an online API reference make GLIRPS easier to learn.
+
+### Getting GLIRPS
+
+For the browser, `glirps-js-0.1.1.zip`, attached to this release, holds what a web page needs; see its `README.md` or [`extras/js`](https://github.com/ec36339/glirps/blob/v0.1.1/extras/js/README.md). The TypeScript API may still change, and no compatibility is promised.
+
+The C++ library is used from source, as before: with `FetchContent` and `GIT_TAG v0.1.1`, or as an installed package. The code of its public headers is unchanged since 0.1.0.
+
+To learn it, see the [tutorial](https://github.com/ec36339/glirps/blob/v0.1.1/docs/tutorial.md), and the [online API reference and guides](https://ec36339.github.io/glirps/), which follow the `develop` branch.
+
+### Behavior changes
+
+- **Low sustain levels** ([#23](https://github.com/ec36339/glirps/issues/23)): a sustain level of 0.001 (-60 dB) or less now counts as 0. This fixes releases that got louder or never completed at such levels. A held note at such a level now decays to silence, and a note released during the attack or the decay is cut off. This applies to the synth and the block renderer.
+- **Out-of-range sound program values** in the synth ([#38](https://github.com/ec36339/glirps/issues/38)):
+  - Envelope times, sustain levels, and saturation outside their ranges now sound as the nearest end of the range, also where the output was bounded before. For example, a release of 30 s becomes 24 s.
+  - The base pitch and cutoff of a starting sound now have the same limits as later. NaN becomes the lower end of a range, and an unknown waveform becomes pulse.
+  - A null `voices` list with a voice count is rejected with `StartError::invalid_program`. A null `scale` with a count counts as empty.
+  - Pitch variation can no longer overflow an integer.
+
+  Direct block renderer calls and `synthApplyBlock` are not changed by this. Clamped values can still give output far above full scale.
+
+### Known issues
+
+- Long envelope decay and release times can be inaccurate or never finish, also within the documented ranges ([#24](https://github.com/ec36339/glirps/issues/24)).
+- With the default grit profile, full output gain is one step low, about 0.6 dB ([#36](https://github.com/ec36339/glirps/issues/36)).
+- Noise uses only 23 bits of the seed, so different seeds, such as 0 and 1, can give identical noise ([#25](https://github.com/ec36339/glirps/issues/25)).
+- At high pitch and an oversampling factor below the default, noise can shift less often than it should ([#15](https://github.com/ec36339/glirps/issues/15)).
+- Most of the envelope rate presets, used by the block renderer's rate index inputs, differ from the reference chip's timings ([#16](https://github.com/ec36339/glirps/issues/16)).
+
+[Unreleased]: https://github.com/ec36339/glirps/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ec36339/glirps/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/ec36339/glirps/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/ec36339/glirps/compare/v0.1.0...v0.1.1

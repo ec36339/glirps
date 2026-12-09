@@ -126,7 +126,8 @@ jobs:
         run: bash .github/scripts/check-core-package.sh out/build/linux-package out/install/linux-package
 
   # Other projects can use the library through FetchContent and as an installed
-  # package.
+  # package. They build with strict warnings as errors, as a consumer may, and
+  # FetchContent builds the library with the same flags.
   consumers:
     name: Consumers
     if: github.event.action != 'edited' || github.event.changes.base
@@ -134,7 +135,7 @@ jobs:
     env:
       CONSUMER_ARGS: >-
         -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-22
-        -DCMAKE_CXX_FLAGS=-stdlib=libc++
+      CONSUMER_CXX_FLAGS: -stdlib=libc++ -Wall -Wextra -Werror
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -143,6 +144,7 @@ jobs:
       - name: Build and run the FetchContent consumer
         run: |
           cmake -S tests/consumers/fetch_content -B out/consumers/fetch_content $CONSUMER_ARGS \
+            -DCMAKE_CXX_FLAGS="$CONSUMER_CXX_FLAGS" \
             -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++abi"
           cmake --build out/consumers/fetch_content
           out/consumers/fetch_content/consumer
@@ -152,6 +154,7 @@ jobs:
       - name: Build and run the golden consumer
         run: |
           cmake -S tests/consumers/golden -B out/consumers/golden $CONSUMER_ARGS \
+            -DCMAKE_CXX_FLAGS="$CONSUMER_CXX_FLAGS" \
             -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++abi"
           cmake --build out/consumers/golden
           out/consumers/golden/golden_parity
@@ -164,6 +167,7 @@ jobs:
       - name: Build and run the find_package consumer
         run: |
           cmake -S tests/consumers/find_package -B out/consumers/find_package $CONSUMER_ARGS \
+            -DCMAKE_CXX_FLAGS="$CONSUMER_CXX_FLAGS" \
             -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++abi" \
             -DCMAKE_PREFIX_PATH="$PWD/out/install/linux-package"
           cmake --build out/consumers/find_package
@@ -326,8 +330,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
         run: bash .github/scripts/check-format.sh "$BASE_SHA"
 
-  # clang-tidy on every native C++ source file. Findings are reported and do not
-  # fail the job. The `javascript` job checks the sources of the binding.
+  # clang-tidy on every native C++ source file. Any finding fails the job. The
+  # `javascript` job checks the sources of the binding in the same way.
   tidy:
     name: Static analysis
     if: github.event.action != 'edited' || github.event.changes.base

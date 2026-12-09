@@ -50,9 +50,9 @@ namespace glirps
 	struct CreateResult final
 	{
 		/// The created handle on success; null on failure.
-		SynthHandle synth;
+		SynthHandle synth{};
 		/// The reason for failure. Meaningful only when the result is falsy.
-		CreateError error;
+		CreateError error{};
 
 		/// Returns true on success.
 		[[nodiscard]] explicit operator bool() const noexcept { return synth != nullptr; }
@@ -64,9 +64,9 @@ namespace glirps
 	struct StartResult final
 	{
 		/// The started instance on success; a null handle on failure.
-		ChipInstanceHandle instance;
+		ChipInstanceHandle instance{};
 		/// The reason for failure. Meaningful only when the result is falsy.
-		StartError error;
+		StartError error{};
 
 		/// Returns true on success.
 		[[nodiscard]] explicit operator bool() const noexcept { return !instance.isNull(); }
@@ -161,11 +161,11 @@ namespace glirps
 	///   filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
 	/// @pre No other call on `synth` is in progress, including calls from the render side such as @ref synthRender.
 	/// @post Every instance is expired, so @ref synthIsComplete reports true for it.
-	/// @warning An oversampling factor above `default_oversampling_factor` can allocate; if allocation fails, the
-	///   program terminates.
+	/// @throws std::bad_alloc An oversampling factor above `default_oversampling_factor` can allocate, and a failed
+	///   allocation throws. `synth` may then only be configured again or destroyed.
 	/// @threading Called from the control side. May block in the memory allocator.
 	/// @ingroup synth
-	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept;
+	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor);
 
 	/// Sets the grit scale.
 	/// @param synth The synth to update.

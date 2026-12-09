@@ -486,23 +486,23 @@ namespace glirps::impl
 		{
 			const std::uint32_t multiplier = program.grit.tick_multiplier;
 			const FilterTables& filter = program.filter.tables;
-			if (filter.has_cutoff && isInvalidTable(filter.cutoff, true, multiplier))
+			if (filter.cutoff.enabled && isInvalidTable(filter.cutoff, true, multiplier))
 				return true;
-			if (filter.has_resonance && isInvalidTable(filter.resonance, true, multiplier))
+			if (filter.resonance.enabled && isInvalidTable(filter.resonance, true, multiplier))
 				return true;
 			for (const VoiceProgram& voice : std::span<const VoiceProgram>(program.voices, program.voice_count))
 			{
 				const VoiceTables& tables = voice.tables;
-				if (tables.has_pulse_width && tables.has_pulse_width_delta)
+				if (tables.pulse_width.enabled && tables.pulse_width_delta.enabled)
 					return true;
-				if ((tables.has_waveform && isInvalidTable(tables.waveform, false, multiplier))
-					|| (tables.has_arpeggio && isInvalidTable(tables.arpeggio, false, multiplier))
-					|| (tables.has_pitch_slide && isInvalidTable(tables.pitch_slide, false, multiplier))
-					|| (tables.has_pitch_offset && isInvalidTable(tables.pitch_offset, true, multiplier))
-					|| (tables.has_pulse_width_delta && isInvalidTable(tables.pulse_width_delta, false, multiplier))
-					|| (tables.has_pulse_width && isInvalidTable(tables.pulse_width, true, multiplier))
-					|| (tables.has_gain && isInvalidTable(tables.gain, true, multiplier))
-					|| (tables.has_gate && isInvalidTable(tables.gate, false, multiplier)))
+				if ((tables.waveform.enabled && isInvalidTable(tables.waveform, false, multiplier))
+					|| (tables.arpeggio.enabled && isInvalidTable(tables.arpeggio, false, multiplier))
+					|| (tables.pitch_slide.enabled && isInvalidTable(tables.pitch_slide, false, multiplier))
+					|| (tables.pitch_offset.enabled && isInvalidTable(tables.pitch_offset, true, multiplier))
+					|| (tables.pulse_width_delta.enabled && isInvalidTable(tables.pulse_width_delta, false, multiplier))
+					|| (tables.pulse_width.enabled && isInvalidTable(tables.pulse_width, true, multiplier))
+					|| (tables.gain.enabled && isInvalidTable(tables.gain, true, multiplier))
+					|| (tables.gate.enabled && isInvalidTable(tables.gate, false, multiplier)))
 					return true;
 			}
 			return false;
@@ -604,7 +604,7 @@ namespace glirps::impl
 		{
 			// Before a table's first segment, on any pass, its parameter
 			// takes the base value, as for an absent table.
-			if (filter.tables.has_cutoff)
+			if (filter.tables.cutoff.enabled)
 			{
 				filter_state.cutoff_current = evaluateTable(filter.tables.cutoff,
 					time,
@@ -612,7 +612,7 @@ namespace glirps::impl
 					tableSeed(instance_table_seed, 0, TableSlot::cutoff))
 												  .value_or(filter.cutoff_hz);
 			}
-			if (filter.tables.has_resonance)
+			if (filter.tables.resonance.enabled)
 			{
 				filter_state.resonance_current = evaluateTable(filter.tables.resonance,
 					time,
@@ -670,11 +670,11 @@ namespace glirps::impl
 					clock.multiplier,
 					tableSeed(clock.instance_table_seed, clock.voice_index + 1, slot));
 			};
-			if (tables.has_waveform)
+			if (tables.waveform.enabled)
 				state.waveform_current = evaluate(tables.waveform, TableSlot::waveform).value_or(voice.waveform);
-			if (tables.has_arpeggio)
+			if (tables.arpeggio.enabled)
 				state.arpeggio_offset = evaluate(tables.arpeggio, TableSlot::arpeggio).value_or(0);
-			if (tables.has_pitch_slide)
+			if (tables.pitch_slide.enabled)
 			{
 				if (const auto value = evaluate(tables.pitch_slide, TableSlot::pitch_slide))
 				{
@@ -684,10 +684,10 @@ namespace glirps::impl
 						std::numeric_limits<float>::infinity());
 				}
 			}
-			if (tables.has_pitch_offset)
+			if (tables.pitch_offset.enabled)
 				state.pitch_offset_cents
 					= evaluate(tables.pitch_offset, TableSlot::pitch_offset).value_or(0.0f) * cents_per_semitone;
-			if (tables.has_pulse_width_delta)
+			if (tables.pulse_width_delta.enabled)
 			{
 				if (const auto value = evaluate(tables.pulse_width_delta, TableSlot::pulse_width_delta))
 				{
@@ -697,12 +697,12 @@ namespace glirps::impl
 						pulse_width_ceiling);
 				}
 			}
-			if (tables.has_pulse_width)
+			if (tables.pulse_width.enabled)
 				state.pulse_width_current
 					= evaluate(tables.pulse_width, TableSlot::pulse_width).value_or(voice.pulse_width);
-			if (tables.has_gain)
+			if (tables.gain.enabled)
 				state.gain_current = evaluate(tables.gain, TableSlot::gain).value_or(voice.gain);
-			if (tables.has_gate)
+			if (tables.gate.enabled)
 				state.gate_on = evaluate(tables.gate, TableSlot::gate).value_or(true);
 		}
 
@@ -910,19 +910,19 @@ namespace glirps::impl
 				const std::array<bool, 4> changed{attack.update(changes(VoiceControlFlag::attack_seconds,
 													  attack_seconds_floor,
 													  attack_seconds_ceiling,
-													  control.attack_seconds)),
+													  control.envelope.attack_seconds)),
 					decay.update(changes(VoiceControlFlag::decay_seconds,
 						fall_seconds_floor,
 						fall_seconds_ceiling,
-						control.decay_seconds)),
+						control.envelope.decay_seconds)),
 					sustain.update(changes(VoiceControlFlag::sustain_level,
 						sustain_level_floor,
 						sustain_level_ceiling,
-						control.sustain_level)),
+						control.envelope.sustain_level)),
 					release.update(changes(VoiceControlFlag::release_seconds,
 						fall_seconds_floor,
 						fall_seconds_ceiling,
-						control.release_seconds))};
+						control.envelope.release_seconds))};
 				if (std::ranges::any_of(changed, [](bool field_changed) { return field_changed; }))
 					envelope_dirty = true;
 			}
@@ -1078,6 +1078,9 @@ namespace glirps::impl
 			// `reset_flags` is restored instead, even if also flagged; `start`
 			// passes false, as a fresh instance is already in its authored
 			// state. Requires `program`.
+			// Every voice index is below the voice count of `program`, which `start`
+			// keeps within `max_voices_per_instance`, so `at()` cannot fail.
+			// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 			void applyControlParams(const ControlParams& params, bool honour_resets) noexcept
 			{
 				const std::uint32_t resets = honour_resets ? params.reset_flags : 0;
@@ -1219,6 +1222,8 @@ namespace glirps::impl
 		// matching generation. Equality alone implies claimed, since only
 		// odd values are ever minted as a handle's generation. Control
 		// side.
+		// `at()` runs only after the slot is checked against the size.
+		// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 		[[nodiscard]] bool isLive(ChipInstanceHandle instance) const noexcept
 		{
 			if (instance.isNull())
@@ -1237,12 +1242,9 @@ namespace glirps::impl
 
 	Synth::~Synth() = default;
 
-	void Synth::configure(std::uint32_t sample_rate_hz) noexcept
-	{
-		configure(sample_rate_hz, default_oversampling_factor);
-	}
+	void Synth::configure(std::uint32_t sample_rate_hz) { configure(sample_rate_hz, default_oversampling_factor); }
 
-	void Synth::configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept
+	void Synth::configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor)
 	{
 		// Discards every instance. Writing render-owned state here is safe
 		// only because the consumer stops `render` first.
@@ -1273,6 +1275,10 @@ namespace glirps::impl
 
 	void Synth::setMixer(Mixer& mixer) noexcept { impl_->mixer = &mixer; }
 
+	// Every slot index is below the size of the slot arrays, which all have
+	// one size, and every voice index is below the voice count that the checks
+	// at the top accept, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	std::expected<ChipInstanceHandle, StartError> Synth::start(const SoundProgram& program,
 		std::uint64_t instance_seed,
 		std::uint32_t onset_delay_base_ticks,
@@ -1433,6 +1439,8 @@ namespace glirps::impl
 		return ChipInstanceHandle(static_cast<std::uint32_t>(free_index), new_generation);
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	bool Synth::isComplete(ChipInstanceHandle instance) const noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1440,6 +1448,8 @@ namespace glirps::impl
 		return impl_->slot_states.at(instance.getSlot().get()).completed_generation.load() == instance.getGeneration();
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::release(ChipInstanceHandle instance) noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1463,6 +1473,8 @@ namespace glirps::impl
 		// mid-flight on.
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::setGate(ChipInstanceHandle instance, bool gate_on) noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1475,6 +1487,8 @@ namespace glirps::impl
 		control.gate_held = gate_on;
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::updateControlParams(ChipInstanceHandle instance, ControlParams params) noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1482,6 +1496,8 @@ namespace glirps::impl
 		impl_->control_slots.at(instance.getSlot().get()).applyControlParams(params, true);
 	}
 
+	// `isLive` has checked the slot of `instance`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	std::uint32_t Synth::getBlocksPerBaseTick(ChipInstanceHandle instance) const noexcept
 	{
 		if (!impl_->isLive(instance))
@@ -1489,6 +1505,9 @@ namespace glirps::impl
 		return impl_->control_slots.at(instance.getSlot().get()).program->grit.tick_multiplier;
 	}
 
+	// `isLive` has checked the slot of `instance`, and every voice index is
+	// below the voice count that `start` accepted, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	std::uint32_t Synth::evaluateTick(ChipInstanceHandle instance,
 		std::span<ParameterBlock> blocks,
 		std::span<TickSubBlockSpan> sub_block_spans) noexcept
@@ -1662,6 +1681,8 @@ namespace glirps::impl
 		return mixer.getChannelCount();
 	}
 
+	// `isLive` has checked the slot of `block.target`, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::applyBlock(const ParameterBlock& block) noexcept
 	{
 		if (!impl_->isLive(block.target))
@@ -1676,6 +1697,9 @@ namespace glirps::impl
 		}
 	}
 
+	// Every slot index is below the size of the slot arrays, which all have
+	// one size, so `at()` cannot fail.
+	// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 	void Synth::render(std::span<float> output) noexcept
 	{
 		const DenormalGuard guard;

@@ -1,5 +1,7 @@
 # Makes a draft of a release: started by hand, on `develop`. It builds and tests
-# the commit, and attaches the JavaScript package to the draft. It creates no
+# the commit, and attaches the JavaScript package to the draft. The notes are
+# the section of the version in `CHANGELOG.md`, followed by the list of pull
+# requests that GitHub generates. It creates no
 # tag: publishing the draft on GitHub does, on the commit that was built.
 name: Release
 
@@ -109,12 +111,17 @@ jobs:
       - name: Check that the version is unused
         run: bash .github/scripts/check-release.sh unused "$VERSION"
 
+      - name: Take the notes from the changelog
+        run: bash .github/scripts/changelog-section.sh "$VERSION" >"$RUNNER_TEMP/notes.md"
+
       # `--target` is the commit itself, so the tag that publishing creates is
-      # on it even if `develop` has moved on.
+      # on it even if `develop` has moved on. GitHub adds its generated notes
+      # after the ones from the changelog.
       - name: Create the draft
         env:
           PACKAGE: ${{ runner.temp }}/package/glirps-js-${{ inputs.version }}.zip
         run: |
           url=$(gh release create "v$VERSION" "$PACKAGE" "$PACKAGE.sha256" \
-            --draft --target "$GITHUB_SHA" --title "GLIRPS $VERSION" --generate-notes)
+            --draft --target "$GITHUB_SHA" --title "GLIRPS $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes)
           echo "The draft: $url" >>"$GITHUB_STEP_SUMMARY"

@@ -3,11 +3,13 @@
 /// @file
 /// Reasons a sound can fail to start.
 
+#include <cstdint>
+
 namespace glirps
 {
 	/// Why `synthStart` could not begin a sound. Trivially copyable and
 	/// carrying no diagnostic payload.
-	enum class StartError
+	enum class StartError : std::uint8_t
 	{
 		/// No chip instance slot is free. Expected and recoverable.
 		chip_instances_exhausted,

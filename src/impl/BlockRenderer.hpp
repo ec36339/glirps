@@ -50,8 +50,8 @@ namespace glirps::impl
 		BlockRenderer& operator=(BlockRenderer&&) = delete;
 
 		// Recomputes every rate-dependent constant for `sample_rate_hz` and
-		// `oversampling_factor`.
-		void reconfigure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor) noexcept;
+		// `oversampling_factor`. A failed allocation throws `std::bad_alloc`.
+		void reconfigure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor);
 
 		// Resets for slot reuse.
 		void resetState() noexcept;

@@ -8,7 +8,7 @@
 namespace glirps
 {
 	/// How a value is mapped onto its quantization step.
-	enum class SteppingMode
+	enum class SteppingMode : std::uint8_t
 	{
 		/// Drops the low bits. Reference-hardware behavior.
 		truncate,

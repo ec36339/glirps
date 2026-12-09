@@ -69,13 +69,13 @@ namespace glirps_js
 				if ((change.flags & glirps::VoiceControlFlag::gate) != 0)
 					voice.gate = change.gate;
 				if ((change.flags & glirps::VoiceControlFlag::attack_seconds) != 0)
-					voice.attack_seconds = change.attack_seconds;
+					voice.envelope.attack_seconds = change.envelope.attack_seconds;
 				if ((change.flags & glirps::VoiceControlFlag::decay_seconds) != 0)
-					voice.decay_seconds = change.decay_seconds;
+					voice.envelope.decay_seconds = change.envelope.decay_seconds;
 				if ((change.flags & glirps::VoiceControlFlag::sustain_level) != 0)
-					voice.sustain_level = change.sustain_level;
+					voice.envelope.sustain_level = change.envelope.sustain_level;
 				if ((change.flags & glirps::VoiceControlFlag::release_seconds) != 0)
-					voice.release_seconds = change.release_seconds;
+					voice.envelope.release_seconds = change.envelope.release_seconds;
 				if ((change.flags & glirps::VoiceControlFlag::ring_mod) != 0)
 					voice.ring_mod = change.ring_mod;
 				if ((change.flags & glirps::VoiceControlFlag::hard_sync) != 0)

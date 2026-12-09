@@ -237,7 +237,7 @@ The voice's gate is a control too:
 
 The envelope can be changed live, without a retrigger:
 
-- **`attack_seconds`**, **`decay_seconds`**, **`sustain_level`** and **`release_seconds`** replace the voice's authored `EnvelopeSpec` values until a reset. They are clamped to the same ranges as authored ones, and a non-finite value is ignored. The envelope keeps its phase and level, so a voice in its attack goes on at the new rate. Raising the sustain level is explained in [gain and the envelope](#gain-and-the-envelope). A voice's envelope is changed from the first block after the call. Every block of that base tick carries all four values, see [parameter blocks](parameter-blocks.md).
+- **`envelope`** is an `EnvelopeSpec`. Its members `attack_seconds`, `decay_seconds`, `sustain_level` and `release_seconds` each have their own flag, and replace the voice's authored values until a reset. They are clamped to the same ranges as authored ones, and a non-finite value is ignored. The envelope keeps its phase and level, so a voice in its attack goes on at the new rate. Raising the sustain level is explained in [gain and the envelope](#gain-and-the-envelope). A voice's envelope is changed from the first block after the call. Every block of that base tick carries all four values, see [parameter blocks](parameter-blocks.md).
 
 The routing can be switched live, without a retrigger:
 

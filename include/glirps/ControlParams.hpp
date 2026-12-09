@@ -4,6 +4,7 @@
 /// External control flags and parameters for a playing instance.
 
 #include "Array.hpp"
+#include "EnvelopeSpec.hpp"
 #include "FilterMode.hpp"
 #include "Waveform.hpp"
 #include "constants.hpp"
@@ -44,17 +45,17 @@ namespace glirps
 		/// `gate` is applied: gates this voice, ANDed with the instance gate
 		/// and the voice's `gate` table.
 		inline static constexpr std::uint32_t gate = 1U << 5;
-		/// `attack_seconds` is applied: replaces this voice's envelope attack
-		/// time.
+		/// `envelope.attack_seconds` is applied: replaces this voice's envelope
+		/// attack time.
 		inline static constexpr std::uint32_t attack_seconds = 1U << 6;
-		/// `decay_seconds` is applied: replaces this voice's envelope decay
-		/// time.
+		/// `envelope.decay_seconds` is applied: replaces this voice's envelope
+		/// decay time.
 		inline static constexpr std::uint32_t decay_seconds = 1U << 7;
-		/// `sustain_level` is applied: replaces this voice's envelope sustain
-		/// level.
+		/// `envelope.sustain_level` is applied: replaces this voice's envelope
+		/// sustain level.
 		inline static constexpr std::uint32_t sustain_level = 1U << 8;
-		/// `release_seconds` is applied: replaces this voice's envelope release
-		/// time.
+		/// `envelope.release_seconds` is applied: replaces this voice's envelope
+		/// release time.
 		inline static constexpr std::uint32_t release_seconds = 1U << 9;
 		/// `ring_mod` is applied: turns this voice's ring modulation on or off.
 		inline static constexpr std::uint32_t ring_mod = 1U << 10;
@@ -116,29 +117,17 @@ namespace glirps
 		/// source has none to turn on: true then has no effect. A reset
 		/// restores true, the authored state.
 		bool hard_sync = true;
-		/// Envelope attack time in seconds, replacing the authored
-		/// `EnvelopeSpec::attack_seconds` until a reset. Clamped to the range of
-		/// an authored value. The envelope keeps its phase and level: a voice in
-		/// its attack continues it at the new rate.
-		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
-		float attack_seconds = 0.002f;
-		/// Envelope decay time in seconds, replacing the authored
-		/// `EnvelopeSpec::decay_seconds` until a reset. Clamped to the range of
-		/// an authored value.
-		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
-		float decay_seconds = 0.006f;
-		/// Envelope sustain level, replacing the authored
-		/// `EnvelopeSpec::sustain_level` until a reset. Clamped to `[0, 1]`. A
-		/// voice in its sustain takes the new level from the next sample. In its
-		/// decay, or in its sustain when the level is raised, the level rises to
-		/// the new sustain, unless `GritProfile::enable_sid_sustain_no_rise` is
-		/// set.
-		float sustain_level = 1.0f;
-		/// Envelope release time in seconds, replacing the authored
-		/// `EnvelopeSpec::release_seconds` until a reset. Clamped to the range of
-		/// an authored value.
-		// NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers): a default value, named by its member.
-		float release_seconds = 0.006f;
+		/// Envelope override. Each member replaces the authored member of
+		/// `VoiceProgram::envelope` until a reset, under its own flag, such as
+		/// `VoiceControlFlag::attack_seconds`. The times are clamped to the range
+		/// of an authored value, and the sustain level to `[0, 1]`. The envelope
+		/// keeps its phase and level: a voice in its attack continues it at the
+		/// new rate. A voice in its sustain takes a new sustain level from the
+		/// next sample. In its decay, or in its sustain when the level is raised,
+		/// the level rises to the new sustain, unless
+		/// `GritProfile::enable_sid_sustain_no_rise` is set. The defaults are
+		/// those of `EnvelopeSpec`.
+		EnvelopeSpec envelope;
 	};
 
 	/// The flagged external-control aggregate both `synthStart` and

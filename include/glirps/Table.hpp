@@ -77,6 +77,9 @@ namespace glirps
 		const TableValue<Row>* values = nullptr;
 		/// Number of entries `values` points to.
 		std::uint32_t value_count = 0;
+		/// Whether the table is active. If false, the table is ignored, need not
+		/// be valid, and its parameter keeps its base value.
+		bool enabled = false;
 		/// `false` holds the last value once the last segment ends. `true`
 		/// wraps to `loop_start_subtick`.
 		bool loops = false;

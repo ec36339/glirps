@@ -33,9 +33,9 @@ namespace glirps
 	struct BlockRendererCreateResult final
 	{
 		/// The created handle on success; null on failure.
-		BlockRendererHandle renderer;
+		BlockRendererHandle renderer{};
 		/// The reason for failure. Meaningful only when the result is falsy.
-		BlockRendererCreateError error;
+		BlockRendererCreateError error{};
 
 		/// Returns true on success.
 		[[nodiscard]] explicit operator bool() const noexcept { return renderer != nullptr; }
@@ -94,12 +94,12 @@ namespace glirps
 	/// @param sample_rate_hz The output sample rate, in hertz.
 	/// @param oversampling_factor The internal oversampling factor, a positive integer. Oscillators, envelopes, and
 	///   filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
-	/// @warning An oversampling factor above the one given to @ref blockRendererCreate can allocate; if allocation
-	///   fails, the program terminates.
+	/// @throws std::bad_alloc An oversampling factor above the one given to @ref blockRendererCreate can allocate,
+	///   and a failed allocation throws. `renderer` may then only be reconfigured again or destroyed.
 	/// @ingroup blockRenderer
 	void blockRendererReconfigure(BlockRendererHandle renderer,
 		std::uint32_t sample_rate_hz,
-		std::uint32_t oversampling_factor) noexcept;
+		std::uint32_t oversampling_factor);
 
 	/// Deactivates every voice, turns every gate off, clears ring modulation and
 	/// hard sync, routes every voice through the filter again, and clears signal

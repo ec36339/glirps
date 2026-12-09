@@ -56,11 +56,11 @@ Each value of a numeric table is a range from which the library draws at random.
 	const ValueRange<std::int32_t> chord[] = {{0, 0}, {4, 4}, {7, 7}};
 	const Segment steps{.value_count = 3, .interval_subticks = subticks_per_base_tick};
 
-	voice.tables.has_arpeggio = true;
 	voice.tables.arpeggio = {.segments = &steps,
 		.segment_count = 1,
 		.values = chord,
 		.value_count = 3,
+		.enabled = true,
 		.loops = true};
 ```
 

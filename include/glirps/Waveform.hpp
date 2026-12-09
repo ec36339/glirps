@@ -3,10 +3,12 @@
 /// @file
 /// Base voice waveforms.
 
+#include <cstdint>
+
 namespace glirps
 {
 	/// Base waveform of one voice.
-	enum class Waveform
+	enum class Waveform : std::uint8_t
 	{
 		/// Odd harmonics falling as the square of their order; the softest of
 		/// the four.

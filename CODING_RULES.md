@@ -1,6 +1,6 @@
 # C++ coding rules
 
-Rules for the C++ code that no tool checks. Formatting is defined by [`.clang-format`](.clang-format), and static analysis by [`.clang-tidy`](.clang-tidy). CI reports what they find without failing on it. To change code, follow them in the lines you touch.
+Rules for the C++ code that no tool checks. Formatting is defined by [`.clang-format`](.clang-format), and static analysis by [`.clang-tidy`](.clang-tidy). CI fails on any clang-tidy finding, and reports formatting findings without failing on them. To change code, follow them in the lines you touch.
 
 A rule that a tool takes over is removed from this file. Numbers stay with their rules, so that reviews can cite them.
 

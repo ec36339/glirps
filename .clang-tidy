@@ -1,5 +1,5 @@
-# Static analysis with clang-tidy 22. CI reports the findings without failing;
-# see `.github/scripts/check-tidy.sh`, which also runs locally. Coding rules
+# Static analysis with clang-tidy 22. Any finding fails CI; see
+# `.github/scripts/check-tidy.sh`, which also runs locally and decides that. Coding rules
 # that no tool checks are in `CODING_RULES.md`.
 #
 # `tests/.clang-tidy` turns some checks off for the tests.
@@ -29,7 +29,8 @@ Checks: >-
   portability-*,
   -portability-avoid-pragma-once,
   readability-identifier-naming
-# Empty, so that findings do not fail clang-tidy. Errors still do.
+# Empty: `check-tidy.sh` fails on findings itself, after it has counted them
+# all. Errors still fail clang-tidy.
 WarningsAsErrors: ''
 # The project's own headers.
 HeaderFilterRegex: '(include[/\\]glirps|golden[/\\]include|src[/\\]impl|tests[/\\]support|examples|extras[/\\]js[/\\]native)[/\\]'

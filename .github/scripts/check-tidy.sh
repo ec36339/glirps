@@ -3,9 +3,11 @@
 # given folders, and in the project headers that they include. Runs one process
 # per file, as many at a time as there are processors.
 #
-# Findings do not fail the check. It fails only if it cannot check every file:
-# a missing tool, a broken configuration, a file that is not in the compile
-# database, or a file that clang-tidy cannot parse.
+# Any finding fails the check, so the code stays free of them. A finding that
+# is wrong is suppressed with a `NOLINT` comment, as `CODING_RULES.md` says. The
+# check also fails if it cannot check every file: a missing tool, a broken
+# configuration, a file that is not in the compile database, or a file that
+# clang-tidy cannot parse.
 #
 # Usage: check-tidy.sh [--emscripten] <build-dir> <folder>...
 #
@@ -130,14 +132,11 @@ if ((total == 0)); then
 	summary="No findings in ${#files[@]} source file(s) under: $*."
 	echo "$summary"
 else
-	summary="$total finding(s), not fatal, in ${#files[@]} source file(s) under: $*."
+	summary="$total finding(s) in ${#files[@]} source file(s) under: $*."
 	cat "$work/output"
 	echo
 	echo "$summary"
 	cat "$work/per-check"
-	if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-		echo "::warning title=clang-tidy::$summary"
-	fi
 fi
 
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
@@ -153,3 +152,5 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
 		fi
 	} >>"$GITHUB_STEP_SUMMARY"
 fi
+
+((total == 0)) || fail "clang-tidy found $total finding(s). Fix them, or suppress a wrong one with a NOLINT comment that says why."

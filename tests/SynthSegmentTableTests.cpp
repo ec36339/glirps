@@ -122,9 +122,9 @@ TEST(SynthSegmentTableTests, EvaluateTick_StepSegment_HoldsEachValueForItsInterv
 	// ARRANGE
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain
 		= makeGainSegment(storage, {makeFixed(0.2f), makeFixed(0.6f)}, 2 * base_tick, InterpolationMode::step);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 6, readGain);
@@ -139,9 +139,9 @@ TEST(SynthSegmentTableTests, EvaluateTick_LinearSegment_InterpolatesBetweenValue
 	// ARRANGE
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain
 		= makeGainSegment(storage, {makeFixed(0.0f), makeFixed(1.0f)}, 4 * base_tick, InterpolationMode::linear);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 6, readGain);
@@ -157,11 +157,11 @@ TEST(SynthSegmentTableTests, EvaluateTick_CatmullRomSegment_FollowsSpline)
 	// ARRANGE
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeGainSegment(storage,
 		{makeFixed(0.0f), makeFixed(1.0f), makeFixed(0.0f)},
 		2 * base_tick,
 		InterpolationMode::catmull_rom);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 5, readGain);
@@ -179,7 +179,6 @@ TEST(SynthSegmentTableTests, EvaluateTick_CatmullRomEdge_RepeatsSegmentEnd)
 	// edge repetition the spline would read the next segment's 1.0.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeSegmentTable<float>(storage,
 		{Segment{.start_subtick = 0,
 			 .first_value = 0,
@@ -192,6 +191,7 @@ TEST(SynthSegmentTableTests, EvaluateTick_CatmullRomEdge_RepeatsSegmentEnd)
 				.interval_subticks = base_tick,
 				.interpolation_mode = InterpolationMode::step}},
 		{makeFixed(0.0f), makeFixed(0.8f), makeFixed(1.0f)});
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 2, readGain);
@@ -211,11 +211,11 @@ TEST(SynthSegmentTableTests, EvaluateTick_NonPowerOfTwoMultiplier_ExactBlockTime
 	auto& program = makeProgram(storage, 3);
 	program.gate.has_release_subtick = true;
 	program.gate.release_subtick = base_tick;
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeSegmentTable<float>(storage,
 		{Segment{.start_subtick = 0, .first_value = 0, .value_count = 1, .interval_subticks = base_tick},
 			Segment{.start_subtick = base_tick, .first_value = 1, .value_count = 1, .interval_subticks = base_tick}},
 		{makeFixed(0.25f), makeFixed(0.75f)});
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 2, readGain);
@@ -234,7 +234,6 @@ TEST(SynthSegmentTableTests, EvaluateTick_GapsAroundSegments_HoldBaseThenLastVal
 	// second starts at 4.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeSegmentTable<float>(storage,
 		{Segment{.start_subtick = base_tick, .first_value = 0, .value_count = 1, .interval_subticks = base_tick},
 			Segment{.start_subtick = 4 * base_tick,
@@ -242,6 +241,7 @@ TEST(SynthSegmentTableTests, EvaluateTick_GapsAroundSegments_HoldBaseThenLastVal
 				.value_count = 1,
 				.interval_subticks = base_tick}},
 		{makeFixed(0.2f), makeFixed(0.8f)});
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 6, readGain);
@@ -257,11 +257,11 @@ TEST(SynthSegmentTableTests, EvaluateTick_LoopBeforeFirstSegment_ReturnsToBase)
 	// before the first segment.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeSegmentTable<float>(storage,
 		{Segment{.start_subtick = base_tick, .first_value = 0, .value_count = 1, .interval_subticks = base_tick}},
 		{makeFixed(0.2f)},
 		0);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 6, readGain);
@@ -277,12 +277,12 @@ TEST(SynthSegmentTableTests, EvaluateTick_LoopStartInsideSegment_WrapsByTime)
 	// the second value, so the loop period is 40 subticks.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeGainSegment(storage,
 		{makeFixed(0.1f), makeFixed(0.2f), makeFixed(0.3f), makeFixed(0.4f)},
 		base_tick,
 		InterpolationMode::step,
 		24);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 9, readGain);
@@ -300,12 +300,12 @@ TEST(SynthSegmentTableTests, EvaluateTick_LongRunningLoop_StaysOnPattern)
 	constexpr std::uint64_t loop_period = (value_count * base_tick) - loop_start;
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeGainSegment(storage,
 		{makeFixed(0.1f), makeFixed(0.2f), makeFixed(0.3f), makeFixed(0.4f)},
 		base_tick,
 		InterpolationMode::step,
 		loop_start);
+	editVoiceTables(storage).gain.enabled = true;
 	constexpr std::uint32_t base_ticks = 100000;
 
 	// ACT
@@ -327,12 +327,12 @@ TEST(SynthSegmentTableTests, EvaluateTick_RandomValue_RedrawnEachPass)
 	// ARRANGE: a random value held for two ticks, then a fixed one, looping.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeGainSegment(storage,
 		{ValueRange<float>{.min = 0.0f, .max = 1.0f}, makeFixed(0.5f)},
 		2 * base_tick,
 		InterpolationMode::step,
 		0);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = runSeeded(program, 8, 1234, readGain);
@@ -350,11 +350,11 @@ TEST(SynthSegmentTableTests, EvaluateTick_RandomNeighbours_ShareDraw)
 	// ARRANGE: a linear segment between two random values, not looping.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeGainSegment(storage,
 		{ValueRange<float>{.min = 0.0f, .max = 1.0f}, ValueRange<float>{.min = 0.0f, .max = 1.0f}},
 		4 * base_tick,
 		InterpolationMode::linear);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = runSeeded(program, 6, 99, readGain);
@@ -371,12 +371,12 @@ TEST(SynthSegmentTableTests, EvaluateTick_RandomValue_DeterministicPerSeed)
 	// ARRANGE
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain = makeGainSegment(storage,
 		{ValueRange<float>{.min = 0.0f, .max = 1.0f}},
 		base_tick,
 		InterpolationMode::step,
 		0);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto first = runSeeded(program, 16, 7, readGain);
@@ -393,10 +393,10 @@ TEST(SynthSegmentTableTests, EvaluateTick_PitchOffset_AddsFractionalSemitones)
 	// ARRANGE
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_pitch_offset = true;
 	editVoiceTables(storage).pitch_offset = makeSegmentTable<float>(storage,
 		{Segment{.start_subtick = 0, .first_value = 0, .value_count = 2, .interval_subticks = base_tick}},
 		{makeFixed(12.0f), makeFixed(0.5f)});
+	editVoiceTables(storage).pitch_offset.enabled = true;
 
 	// ACT
 	const auto frequencies
@@ -414,9 +414,9 @@ TEST(SynthSegmentTableTests, EvaluateTick_PulseWidth_ReplacesBase)
 	// ARRANGE
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage);
-	editVoiceTables(storage).has_pulse_width = true;
 	editVoiceTables(storage).pulse_width
 		= makeGainSegment(storage, {makeFixed(0.25f), makeFixed(1.5f)}, base_tick, InterpolationMode::step);
+	editVoiceTables(storage).pulse_width.enabled = true;
 
 	// ACT
 	const auto widths
@@ -432,9 +432,9 @@ TEST(SynthSegmentTableTests, EvaluateTick_PitchSlide_AccumulatesOncePerControlTi
 	// ARRANGE: a multiplier of 2 emits two effective ticks per base tick.
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage, 2);
-	editVoiceTables(storage).has_pitch_slide = true;
 	editVoiceTables(storage).pitch_slide
 		= makeSegmentTable<float>(storage, {Segment{.interval_subticks = base_tick}}, {makeFixed(10.0f)});
+	editVoiceTables(storage).pitch_slide.enabled = true;
 
 	// ACT
 	const auto frequencies
@@ -455,9 +455,9 @@ TEST(SynthSegmentTableTests, EvaluateTick_StartSubtick_ActivatesVoiceAndTables)
 	TestProgramStorage storage;
 	const auto& program = makeProgram(storage, 2);
 	storage.voice_storage.front().start_subtick = base_tick / 2;
-	editVoiceTables(storage).has_gain = true;
 	editVoiceTables(storage).gain
 		= makeGainSegment(storage, {makeFixed(0.2f), makeFixed(0.6f)}, base_tick / 2, InterpolationMode::step);
+	editVoiceTables(storage).gain.enabled = true;
 
 	// ACT
 	const auto gains = run(program, 2, readGain);
@@ -486,24 +486,23 @@ TEST(SynthSegmentTableTests, Start_MalformedTables_RejectedAsInvalidProgram)
 			.interpolation_mode = mode};
 	};
 	const std::vector<std::function<void(TestProgramStorage&)>> cases{
-		[](TestProgramStorage& case_storage) { editVoiceTables(case_storage).has_gain = true; },
+		[](TestProgramStorage& case_storage) { editVoiceTables(case_storage).gain.enabled = true; },
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain = makeSegmentTable<float>(case_storage,
 				{Segment{.start_subtick = 0, .first_value = 0, .value_count = 1, .interval_subticks = 0}},
 				{makeFixed(0.5f)});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain = makeSegmentTable<float>(case_storage,
 				{two_values(InterpolationMode::step, base_tick)},
 				{makeFixed(0.5f)});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain = makeSegmentTable<float>(case_storage,
 				{two_values(InterpolationMode::step, base_tick),
 					Segment{.start_subtick = base_tick,
@@ -511,61 +510,62 @@ TEST(SynthSegmentTableTests, Start_MalformedTables_RejectedAsInvalidProgram)
 						.value_count = 1,
 						.interval_subticks = base_tick}},
 				{makeFixed(0.5f), makeFixed(0.6f)});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain
 				= makeSegmentTable<float>(case_storage, {one_tick, one_tick}, {makeFixed(0.5f)});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain
 				= makeSegmentTable<float>(case_storage, {one_tick}, {makeFixed(0.5f)}, base_tick);
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_arpeggio = true;
 			editVoiceTables(case_storage).arpeggio = makeSegmentTable<std::int32_t>(case_storage,
 				{two_values(InterpolationMode::linear, base_tick)},
 				{ValueRange<std::int32_t>{.min = 0, .max = 0}, ValueRange<std::int32_t>{.min = 1, .max = 1}});
+			editVoiceTables(case_storage).arpeggio.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain = makeSegmentTable<float>(case_storage,
 				{two_values(InterpolationMode::step, base_tick / 2)},
 				{makeFixed(0.5f), makeFixed(0.6f)});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain = makeSegmentTable<float>(case_storage,
 				{two_values(out_of_range_mode, base_tick)},
 				{makeFixed(0.5f), makeFixed(0.6f)});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain = makeSegmentTable<float>(case_storage,
 				{one_tick},
 				{ValueRange<float>{.min = 0.0f, .max = std::numeric_limits<float>::infinity()}});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_gain = true;
 			editVoiceTables(case_storage).gain
 				= makeSegmentTable<float>(case_storage, {one_tick}, {ValueRange<float>{.min = 0.8f, .max = 0.2f}});
+			editVoiceTables(case_storage).gain.enabled = true;
 		},
 		[&](TestProgramStorage& case_storage)
 		{
-			editVoiceTables(case_storage).has_pulse_width = true;
 			editVoiceTables(case_storage).pulse_width
 				= makeSegmentTable<float>(case_storage, {one_tick}, {makeFixed(0.5f)});
-			editVoiceTables(case_storage).has_pulse_width_delta = true;
+			editVoiceTables(case_storage).pulse_width.enabled = true;
 			editVoiceTables(case_storage).pulse_width_delta
 				= makeSegmentTable<float>(case_storage, {one_tick}, {makeFixed(0.0f)});
+			editVoiceTables(case_storage).pulse_width_delta.enabled = true;
 		},
 	};
 
@@ -590,16 +590,16 @@ TEST(SynthSegmentTableTests, Start_OneControlTickInterval_Accepted)
 	// and a one-value segment may be shorter than an effective tick.
 	TestProgramStorage two_values_storage;
 	const auto& two_values = makeProgram(two_values_storage, 2);
-	editVoiceTables(two_values_storage).has_gain = true;
 	editVoiceTables(two_values_storage).gain = makeGainSegment(two_values_storage,
 		{makeFixed(0.2f), makeFixed(0.6f)},
 		base_tick / 2,
 		InterpolationMode::step);
+	editVoiceTables(two_values_storage).gain.enabled = true;
 	TestProgramStorage one_value_storage;
 	const auto& one_value = makeProgram(one_value_storage);
-	editVoiceTables(one_value_storage).has_gain = true;
 	editVoiceTables(one_value_storage).gain
 		= makeGainSegment(one_value_storage, {makeFixed(0.2f)}, 1, InterpolationMode::step);
+	editVoiceTables(one_value_storage).gain.enabled = true;
 
 	// ACT
 	const auto two_values_error = startError(two_values);
