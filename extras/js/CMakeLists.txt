@@ -166,10 +166,17 @@ add_custom_target(glirps_js_package ALL
 add_dependencies(glirps_js_package glirps_js)
 
 enable_testing()
+set(glirps_js_unit_tests
+	test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js test/golden.test.js test/buses.test.js test/alignment.test.js test/immediate.test.js)
 add_test(NAME unit
-	COMMAND ${GLIRPS_JS_NODE} --test
-		test/program.test.js test/synth.test.js test/features.test.js test/controls.test.js test/golden.test.js test/buses.test.js test/alignment.test.js test/immediate.test.js
+	COMMAND ${GLIRPS_JS_NODE} --test ${glirps_js_unit_tests}
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+# The same tests with the output stage off where a test names none, as before
+# the stage existed. `test/play.ts` reads the variable.
+add_test(NAME unit-output-stage-none
+	COMMAND ${GLIRPS_JS_NODE} --test ${glirps_js_unit_tests}
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(unit-output-stage-none PROPERTIES ENVIRONMENT GLIRPS_TEST_OUTPUT_STAGE=none)
 
 # The same tests, with the unpacked release package in place of the build.
 set(glirps_js_package_test

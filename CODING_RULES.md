@@ -27,6 +27,10 @@ The shape of the public API, and the rules for growing it without breaking consu
 
 9. A new `NOLINT` comment names the checks that it suppresses, covers as little code as possible, and says why the code is right.
 
+## Discarded results
+
+10. Discard a `[[nodiscard]]` result with `std::ignore = f();`, except in public headers and documentation examples, which use `(void)f();`.
+
 ## Running the checks
 
 CI uses version 22 of both tools. On Linux, from the root of the repository:

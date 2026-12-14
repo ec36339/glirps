@@ -43,19 +43,23 @@ namespace
 extern "C"
 {
 	// `bus_count` mono output buses, from 1 to `max_buses`. `alignment` is a
-	// value of `glirps_js::ControlAlignment`.
+	// value of `glirps_js::ControlAlignment`, and `output_stage` one of
+	// `glirps::OutputStageMode`.
 	EMSCRIPTEN_KEEPALIVE int gjs_create(std::uint32_t sample_rate_hz,
 		std::uint32_t oversampling,
 		std::uint32_t bus_count,
-		std::uint32_t alignment)
+		std::uint32_t alignment,
+		std::uint32_t output_stage)
 	{
 		constexpr auto alignments = static_cast<std::uint32_t>(glirps_js::ControlAlignment::none) + 1;
-		if (alignment >= alignments)
+		constexpr auto output_stages = static_cast<std::uint32_t>(glirps::OutputStageMode::none) + 1;
+		if (alignment >= alignments || output_stage >= output_stages)
 			return glirps_js::result_invalid;
 		return engine.create(sample_rate_hz,
 				   oversampling,
 				   bus_count,
-				   static_cast<glirps_js::ControlAlignment>(alignment))
+				   static_cast<glirps_js::ControlAlignment>(alignment),
+				   static_cast<glirps::OutputStageMode>(output_stage))
 			? 0
 			: glirps_js::result_invalid;
 	}

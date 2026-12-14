@@ -74,6 +74,31 @@ namespace glirps
 		[[nodiscard]] explicit operator bool() const noexcept { return !instance.isNull(); }
 	};
 
+	/// Why @ref synthSetMixer did not install a mixer. Meaningful only when the
+	/// result is falsy.
+	enum class SetMixerError : std::uint8_t
+	{
+		/// Some, but not all, of the four function pointers are set.
+		incomplete_callbacks,
+		/// `get_channel_count` returned 0.
+		invalid_channel_count,
+		/// The output stage state for the mixer's channels could not be allocated.
+		allocation_failure,
+	};
+
+	/// The outcome of @ref synthSetMixer. On failure the previous mixer stays
+	/// installed. Trivially copyable and standard-layout.
+	struct SetMixerResult final
+	{
+		/// The reason for failure. Meaningful only when the result is falsy.
+		SetMixerError error{};
+		/// Whether the mixer was installed.
+		bool ok = false;
+
+		/// Returns true on success.
+		[[nodiscard]] explicit operator bool() const noexcept { return ok; }
+	};
+
 	/// A consumer mixer: C-style callbacks and the context passed to them. Trivially copyable and standard-layout.
 	///
 	/// Each callback runs synchronously on the thread that calls the entry
@@ -258,17 +283,22 @@ namespace glirps
 
 	/// Installs the mixer that @ref synthRender submits each instance's block to.
 	/// A null `mixer`, or a struct with all four function pointers null, installs
-	/// the default mixer. A partly filled struct is an error: it is logged as a
-	/// warning, fails a debug assertion, and installs the default mixer.
+	/// the default mixer, which cannot fail. Calls `get_channel_count` once and
+	/// allocates the output stage state for that many channels through the
+	/// allocator of the synth's environment. On failure the previous mixer stays
+	/// installed.
 	/// @param synth The synth to update.
 	/// @param mixer The callbacks to install, or null for the default mixer. The pointed-to struct is copied.
+	/// @return Success, or `SetMixerError::incomplete_callbacks` for a partly filled
+	///   struct, `SetMixerError::invalid_channel_count` when `get_channel_count`
+	///   returns 0, or `SetMixerError::allocation_failure`.
 	/// @pre No call to @ref synthRender is in progress.
 	/// @threading Called from the control side. `mixer` is copied and need not outlive the call. The callbacks
 	///   it names are called from the render side, and some getter callbacks, such as `get_channel_count`, also from
 	///   the control side. Their lifetime and thread rules are in @ref MixerCallbacks.
 	/// @relates MixerCallbacks
 	/// @ingroup synth
-	void synthSetMixer(SynthHandle synth, const MixerCallbacks* mixer) noexcept;
+	[[nodiscard]] SetMixerResult synthSetMixer(SynthHandle synth, const MixerCallbacks* mixer) noexcept;
 
 	/// Starts one instance playing `program`, seeded by `instance_seed`.
 	/// Fails if the program is invalid, no instance slot is free, or too few voice

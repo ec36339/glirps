@@ -28,9 +28,12 @@ namespace
 	class StartedInstance
 	{
 	public:
-		explicit StartedInstance(const glirps::SoundProgram& program, glirps::ControlParams initial = {})
+		explicit StartedInstance(const glirps::SoundProgram& program,
+			glirps::ControlParams initial = {},
+			glirps::OutputStageMode output_stage = glirps::test_support::getTestOutputStage())
 			: owner_(glirps::synthCreate(1, 4).synth)
 		{
+			glirps::synthSetParameter(owner_.get(), glirps::parameters::output_stage, output_stage);
 			glirps::synthConfigure(owner_.get(), test_sample_rate_hz, test_oversampling_factor);
 			glirps::synthSetGritScale(owner_.get(), 0.0f);
 			instance_ = glirps::synthStart(owner_.get(), program, 0, 0, initial).instance;
@@ -1401,9 +1404,12 @@ TEST(SynthVoiceControlTests, Render_RingModOffAndOn_MatchesUnroutedAndRouted)
 	const glirps::SoundProgram plain_program = makeRoutedProgram(plain_storage, false, false);
 	const glirps::SoundProgram routed_program = makeRoutedProgram(routed_storage, true, false);
 	const glirps::SoundProgram toggled_program = makeRoutedProgram(toggled_storage, true, false);
-	const StartedInstance plain(plain_program);
-	const StartedInstance routed(routed_program);
-	const StartedInstance toggled(toggled_program);
+	// Without the output stage, whose state would hold the different
+	// histories of the sounds, they can be compared sample by sample.
+	constexpr glirps::OutputStageMode exact = glirps::OutputStageMode::none;
+	const StartedInstance plain(plain_program, {}, exact);
+	const StartedInstance routed(routed_program, {}, exact);
+	const StartedInstance toggled(toggled_program, {}, exact);
 	for (const StartedInstance* sound : {&plain, &routed, &toggled})
 		static_cast<void>(renderTickSamples(*sound, 3));
 

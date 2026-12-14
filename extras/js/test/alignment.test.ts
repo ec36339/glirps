@@ -10,6 +10,7 @@ import {
 	blockOf,
 	createSynth,
 	effectiveTicks,
+	exact,
 	firstSound,
 	held,
 	nextBlock,
@@ -43,7 +44,9 @@ interface Start {
  */
 async function silenced(sampleRate: number, controlAlignment: ControlAlignment, starts: readonly Start[],
 	silenceAt: readonly number[], seconds = 0.6) {
-	const { context, synth, warnings } = await createSynth({ sampleRate }, { buses: starts.length, controlAlignment });
+	// Finds where each sound falls silent.
+	const { context, synth, warnings } = await createSynth({ sampleRate },
+		{ buses: starts.length, controlAlignment, ...exact });
 	const programs = new Map<SoundProgram, Awaited<ReturnType<typeof synth.loadProgram>>>();
 	const sounds = [];
 	for (const [bus, { at, program = saw() }] of starts.entries()) {
@@ -130,7 +133,8 @@ describe('control alignment', () => {
 		/** The frame a sound started for frame `start` and stopped for frame `stop` is last heard at. */
 		async function lastHeard(sampleRate: number, controlAlignment: ControlAlignment, tickMultiplier: number,
 			start: number, stop: number) {
-			const { context, synth, warnings } = await createSynth({ sampleRate }, { controlAlignment });
+			// Finds where the sound falls silent.
+			const { context, synth, warnings } = await createSynth({ sampleRate }, { controlAlignment, ...exact });
 			const sound = synth.start(await synth.loadProgram(square(tickMultiplier)), { at: start / sampleRate });
 			sound.stop({ at: stop / sampleRate });
 			const samples = await context.render(stop / sampleRate + 0.05);
@@ -254,7 +258,8 @@ describe('control alignment', () => {
 		});
 
 		test('none: a sound that waited for a free slot takes its grid from its real start', async () => {
-			const { context, synth, warnings } = await createSynth({}, { controlAlignment: 'none' });
+			// Finds where the sound falls silent, after the tail of the stopped sounds.
+			const { context, synth, warnings } = await createSynth({}, { controlAlignment: 'none', ...exact });
 			const program = await synth.loadProgram(saw());
 			await context.render(0.1);
 			// Each stop frees an instance only after the next block, so 32

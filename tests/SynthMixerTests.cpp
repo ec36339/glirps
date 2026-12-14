@@ -1,6 +1,7 @@
 #include "glirps/glirps.hpp"
 #include "glirps/glirps_handles.hpp"
 
+#include "EnvironmentTestSupport.hpp"
 #include "SoundProgramTestSupport.hpp"
 #include "SynthApiTestSupport.hpp"
 
@@ -65,8 +66,7 @@ namespace
 }
 
 // Installed `MixerCallbacks` fire on render and honor the callback channel
-// count; passing null restores the default mono mixer; and a partially-null
-// struct is rejected (a debug assertion in debug builds).
+// count, and passing null restores the default mono mixer.
 TEST(SynthMixerTests, SetMixer_Callbacks_FireHonorChannelCountAndDefaultRestores)
 {
 	// ARRANGE
@@ -89,7 +89,7 @@ TEST(SynthMixerTests, SetMixer_Callbacks_FireHonorChannelCountAndDefaultRestores
 
 	// ACT: install the callbacks and render a whole number of sub-blocks,
 	// interleaved at the callback channel count.
-	glirps::synthSetMixer(synth, &callbacks);
+	ASSERT_TRUE(glirps::synthSetMixer(synth, &callbacks));
 	std::vector<float> output(ctx.channel_count * static_cast<std::size_t>(glirps::sub_block_frame_count), 0.0f);
 	glirps::synthRender(synth, glirps::shims::toSpan(output));
 
@@ -104,7 +104,7 @@ TEST(SynthMixerTests, SetMixer_Callbacks_FireHonorChannelCountAndDefaultRestores
 
 	// ACT: a null pointer restores the default mono mixer.
 	const MixerContext before_default = ctx;
-	glirps::synthSetMixer(synth, nullptr);
+	ASSERT_TRUE(glirps::synthSetMixer(synth, nullptr));
 	std::vector<float> mono_output(glirps::sub_block_frame_count, 0.0f);
 	glirps::synthRender(synth, glirps::shims::toSpan(mono_output));
 
@@ -114,13 +114,6 @@ TEST(SynthMixerTests, SetMixer_Callbacks_FireHonorChannelCountAndDefaultRestores
 	EXPECT_EQ(ctx.submit_calls, before_default.submit_calls);
 	EXPECT_EQ(ctx.end_calls, before_default.end_calls);
 	EXPECT_GT(peakOf(mono_output), 0.0f);
-
-	// ACT & ASSERT: a struct with a null function pointer is rejected. In debug
-	// builds the boundary's assertion fires; in release the same call falls
-	// back to the default mono mixer without dying.
-	glirps::MixerCallbacks partial = callbacks;
-	partial.end_block = nullptr;
-	EXPECT_DEBUG_DEATH(glirps::synthSetMixer(synth, &partial), "");
 }
 
 // `synthGetChannelCount` reports 1 for the default mixer and the callback's
@@ -141,10 +134,148 @@ TEST(SynthMixerTests, GetChannelCount_DefaultAndCallbackMixer_ReportsMixerChanne
 
 	// ACT
 	const std::uint32_t default_channels = glirps::synthGetChannelCount(synth);
-	glirps::synthSetMixer(synth, &callbacks);
+	ASSERT_TRUE(glirps::synthSetMixer(synth, &callbacks));
 	const std::uint32_t callback_channels = glirps::synthGetChannelCount(synth);
 
 	// ASSERT
 	EXPECT_EQ(default_channels, 1U);
 	EXPECT_EQ(callback_channels, ctx.channel_count);
+}
+
+// A partly filled struct is rejected, and the previous mixer stays installed.
+TEST(SynthMixerTests, SetMixer_IncompleteCallbacks_FailsAndKeepsPreviousMixer)
+{
+	// ARRANGE
+	const glirps::CreateResult created = glirps::synthCreate(1, 4);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth_owner(created.synth);
+	glirps::SynthHandle synth = synth_owner.get();
+	MixerContext ctx;
+	const glirps::MixerCallbacks callbacks{.context = &ctx,
+		.get_channel_count = &mixerGetChannelCount,
+		.begin_block = &mixerBeginBlock,
+		.submit_instance = &mixerSubmitInstance,
+		.end_block = &mixerEndBlock};
+	ASSERT_TRUE(glirps::synthSetMixer(synth, &callbacks));
+	glirps::MixerCallbacks partial = callbacks;
+	partial.end_block = nullptr;
+
+	// ACT
+	const glirps::SetMixerResult result = glirps::synthSetMixer(synth, &partial);
+
+	// ASSERT
+	EXPECT_FALSE(result);
+	EXPECT_EQ(result.error, glirps::SetMixerError::incomplete_callbacks);
+	EXPECT_EQ(glirps::synthGetChannelCount(synth), ctx.channel_count);
+}
+
+// A struct with all four function pointers null installs the default mixer.
+TEST(SynthMixerTests, SetMixer_EmptyCallbacks_InstallsDefaultMixer)
+{
+	// ARRANGE
+	const glirps::CreateResult created = glirps::synthCreate(1, 4);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth_owner(created.synth);
+	glirps::SynthHandle synth = synth_owner.get();
+	MixerContext ctx;
+	const glirps::MixerCallbacks callbacks{.context = &ctx,
+		.get_channel_count = &mixerGetChannelCount,
+		.begin_block = &mixerBeginBlock,
+		.submit_instance = &mixerSubmitInstance,
+		.end_block = &mixerEndBlock};
+	ASSERT_TRUE(glirps::synthSetMixer(synth, &callbacks));
+	const glirps::MixerCallbacks empty{.context = &ctx};
+
+	// ACT
+	const glirps::SetMixerResult result = glirps::synthSetMixer(synth, &empty);
+
+	// ASSERT
+	EXPECT_TRUE(result);
+	EXPECT_EQ(glirps::synthGetChannelCount(synth), 1U);
+}
+
+// A mixer with no channels is rejected, and the previous mixer stays installed.
+TEST(SynthMixerTests, SetMixer_ZeroChannels_FailsAndKeepsPreviousMixer)
+{
+	// ARRANGE
+	const glirps::CreateResult created = glirps::synthCreate(1, 4);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth_owner(created.synth);
+	glirps::SynthHandle synth = synth_owner.get();
+	MixerContext ctx{.channel_count = 0};
+	const glirps::MixerCallbacks callbacks{.context = &ctx,
+		.get_channel_count = &mixerGetChannelCount,
+		.begin_block = &mixerBeginBlock,
+		.submit_instance = &mixerSubmitInstance,
+		.end_block = &mixerEndBlock};
+
+	// ACT
+	const glirps::SetMixerResult result = glirps::synthSetMixer(synth, &callbacks);
+
+	// ASSERT
+	EXPECT_FALSE(result);
+	EXPECT_EQ(result.error, glirps::SetMixerError::invalid_channel_count);
+	EXPECT_EQ(glirps::synthGetChannelCount(synth), 1U);
+}
+
+// A failed allocation of the output stage state is reported, and the previous
+// mixer stays installed and renders.
+TEST(SynthMixerTests, SetMixer_AllocationFails_FailsAndKeepsPreviousMixer)
+{
+	// ARRANGE
+	glirps::test_support::TrackingAllocator allocator;
+	const glirps::Environment environment = allocator.makeEnvironment();
+	const glirps::CreateResult created = glirps::synthCreate(1, 4, &environment);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth_owner(created.synth);
+	glirps::SynthHandle synth = synth_owner.get();
+	glirps::synthConfigure(synth, test_sample_rate_hz, test_oversampling_factor);
+	MixerContext ctx;
+	const glirps::MixerCallbacks callbacks{.context = &ctx,
+		.get_channel_count = &mixerGetChannelCount,
+		.begin_block = &mixerBeginBlock,
+		.submit_instance = &mixerSubmitInstance,
+		.end_block = &mixerEndBlock};
+	allocator.fail_at = allocator.attempt_count;
+
+	// ACT
+	const glirps::SetMixerResult result = glirps::synthSetMixer(synth, &callbacks);
+
+	// ASSERT
+	EXPECT_FALSE(result);
+	EXPECT_EQ(result.error, glirps::SetMixerError::allocation_failure);
+	EXPECT_EQ(glirps::synthGetChannelCount(synth), 1U);
+	std::vector<float> output(glirps::sub_block_frame_count, 1.0f);
+	glirps::synthRender(synth, glirps::shims::toSpan(output));
+	EXPECT_EQ(ctx.begin_calls, 0);
+	EXPECT_EQ(peakOf(output), 0.0f);
+}
+
+// Installing the default mixer does not allocate, so it works even when every
+// allocation fails.
+TEST(SynthMixerTests, SetMixer_DefaultMixer_DoesNotAllocate)
+{
+	// ARRANGE
+	glirps::test_support::TrackingAllocator allocator;
+	const glirps::Environment environment = allocator.makeEnvironment();
+	const glirps::CreateResult created = glirps::synthCreate(1, 4, &environment);
+	ASSERT_TRUE(created);
+	const glirps::SynthOwner synth_owner(created.synth);
+	glirps::SynthHandle synth = synth_owner.get();
+	MixerContext ctx{.channel_count = 1};
+	const glirps::MixerCallbacks callbacks{.context = &ctx,
+		.get_channel_count = &mixerGetChannelCount,
+		.begin_block = &mixerBeginBlock,
+		.submit_instance = &mixerSubmitInstance,
+		.end_block = &mixerEndBlock};
+	const std::size_t attempts_before = allocator.attempt_count;
+
+	// ACT
+	const glirps::SetMixerResult to_mono_callbacks = glirps::synthSetMixer(synth, &callbacks);
+	const glirps::SetMixerResult to_default = glirps::synthSetMixer(synth, nullptr);
+
+	// ASSERT
+	EXPECT_TRUE(to_mono_callbacks);
+	EXPECT_TRUE(to_default);
+	EXPECT_EQ(allocator.attempt_count, attempts_before);
 }

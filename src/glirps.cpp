@@ -6,7 +6,6 @@
 #include "impl/SumToMonoMixer.hpp"
 #include "impl/Synth.hpp"
 
-#include <cassert>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -231,33 +230,53 @@ namespace glirps
 
 	void synthSetGritScale(SynthHandle synth, float scale) noexcept { synth->backend.setGritScale(scale); }
 
-	void synthSetMixer(SynthHandle synth, const MixerCallbacks* mixer) noexcept
+	SetMixerResult synthSetMixer(SynthHandle synth, const MixerCallbacks* mixer) noexcept
 	{
-		const bool complete = mixer != nullptr && mixer->get_channel_count != nullptr && mixer->begin_block != nullptr
+		const bool none = mixer == nullptr
+			|| (mixer->get_channel_count == nullptr && mixer->begin_block == nullptr
+				&& mixer->submit_instance == nullptr && mixer->end_block == nullptr);
+		if (none)
+		{
+			// The default mixer's one channel is reserved at creation, so this
+			// cannot fail.
+			synth->backend.setMixer(synth->default_mixer, synth->default_mixer.getChannelCount());
+			synth->callback_mixer.reset();
+			return SetMixerResult{.ok = true};
+		}
+		const bool complete = mixer->get_channel_count != nullptr && mixer->begin_block != nullptr
 			&& mixer->submit_instance != nullptr && mixer->end_block != nullptr;
 		if (!complete)
 		{
-			// A partially-populated struct is an authoring error: report it,
-			// flag it in debug, then fall back to the default mono mixer in
-			// every build.
-			const bool any_set = mixer != nullptr
-				&& (mixer->get_channel_count != nullptr || mixer->begin_block != nullptr
-					|| mixer->submit_instance != nullptr || mixer->end_block != nullptr);
-			if (any_set)
-			{
-				synth->logger.log(LogSeverity::warning,
-					"synthSetMixer: MixerCallbacks is partially populated; using the default mixer");
-			}
-			assert((mixer == nullptr
-					   || (mixer->get_channel_count == nullptr && mixer->begin_block == nullptr
-						   && mixer->submit_instance == nullptr && mixer->end_block == nullptr))
-				&& "MixerCallbacks must have all four function pointers set or none");
-			synth->callback_mixer.reset();
-			synth->backend.setMixer(synth->default_mixer);
-			return;
+			synth->logger.log(LogSeverity::error,
+				"synthSetMixer: MixerCallbacks is partially populated; the previous mixer stays installed");
+			return SetMixerResult{.error = SetMixerError::incomplete_callbacks};
 		}
+		const std::uint32_t channel_count = mixer->get_channel_count(mixer->context);
+		if (channel_count == 0)
+		{
+			synth->logger.log(LogSeverity::error,
+				"synthSetMixer: get_channel_count returned 0; the previous mixer stays installed");
+			return SetMixerResult{.error = SetMixerError::invalid_channel_count};
+		}
+		// Allocate first, then install, so a failure leaves the previous mixer
+		// in place.
+		try
+		{
+			synth->backend.reserveOutputStage(channel_count);
+		}
+		catch (...)
+		{
+			synth->logger.log(LogSeverity::error,
+				"synthSetMixer: allocating the output stage for {} channels failed",
+				channel_count);
+			return SetMixerResult{.error = SetMixerError::allocation_failure};
+		}
+		// The backend stops referencing the previous adaptor before it is
+		// replaced: install the default mixer, then the new adaptor.
+		synth->backend.setMixer(synth->default_mixer, synth->default_mixer.getChannelCount());
 		synth->callback_mixer.emplace(*mixer);
-		synth->backend.setMixer(*synth->callback_mixer);
+		synth->backend.setMixer(*synth->callback_mixer, channel_count);
+		return SetMixerResult{.ok = true};
 	}
 
 	StartResult synthStart(SynthHandle synth,

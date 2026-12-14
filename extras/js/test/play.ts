@@ -7,15 +7,31 @@ import {
 	Synth,
 	type ControlAlignment,
 	type CreateOptions,
+	type OutputStage,
 	type SoundProgram,
 	type StartOptions,
 	type Voice,
 } from '../lib/glirps.js';
 
+/**
+ * The output stage of a synth whose test names none. The tests run twice:
+ * with the default, `'c64'`, and with `GLIRPS_TEST_OUTPUT_STAGE=none`. A test
+ * that compares samples exactly, or finds where a sound falls silent, which
+ * the filters' tail would move, names `'none'` itself and says why.
+ */
+export const testOutputStage: OutputStage = (() => {
+	const stage = process.env['GLIRPS_TEST_OUTPUT_STAGE'] ?? 'c64';
+	if (stage !== 'c64' && stage !== 'none') throw new Error(`GLIRPS_TEST_OUTPUT_STAGE is ${stage}`);
+	return stage;
+})();
+
+/** The create options of a test that measures where a sound falls silent, or compares samples exactly. */
+export const exact = { outputStage: 'none' } as const satisfies CreateOptions;
+
 export async function createSynth(options: { sampleRate?: number; quantumFrames?: number } = {},
 	create: CreateOptions = {}) {
 	const context = new FakeContext(options);
-	const synth = await Synth.create(context.asAudioContext(), create);
+	const synth = await Synth.create(context.asAudioContext(), { outputStage: testOutputStage, ...create });
 	const warnings: string[] = [];
 	synth.onError = (message) => warnings.push(message);
 	return { context, synth, warnings };
@@ -32,12 +48,13 @@ export interface PlayOptions {
 	readonly quantumFrames?: number;
 	readonly gritScale?: number;
 	readonly controls?: StartOptions['controls'];
+	readonly outputStage?: OutputStage;
 }
 
 /** Plays one sound on a new synth and returns the first `seconds` of it. */
 export async function play(program: SoundProgram, options: PlayOptions = {}) {
-	const { seconds = 0.5, seed = 0, gritScale, controls = {} } = options;
-	const { context, synth, warnings } = await createSynth(options);
+	const { seconds = 0.5, seed = 0, gritScale, controls = {}, outputStage = testOutputStage } = options;
+	const { context, synth, warnings } = await createSynth(options, { outputStage });
 	if (gritScale !== undefined) synth.setGritScale(gritScale);
 	const sound = synth.start(await synth.loadProgram(program), { seed, controls });
 	const samples = await context.render(seconds);

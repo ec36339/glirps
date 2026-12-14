@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { between, createSynth, held, peak, play, risingCrossings, rms, type PlayOptions } from './play.js';
+import { between, createSynth, exact, held, peak, play, risingCrossings, rms, type PlayOptions } from './play.js';
 import {
 	filterModes,
 	interpolationModes,
@@ -98,14 +98,16 @@ describe('voice tables', () => {
 	});
 
 	test('a gate table closes the gate of its voice', async () => {
-		const samples = await render(tabled({ gate: { values: [true, false, true], intervalSubticks: 160 } }));
+		// Checks that the voice falls silent.
+		const samples = await render(tabled({ gate: { values: [true, false, true], intervalSubticks: 160 } }), exact);
 		assert.ok(peak(between(samples, 0.05, 0.19)) > 0.1);
 		assert.equal(peak(between(samples, 0.25, 0.39)), 0);
 		assert.ok(peak(between(samples, 0.43, 0.5)) > 0.1);
 	});
 
 	test('a table starts, loops, and holds its last value', async () => {
-		const gain = (table: Table<NumberValue>) => render(tabled({ gain: table }), { seconds: 1 });
+		// Checks that the voice falls silent.
+		const gain = (table: Table<NumberValue>) => render(tabled({ gain: table }), { seconds: 1, ...exact });
 		// Before it starts, the voice keeps its own gain.
 		const later = await gain({ startSubtick: 400, values: [0] });
 		assert.ok(peak(between(later, 0.1, 0.49)) > 0.1);
@@ -122,11 +124,12 @@ describe('voice tables', () => {
 	});
 
 	test('segments follow each other', async () => {
+		// Checks that the voice falls silent.
 		const samples = await render(tabled({
 			gain: {
 				segments: [{ values: [0] }, { startSubtick: 160, values: [1] }, { startSubtick: 240, values: [0] }],
 			},
-		}));
+		}), exact);
 		assert.equal(peak(between(samples, 0.05, 0.19)), 0);
 		assert.ok(peak(between(samples, 0.23, 0.29)) > 0.1);
 		assert.equal(peak(between(samples, 0.35, 0.5)), 0);
@@ -151,8 +154,9 @@ describe('voice tables', () => {
 	});
 
 	test('a voice starts at its start time, and its tables with it', async () => {
+		// Checks that the voice falls silent.
 		const samples = await render(
-			held({ startSubtick: 160, tables: { gain: { values: [1, 0], intervalSubticks: 80 } } }));
+			held({ startSubtick: 160, tables: { gain: { values: [1, 0], intervalSubticks: 80 } } }), exact);
 		assert.equal(peak(between(samples, 0, 0.19)), 0);
 		assert.ok(peak(between(samples, 0.22, 0.29)) > 0.1);
 		assert.equal(peak(between(samples, 0.35, 0.5)), 0);
@@ -323,7 +327,8 @@ describe('the tick multiplier', () => {
 				...triangle({ arpeggio: { values: [0, 12], intervalSubticks: 400 } }, { tickMultiplier }),
 				gate: { releaseSubtick: 640 },
 			};
-			const samples = await render(program, { sampleRate: 44100, seconds: 1 });
+			// Checks that the sound falls silent.
+			const samples = await render(program, { sampleRate: 44100, seconds: 1, ...exact });
 			near(frequency(samples, 0.1, 0.49, 44100), 220, 5);
 			near(frequency(samples, 0.52, 0.78, 44100), 440, 8);
 			assert.ok(peak(between(samples, 0.78, 0.79, 44100)) > 0.1, `released early at ${tickMultiplier}`);
@@ -344,7 +349,8 @@ describe('the tick multiplier', () => {
 		// The voice sounds in every other quarter of a base tick.
 		const program = tabled(
 			{ gain: { values: [1, 0], intervalSubticks: 4, loop: true } }, { waveform: 'noise' });
-		const samples = await render({ ...program, grit: { tickMultiplier: 4 } });
+		// Measures the quiet quarters, which the output stage's tail fills.
+		const samples = await render({ ...program, grit: { tickMultiplier: 4 } }, exact);
 		for (let tick = 5; tick < 10; ++tick) {
 			const at = tick * 0.02;
 			assert.ok(rms(between(samples, at + 0.0025, at + 0.005)) > 0.01);
@@ -357,7 +363,8 @@ describe('the tick multiplier', () => {
 			gate: { releaseSubtick: 320 }, grit: { tickMultiplier: 16 },
 			voices: [{ tables: { gain: { values: [1, 0.5], intervalSubticks: 1, loop: true } } }],
 		};
-		const { samples, sound } = await play(program, { sampleRate: 8000, seconds: 0.8 });
+		// Checks that the sound falls silent.
+		const { samples, sound } = await play(program, { sampleRate: 8000, seconds: 0.8, ...exact });
 		assert.ok(peak(between(samples, 0, 0.39, 8000)) > 0.05);
 		assert.equal(peak(between(samples, 0.5, 0.8, 8000)), 0);
 		assert.deepEqual(sound.result, { reason: 'completed' });

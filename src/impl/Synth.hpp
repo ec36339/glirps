@@ -64,8 +64,9 @@ namespace glirps::impl
 		void clearStagedParameters() noexcept;
 
 		// Applies the staged parameters and forgets them. Configures the synth,
-		// discarding every instance, when a value changes or `force` is set;
-		// otherwise instances keep playing. Fails with `not_set` when no sample
+		// discarding every instance, when the sample rate or the oversampling
+		// factor changes or `force` is set; otherwise instances keep playing. A
+		// changed output stage mode only switches the stage and clears its state. Fails with `not_set` when no sample
 		// rate was ever given, applying nothing. Must not overlap any other call.
 		// A failed allocation throws `std::bad_alloc`, as `configure` does.
 		[[nodiscard]] std::expected<void, ParameterFailure> applyParameters(bool force);
@@ -75,11 +76,19 @@ namespace glirps::impl
 		// `evaluateTick`.
 		void setGritScale(float scale) noexcept;
 
+		// Makes room in the output stage for `channel_count` channels, so a
+		// following `setMixer` with that count cannot fail. Throws
+		// `std::bad_alloc` and then changes nothing. Control side, and must not
+		// be called while a render is in flight.
+		void reserveOutputStage(std::uint32_t channel_count);
+
 		// Installs the mixer `render` submits each chip instance's block to,
-		// which must outlive this object. Without a call, the built-in
-		// `SumToMonoMixer` is used. Control side, and must not be called while
-		// a render is in flight.
-		void setMixer(Mixer& mixer) noexcept;
+		// which must outlive this object, and resets the output stage to
+		// `channel_count` channels, the mixer's channel count. Room for them
+		// must have been reserved: one channel always is. Without a call, the
+		// built-in `SumToMonoMixer` is used. Control side, and must not be
+		// called while a render is in flight.
+		void setMixer(Mixer& mixer, std::uint32_t channel_count) noexcept;
 
 		// Starts one chip instance playing `program`, seeded by
 		// `instance_seed`. Every voice whose `start_subtick` is zero is gated on

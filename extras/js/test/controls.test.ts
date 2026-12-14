@@ -3,8 +3,20 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { between, createSynth, firstSound, held, peak, play, risingCrossings, rms, timed } from './play.js';
-import type { Controls, SoundProgram } from '../lib/glirps.js';
+import {
+	between,
+	createSynth,
+	exact,
+	firstSound,
+	held,
+	peak,
+	play,
+	risingCrossings,
+	rms,
+	testOutputStage,
+	timed,
+} from './play.js';
+import type { Controls, CreateOptions, OutputStage, SoundProgram } from '../lib/glirps.js';
 
 const rate = 48000;
 const tone: SoundProgram = { gate: 'held', basePitch: { semitone: 45 }, voices: [{ waveform: 'triangle' }] };
@@ -17,8 +29,8 @@ const frequency = (samples: Float32Array) => risingCrossings(samples) / (samples
 const controlDelay = 0.02 + 64 / rate;
 
 /** A synth playing one sound, whose output is taken in spans of time. */
-async function playing(program: SoundProgram) {
-	const { context, synth, warnings } = await createSynth();
+async function playing(program: SoundProgram, create: CreateOptions = {}) {
+	const { context, synth, warnings } = await createSynth({}, create);
 	const loaded = await synth.loadProgram(program);
 	const sound = synth.start(loaded);
 	/** Renders `seconds` and returns them without the first `skip`. */
@@ -54,7 +66,8 @@ describe('live controls', () => {
 	});
 
 	test('the gain multiplier, which does not end the sound', async () => {
-		const { sound, next, close } = await playing(saw);
+		// Checks that the sound falls silent.
+		const { sound, next, close } = await playing(saw, exact);
 		const full = rms(await next());
 		sound.updateControls({ gainMultiplier: 0 });
 		assert.equal(peak(await next()), 0);
@@ -77,7 +90,8 @@ describe('live controls', () => {
 
 	test('take effect within a base tick, also with a tick multiplier', async () => {
 		for (const tickMultiplier of [1, 16]) {
-			const { context, sound, close } = await playing({ ...saw, grit: { tickMultiplier } });
+			// Checks that the sound falls silent.
+			const { context, sound, close } = await playing({ ...saw, grit: { tickMultiplier } }, exact);
 			await context.render(0.1);
 			sound.updateControls({ gainMultiplier: 0 });
 			const samples = await context.render(0.1);
@@ -174,7 +188,8 @@ describe('per-voice controls', () => {
 	});
 
 	test('the pulse width of one voice, until it is reset', async () => {
-		const { sound, next, close } = await playing(pulse);
+		// Measures the pulse width by the DC offset, which the output stage removes.
+		const { sound, next, close } = await playing(pulse, exact);
 		near(mean(await next()), 0, 0.01);
 		sound.updateControls({ voices: [{ pulseWidth: 0.4 }] });
 		assert.ok(mean(await next()) > 0.15);
@@ -248,7 +263,8 @@ describe('per-voice controls', () => {
 
 	test('the gate of a voice on a timed sound, which still ends at its release time', async () => {
 		const timedTone: SoundProgram = { ...timed({ waveform: 'triangle' }, 640), basePitch: { semitone: 45 } };
-		const { sound, next, close } = await playing(timedTone);
+		// Checks that the sound falls silent.
+		const { sound, next, close } = await playing(timedTone, exact);
 		await next(0.1, 0);
 		sound.updateControls({ voices: [{ gate: false }] });
 		assert.ok(silent(await next(0.2, 0.1)));
@@ -696,17 +712,19 @@ describe('scheduled calls', () => {
 	/** The first base tick at or after `seconds`, for a synth that rendered first at time 0. */
 	const nextTick = (seconds: number) => Math.ceil(seconds * 50 - 1e-9) / 50;
 	/** How long a sound that starts at once takes to be heard. */
-	const attack = async () => onset((await play(saw)).samples);
+	const attack = async (outputStage: OutputStage = testOutputStage) =>
+		onset((await play(saw, { outputStage })).samples);
 
 	for (const quantumFrames of [128, 100]) {
 		test(`a start and a stop land on the next base tick, with quanta of ${quantumFrames} frames`, async () => {
-			const { context, synth, warnings } = await createSynth({ quantumFrames });
+			// Checks that the sound falls silent.
+			const { context, synth, warnings } = await createSynth({ quantumFrames }, exact);
 			// Between two base ticks, so it starts at the next one, 0.26.
 			const sound = synth.start(await synth.loadProgram(saw), { at: 0.25 });
 			// On a base tick.
 			sound.stop({ at: 0.4 });
 			const samples = await context.render(0.6);
-			near(onset(samples), nextTick(0.25) + (await attack()), tolerance);
+			near(onset(samples), nextTick(0.25) + (await attack(exact.outputStage)), tolerance);
 			assert.ok(peak(between(samples, 0.35, 0.399)) > 0.1);
 			assert.equal(peak(between(samples, 0.4 + tolerance, 0.6)), 0);
 			assert.deepEqual(sound.result, { reason: 'stopped' });
@@ -727,7 +745,8 @@ describe('scheduled calls', () => {
 	});
 
 	test('the gate and the controls change at their times', async () => {
-		const { context, sound, close } = await playing({ ...tone, voices: [{ waveform: 'triangle' }] });
+		// Checks that the sound falls silent.
+		const { context, sound, close } = await playing({ ...tone, voices: [{ waveform: 'triangle' }] }, exact);
 		sound.updateControls({ pitchCents: 1200 }, { at: 0.3 });
 		sound.resetControls(['pitchCents'], { at: 0.6 });
 		sound.setGate(false, { at: 0.9 });
@@ -861,7 +880,8 @@ describe('scheduled calls', () => {
 	});
 
 	test('scheduled notes in a row reuse the same program', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Finds where each note begins after the one before falls silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const program = await synth.loadProgram(timed({}, 64));
 		const sounds = Array.from({ length: 40 }, (_, i) => synth.start(program, { at: i * 0.1 }));
 		program.dispose();
@@ -916,7 +936,8 @@ describe('one control grid for all sounds', () => {
 	 * heard.
 	 */
 	async function silenceTwo(sampleRate: number, secondAt: number, at: number) {
-		const { context, synth, warnings } = await createSynth({ sampleRate }, { buses: 2 });
+		// Finds where each sound falls silent.
+		const { context, synth, warnings } = await createSynth({ sampleRate }, { buses: 2, ...exact });
 		const program = await synth.loadProgram(saw);
 		const sounds = [synth.start(program), synth.start(program, { bus: 1, at: secondAt })];
 		await context.render(at - 0.05);
@@ -959,7 +980,8 @@ describe('one control grid for all sounds', () => {
 
 	test('a call timed on the grid is heard from that base tick, not the next', async () => {
 		for (const sampleRate of [48000, 44100]) {
-			const { context, synth } = await createSynth({ sampleRate });
+			// Finds where the sound falls silent.
+			const { context, synth } = await createSynth({ sampleRate }, exact);
 			const sound = synth.start(await synth.loadProgram(saw));
 			sound.updateControls({ gainMultiplier: 0 }, { at: 0.3 });
 			const samples = await context.render(0.4);

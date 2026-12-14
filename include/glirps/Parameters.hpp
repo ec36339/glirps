@@ -31,6 +31,24 @@ namespace glirps
 		/// default is `default_oversampling_factor`; a block renderer starts with
 		/// the factor it was created with.
 		oversampling_factor,
+		/// The stage after the mixer, an `OutputStageMode`. The default is
+		/// `OutputStageMode::c64`. Applying a change of this key alone keeps
+		/// sounds playing; it clears the state of the stage's filters.
+		output_stage,
+	};
+
+	/// What the output stage does to the mixer's output, the last step of
+	/// rendering. Values are only appended.
+	enum class OutputStageMode : std::uint8_t
+	{
+		/// Filters every channel as the output of the C64 board does: a
+		/// one-pole high-pass at 16 Hz, which removes DC, then a one-pole
+		/// low-pass at 16 kHz. Each has its -3 dB point at that frequency. At
+		/// sample rates of 32000 Hz and below the low-pass is left out, as
+		/// 16 kHz is at or above the Nyquist frequency.
+		c64,
+		/// Passes the output unchanged, with any DC offset of the voices.
+		none,
 	};
 
 	/// Why setting, getting, or applying a parameter failed. Values are only
@@ -138,6 +156,8 @@ namespace glirps
 		inline constexpr ParameterKey<std::uint32_t> sample_rate_hz{SynthParameter::sample_rate_hz};
 		/// @copydoc SynthParameter::oversampling_factor
 		inline constexpr ParameterKey<std::uint32_t> oversampling_factor{SynthParameter::oversampling_factor};
+		/// @copydoc SynthParameter::output_stage
+		inline constexpr ParameterKey<OutputStageMode> output_stage{SynthParameter::output_stage};
 	}
 
 	/// Helpers of the inline templates. No part of the API.

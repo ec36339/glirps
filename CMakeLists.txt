@@ -98,6 +98,7 @@ target_sources(glirps
 		src/impl/Logger.hpp
 		src/impl/Mixer.hpp
 		src/impl/Oscillator.hpp
+		src/impl/OutputStage.hpp
 		src/impl/ParameterStage.hpp
 		src/impl/StateVariableFilter.hpp
 		src/impl/SumToMonoMixer.hpp

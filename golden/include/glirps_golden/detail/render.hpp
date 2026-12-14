@@ -237,6 +237,7 @@ namespace glirps::golden::detail
 		if (!created)
 			return std::unexpected(created.error);
 		const SynthOwner synth(created.synth);
+		synthSetParameter(created.synth, parameters::output_stage, golden.output_stage);
 		synthConfigure(created.synth, sample_rate_hz, oversampling_factor);
 		synthSetGritScale(created.synth, golden.grit_scale);
 		const auto started = synthStart(created.synth, program, golden.seed, golden.onset_delay_base_ticks);

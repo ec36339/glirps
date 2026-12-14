@@ -3,7 +3,8 @@
 export interface EngineModule {
 	readonly HEAPF32: Float32Array;
 	readonly HEAPF64: Float64Array;
-	_gjs_create(sampleRate: number, oversampling: number, busCount: number, alignment: number): number;
+	_gjs_create(sampleRate: number, oversampling: number, busCount: number, alignment: number,
+		outputStage: number): number;
 	_gjs_bus_count(): number;
 	_gjs_scratch(): number;
 	_gjs_load_program(count: number): number;

@@ -56,6 +56,7 @@ Differences from the C++ library:
 - A synth has one mono output bus unless `CreateOptions.buses` asks for up to 16, and a sound is heard on the bus that its start names, 0 by default.
 - There is no onset delay. `CreateOptions.controlAlignment` and `StartOptions.immediate` decide where a sound's onset lands, and `StartOptions.at` and `Voice.startSubtick` serve most other uses.
 - How sounds line up with each other is set for the whole synth by `CreateOptions.controlAlignment`, `'baseTick'` by default. See [Timing](#timing).
+- The [output stage](../../docs/output-stage.md) filters each bus, `'c64'` by default as in the C++ library. `CreateOptions.outputStage` chooses it when the synth is created, and it cannot change later.
 - The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
 
 ## Timing

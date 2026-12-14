@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, test } from 'node:test';
 
 import { FakeContext, settle } from './fake-audio.js';
-import { between, createSynth, held, peak, play, risingCrossings, rms, timed } from './play.js';
+import { between, createSynth, exact, held, peak, play, risingCrossings, rms, timed } from './play.js';
 import {
 	ProgramError,
 	Synth,
@@ -47,7 +47,11 @@ describe('Synth.create', () => {
 		for (const controlAlignment of ['', 'base', 'BaseTick', 'subtick']) {
 			await assert.rejects(Synth.create(context, { controlAlignment: controlAlignment as never }), RangeError);
 		}
-		const invalid = [{ oversampling: '4' }, { wasm: 'glirps.wasm' }, { quality: 1 }, { controlAlignment: 1 }, null];
+		for (const outputStage of ['', 'C64', 'sid', 'off']) {
+			await assert.rejects(Synth.create(context, { outputStage: outputStage as never }), RangeError);
+		}
+		const invalid = [{ oversampling: '4' }, { wasm: 'glirps.wasm' }, { quality: 1 }, { controlAlignment: 1 },
+			{ outputStage: 0 }, null];
 		for (const options of invalid) {
 			await assert.rejects(Synth.create(context, options as never), TypeError);
 		}
@@ -81,9 +85,37 @@ describe('Synth.create', () => {
 	});
 });
 
+describe('the output stage', () => {
+	test('is c64 unless the options name another', async () => {
+		const context = new FakeContext().asAudioContext();
+		const byDefault = await Synth.create(context);
+		const none = await Synth.create(context, { outputStage: 'none' });
+		assert.equal(byDefault.outputStage, 'c64');
+		assert.equal(none.outputStage, 'none');
+		byDefault.close();
+		none.close();
+	});
+
+	test('c64 removes the DC offset of a narrow pulse, and none keeps it', async () => {
+		const mean = async (outputStage: 'c64' | 'none') => {
+			const { context, synth, warnings } = await createSynth({}, { outputStage });
+			synth.start(await synth.loadProgram(held({ waveform: 'pulse', pulseWidth: 0.1 })));
+			const samples = between(await context.render(1), 0.5, 1);
+			assert.deepEqual(warnings, []);
+			synth.close();
+			return samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+		};
+		const filtered = await mean('c64');
+		const unfiltered = await mean('none');
+		assert.ok(Math.abs(unfiltered) > 0.05, `unfiltered mean ${unfiltered}`);
+		assert.ok(Math.abs(filtered) < Math.abs(unfiltered) / 100, `filtered mean ${filtered}`);
+	});
+});
+
 describe('sounds', () => {
 	test('a timed sound plays, ends by itself, and says so', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Checks that the sound falls silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const sound = synth.start(await synth.loadProgram(timed()));
 		assert.equal(sound.result, undefined);
 		const samples = await context.render(0.5);
@@ -101,14 +133,16 @@ describe('sounds', () => {
 	for (const sampleRate of [44100, 48000, 96000]) {
 		test(`the gate keeps its time at ${sampleRate} Hz`, async () => {
 			// 50 ticks are one second.
-			const { samples } = await play(timed({}, 800), { sampleRate, seconds: 1.2 });
+			// Finds where the sound falls silent.
+			const { samples } = await play(timed({}, 800), { sampleRate, seconds: 1.2, ...exact });
 			assert.ok(peak(between(samples, 0.97, 0.99, sampleRate)) > 0.1);
 			assert.equal(peak(between(samples, 1.05, 1.2, sampleRate)), 0);
 		});
 	}
 
 	test('a held sound plays until its gate closes', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Checks that the sound falls silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const program = await synth.loadProgram(held({ envelope: { releaseSeconds: 0.05 } }));
 		assert.equal(program.held, true);
 		const sound = synth.start(program);
@@ -160,7 +194,8 @@ describe('sounds', () => {
 	});
 
 	test('stop and stopAll cut sounds off', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Checks that the sounds fall silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const program = await synth.loadProgram(held());
 		const [first, second, third] = [synth.start(program), synth.start(program), synth.start(program)];
 		await context.render(0.1);
@@ -300,7 +335,8 @@ describe('what reaches the engine', () => {
 	});
 
 	test('the release time', async () => {
-		const { samples } = await play(timed({ envelope: { releaseSeconds: 0.5 } }), { seconds: 1 });
+		// Finds where the release ends.
+		const { samples } = await play(timed({ envelope: { releaseSeconds: 0.5 } }), { seconds: 1, ...exact });
 		assert.ok(peak(between(samples, 0.3, 0.4)) > 0.005, 'released too fast');
 		assert.equal(peak(between(samples, 0.8, 1)), 0);
 	});
