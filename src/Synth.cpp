@@ -1197,6 +1197,8 @@ namespace glirps::impl
 		};
 
 		std::uint32_t sample_rate_hz = 0;
+		std::uint32_t oversampling_factor = default_oversampling_factor;
+		ParameterStage staged_parameters;
 		float grit_scale = 1.0f;
 		Mixer* mixer = nullptr;
 		SumToMonoMixer default_mixer;
@@ -1265,6 +1267,40 @@ namespace glirps::impl
 			impl_->render_slots.at(s).renderer->reconfigure(sample_rate_hz, oversampling_factor);
 		}
 		impl_->sample_rate_hz = sample_rate_hz;
+		impl_->oversampling_factor = oversampling_factor;
+	}
+
+	ParameterSetResult Synth::setParameter(SynthParameter key, double value) noexcept
+	{
+		return impl_->staged_parameters.set(key, value);
+	}
+
+	ParameterF64Result Synth::getParameter(SynthParameter key) const noexcept
+	{
+		return getParameterF64(
+			ParameterValues{.sample_rate_hz = impl_->sample_rate_hz, .oversampling_factor = impl_->oversampling_factor},
+			key);
+	}
+
+	std::optional<ParameterFailure> Synth::takeParameterFailure() noexcept
+	{
+		return impl_->staged_parameters.takeFailure();
+	}
+
+	void Synth::clearStagedParameters() noexcept { impl_->staged_parameters.clear(); }
+
+	std::expected<void, ParameterFailure> Synth::applyParameters(bool force)
+	{
+		const ParameterValues applied{.sample_rate_hz = impl_->sample_rate_hz,
+			.oversampling_factor = impl_->oversampling_factor};
+		const ParameterValues values = impl_->staged_parameters.over(applied);
+		impl_->staged_parameters.clear();
+		if (values.sample_rate_hz == 0)
+			return std::unexpected(
+				ParameterFailure{.error = ParameterError::not_set, .key = SynthParameter::sample_rate_hz});
+		if (force || values != applied)
+			configure(values.sample_rate_hz, values.oversampling_factor);
+		return {};
 	}
 
 	void Synth::setGritScale(float scale) noexcept
@@ -1703,6 +1739,8 @@ namespace glirps::impl
 	void Synth::render(std::span<float> output) noexcept
 	{
 		const DenormalGuard guard;
+		// A synth renders only once a sample rate has been applied.
+		assert(impl_->sample_rate_hz != 0 && "configure the synth or apply its parameters before rendering");
 
 		Mixer& mixer = impl_->mixer != nullptr ? *impl_->mixer : impl_->default_mixer;
 		const std::uint32_t channels = mixer.getChannelCount();

@@ -2,6 +2,7 @@
 
 #include "Allocator.hpp"
 #include "Mixer.hpp"
+#include "ParameterStage.hpp"
 #include "glirps/ChipInstanceHandle.hpp"
 #include "glirps/ControlParams.hpp"
 #include "glirps/ParameterBlock.hpp"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace glirps::impl
@@ -47,6 +49,26 @@ namespace glirps::impl
 
 		// As above, with an explicit oversampling factor.
 		void configure(std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor);
+
+		// Checks and stages a parameter; a failure is kept until the next
+		// apply. Control side.
+		ParameterSetResult setParameter(SynthParameter key, double value) noexcept;
+
+		// Returns the applied value of a parameter. Control side.
+		[[nodiscard]] ParameterF64Result getParameter(SynthParameter key) const noexcept;
+
+		// Returns the kept failure of a set, if any, and forgets it. Control side.
+		[[nodiscard]] std::optional<ParameterFailure> takeParameterFailure() noexcept;
+
+		// Forgets every staged parameter and the kept failure. Control side.
+		void clearStagedParameters() noexcept;
+
+		// Applies the staged parameters and forgets them. Configures the synth,
+		// discarding every instance, when a value changes or `force` is set;
+		// otherwise instances keep playing. Fails with `not_set` when no sample
+		// rate was ever given, applying nothing. Must not overlap any other call.
+		// A failed allocation throws `std::bad_alloc`, as `configure` does.
+		[[nodiscard]] std::expected<void, ParameterFailure> applyParameters(bool force);
 
 		// Sets the grit scale, from 0 (no quantization) to 1 (the program's
 		// grit profile, the default). Control side; takes effect on the next

@@ -3,6 +3,10 @@
 #include "impl/Allocator.hpp"
 #include "impl/BlockRenderer.hpp"
 #include "impl/Logger.hpp"
+#include "impl/ParameterStage.hpp"
+
+#include <optional>
+#include <utility>
 
 // The opaque type `BlockRendererHandle` points at. Owns the backend
 // `BlockRenderer` plus the allocator and logger of the environment it was
@@ -15,14 +19,33 @@ struct glirps::BlockRendererObject final
 		const impl::Logger& environment_logger)
 		: allocator(environment_allocator)
 		, logger(environment_logger)
+		, applied{.sample_rate_hz = sample_rate_hz, .oversampling_factor = oversampling_factor}
 		, backend(sample_rate_hz, oversampling_factor, environment_allocator)
 	{
+	}
+
+	// Applies the staged parameters and forgets them. Recomputes the
+	// rate-dependent constants when a value changes or `force` is set. A failed
+	// allocation throws `std::bad_alloc`.
+	void applyParameters(bool force)
+	{
+		const glirps::impl::ParameterValues values = staged.over(applied);
+		staged.clear();
+		if (force || values != applied)
+		{
+			backend.reconfigure(values.sample_rate_hz, values.oversampling_factor);
+			applied = values;
+		}
 	}
 
 	// The allocation of the environment, used to release this object.
 	impl::AllocatorRef allocator;
 	// The log callback of the environment.
 	impl::Logger logger;
+	// The applied parameters.
+	impl::ParameterValues applied;
+	// The staged parameters and the kept error of a set.
+	impl::ParameterStage staged;
 	// The synthesis backend behind the opaque handle.
 	impl::BlockRenderer backend;
 };
@@ -40,6 +63,15 @@ namespace glirps
 	{
 		const Environment resolved = environment != nullptr ? *environment : Environment{};
 		const impl::Logger logger(resolved.logger);
+		if (!impl::checkParameter(SynthParameter::sample_rate_hz, static_cast<double>(sample_rate_hz))
+			|| !impl::checkParameter(SynthParameter::oversampling_factor, static_cast<double>(oversampling_factor)))
+		{
+			logger.log(LogSeverity::error,
+				"blockRendererCreate: sample rate {} Hz or oversampling factor {} out of range",
+				sample_rate_hz,
+				oversampling_factor);
+			return BlockRendererCreateResult{.error = BlockRendererCreateError::invalid_arguments};
+		}
 		if ((resolved.allocator.allocate == nullptr) != (resolved.allocator.deallocate == nullptr))
 		{
 			logger.log(LogSeverity::warning, "AllocatorCallbacks is partially populated; using the default allocation");
@@ -87,7 +119,65 @@ namespace glirps
 			"blockRendererReconfigure: sample rate {} Hz, oversampling factor {}",
 			sample_rate_hz,
 			oversampling_factor);
-		renderer->backend.reconfigure(sample_rate_hz, oversampling_factor);
+		// It returns nothing, so a kept error of a set cannot be reported: log it
+		// and apply the values that were staged.
+		if (const std::optional<impl::ParameterFailure> failure = renderer->staged.takeFailure())
+			renderer->logger.log(LogSeverity::warning,
+				"blockRendererReconfigure: discarding the error {} of setting parameter {}",
+				std::to_underlying(failure->error),
+				std::to_underlying(failure->key));
+		const ParameterSetResult rate
+			= renderer->staged.set(SynthParameter::sample_rate_hz, static_cast<double>(sample_rate_hz));
+		const ParameterSetResult oversampling
+			= renderer->staged.set(SynthParameter::oversampling_factor, static_cast<double>(oversampling_factor));
+		if (!rate || !oversampling)
+		{
+			renderer->logger.log(LogSeverity::error,
+				"blockRendererReconfigure: sample rate {} Hz or oversampling factor {} out of range; nothing applied",
+				sample_rate_hz,
+				oversampling_factor);
+			renderer->staged.clear();
+			return;
+		}
+		renderer->applyParameters(true);
+	}
+
+	ParameterSetResult
+	blockRendererSetParameterF64(BlockRendererHandle renderer, SynthParameter key, double value) noexcept
+	{
+		const ParameterSetResult result = renderer->staged.set(key, value);
+		if (!result)
+			renderer->logger.log(LogSeverity::debug,
+				"blockRendererSetParameterF64: parameter {} rejected {} with error {}",
+				std::to_underlying(key),
+				value,
+				std::to_underlying(result.error));
+		return result;
+	}
+
+	ParameterF64Result blockRendererGetParameterF64(BlockRendererHandle renderer, SynthParameter key) noexcept
+	{
+		return impl::getParameterF64(renderer->applied, key);
+	}
+
+	ParameterApplyResult blockRendererApplyParameters(BlockRendererHandle renderer) noexcept
+	{
+		if (const std::optional<impl::ParameterFailure> failure = renderer->staged.takeFailure())
+		{
+			renderer->staged.clear();
+			return ParameterApplyResult{.error = failure->error, .key = failure->key};
+		}
+		try
+		{
+			renderer->applyParameters(false);
+			return ParameterApplyResult{.ok = true};
+		}
+		catch (...)
+		{
+			renderer->logger.log(LogSeverity::error, "blockRendererApplyParameters: allocation failed");
+			return ParameterApplyResult{.error = ParameterError::allocation_failure,
+				.key = SynthParameter::oversampling_factor};
+		}
 	}
 
 	void blockRendererResetState(BlockRendererHandle renderer) noexcept { renderer->backend.resetState(); }

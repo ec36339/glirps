@@ -11,6 +11,7 @@
 #include "FilterMode.hpp"
 #include "GritProfile.hpp"
 #include "ParameterBlock.hpp"
+#include "Parameters.hpp"
 #include "SoundProgram.hpp"
 #include "Span.hpp"
 #include "StartError.hpp"
@@ -20,6 +21,7 @@
 #include "frequency.hpp"
 
 #include <cstdint>
+#include <utility>
 
 /// @namespace glirps
 /// GLIRPS, Retro sound effect synthesizer for games inspired by the 6581/8580
@@ -153,19 +155,99 @@ namespace glirps
 	/// @ingroup synth
 	void synthDestroy(SynthHandle synth) noexcept;
 
-	/// Derives every rate-dependent value from `sample_rate_hz` and selects
-	/// `oversampling_factor`. Invalidates every live instance.
+	/// Sets the sample rate and the oversampling factor and applies them together with every staged parameter,
+	/// as @ref synthApplyParameters does. Its arguments take the place of staged values of the same keys. Unlike
+	/// @ref synthApplyParameters, it always configures the synth, so it invalidates every live instance even when
+	/// no value changes.
+	///
+	/// This function is frozen: new settings become parameters, never new arguments of it.
+	///
+	/// It returns nothing, so errors are logged instead. A kept error of an earlier @ref synthSetParameterF64 is
+	/// logged as a warning and discarded, and the values that were staged are applied. An argument out of range is
+	/// logged as an error, and then nothing is applied and every staged value is discarded.
 	/// @param synth The synth to configure.
-	/// @param sample_rate_hz The output sample rate, in hertz.
-	/// @param oversampling_factor The internal oversampling factor, a positive integer. Oscillators, envelopes, and
-	///   filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
+	/// @param sample_rate_hz The output sample rate, in hertz, from `min_sample_rate_hz` to `max_sample_rate_hz`.
+	/// @param oversampling_factor The internal oversampling factor, from 1 to `max_oversampling_factor`.
+	///   Oscillators, envelopes, and filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
 	/// @pre No other call on `synth` is in progress, including calls from the render side such as @ref synthRender.
-	/// @post Every instance is expired, so @ref synthIsComplete reports true for it.
+	/// @post Unless an argument was out of range, every instance is expired, so @ref synthIsComplete reports true
+	///   for it.
 	/// @throws std::bad_alloc An oversampling factor above `default_oversampling_factor` can allocate, and a failed
 	///   allocation throws. `synth` may then only be configured again or destroyed.
 	/// @threading Called from the control side. May block in the memory allocator.
 	/// @ingroup synth
 	void synthConfigure(SynthHandle synth, std::uint32_t sample_rate_hz, std::uint32_t oversampling_factor);
+
+	/// Stages a parameter, carried as a `double`. The value is checked now and takes effect at the next
+	/// @ref synthApplyParameters or @ref synthConfigure. A value that fails stages nothing, and its error is kept
+	/// until the next apply, which reports it, so a caller may check only the apply. A later failure does not
+	/// replace a kept one.
+	///
+	/// This is the untyped form, for callers that know the key only at run time. C++ callers use
+	/// @ref synthSetParameter with a typed key.
+	/// @param synth The synth to update.
+	/// @param key The parameter.
+	/// @param value The value, checked against the key's range and, for an integer key, for a fractional part.
+	/// @return Whether the value was staged.
+	/// @threading Called from the control side.
+	/// @ingroup synth
+	ParameterSetResult synthSetParameterF64(SynthHandle synth, SynthParameter key, double value) noexcept;
+
+	/// Returns the applied value of a parameter, carried as a `double`. Staged values are not returned.
+	/// @param synth The synth to query.
+	/// @param key The parameter.
+	/// @return The applied value, or `ParameterError::not_set` for a sample rate that was never applied.
+	/// @threading Called from the control side.
+	/// @ingroup synth
+	[[nodiscard]] ParameterF64Result synthGetParameterF64(SynthHandle synth, SynthParameter key) noexcept;
+
+	/// Makes every staged parameter take effect at once, and forgets the staged values.
+	///
+	/// If a set failed since the last apply, it reports that error and the key it concerns, applies nothing, and
+	/// forgets the error, so the next round starts clean. It also applies nothing and reports
+	/// `ParameterError::not_set` while no sample rate has ever been set. With nothing staged, it succeeds and does
+	/// nothing.
+	///
+	/// When the sample rate or the oversampling factor changes, the synth is configured anew and every live
+	/// instance is invalidated, as with @ref synthConfigure. Otherwise live instances keep playing.
+	/// @param synth The synth to update.
+	/// @return Whether the staged values were applied.
+	/// @pre No other call on `synth` is in progress, including calls from the render side such as @ref synthRender.
+	/// @post After `ParameterError::allocation_failure`, `synth` may only be configured again or destroyed.
+	/// @threading Called from the control side. May block in the memory allocator.
+	/// @ingroup synth
+	[[nodiscard]] ParameterApplyResult synthApplyParameters(SynthHandle synth) noexcept;
+
+	/// Stages a parameter through its typed key. A value of another type, or one that would narrow, does not
+	/// compile. Otherwise as @ref synthSetParameterF64, which it calls.
+	/// @tparam T The value type of the key.
+	/// @tparam V The type of the value given.
+	/// @param synth The synth to update.
+	/// @param key The typed key, from namespace `glirps::parameters`.
+	/// @param value The value.
+	/// @return Whether the value was staged.
+	/// @threading Called from the control side.
+	/// @ingroup synth
+	template<class T, class V>
+		requires detail::F64Value<T> && detail::ConvertsWithoutNarrowing<V, T>
+	inline ParameterSetResult synthSetParameter(SynthHandle synth, ParameterKey<T> key, V&& value) noexcept
+	{
+		return synthSetParameterF64(synth, key.id, detail::toF64(T{std::forward<V>(value)}));
+	}
+
+	/// Returns the applied value of a parameter through its typed key. Otherwise as @ref synthGetParameterF64,
+	/// which it calls.
+	/// @tparam T The value type of the key.
+	/// @param synth The synth to query.
+	/// @param key The typed key, from namespace `glirps::parameters`.
+	/// @return The applied value, of the key's type.
+	/// @threading Called from the control side.
+	/// @ingroup synth
+	template<detail::F64Value T>
+	[[nodiscard]] inline ParameterResult<T> synthGetParameter(SynthHandle synth, ParameterKey<T> key) noexcept
+	{
+		return detail::toTyped<T>(synthGetParameterF64(synth, key.id));
+	}
 
 	/// Sets the grit scale.
 	/// @param synth The synth to update.
@@ -314,6 +396,8 @@ namespace glirps
 	/// previous mode before it returns; on other targets it leaves the mode alone.
 	/// @param synth The synth to render.
 	/// @param output Caller-owned buffer receiving the mixed frames.
+	/// @pre A sample rate has been applied, by @ref synthConfigure or @ref synthApplyParameters. A debug build
+	///   asserts it.
 	/// @pre `output` holds a whole number of sub-blocks, each @ref sub_block_frame_count frames times
 	///   @ref synthGetChannelCount channels.
 	/// @threading Called from the render side. Runs the callbacks of the installed mixer (@ref synthSetMixer) on
