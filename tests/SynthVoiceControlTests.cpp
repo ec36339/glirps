@@ -31,6 +31,9 @@ namespace
 		explicit StartedInstance(const glirps::SoundProgram& program, glirps::ControlParams initial = {})
 			: owner_(glirps::synthCreate(1, 4).synth)
 		{
+			// The output stage is off, so that sounds with different histories
+			// can be compared sample by sample.
+			glirps::synthSetParameter(owner_.get(), glirps::parameters::output_stage, glirps::OutputStageMode::none);
 			glirps::synthConfigure(owner_.get(), test_sample_rate_hz, test_oversampling_factor);
 			glirps::synthSetGritScale(owner_.get(), 0.0f);
 			instance_ = glirps::synthStart(owner_.get(), program, 0, 0, initial).instance;

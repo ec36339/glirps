@@ -47,6 +47,7 @@ set(glirps_test_sources
 	LoggerTests.cpp
 	ParameterTests.cpp
 	OscillatorTests.cpp
+	OutputStageTests.cpp
 	PitchTests.cpp
 	SpanTests.cpp
 	StateVariableFilterTests.cpp

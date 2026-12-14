@@ -31,6 +31,8 @@ static_assert(std::is_standard_layout_v<glirps::CreateResult>);
 static_assert(std::is_trivially_copyable_v<glirps::CreateResult>);
 static_assert(std::is_standard_layout_v<glirps::StartResult>);
 static_assert(std::is_trivially_copyable_v<glirps::StartResult>);
+static_assert(std::is_standard_layout_v<glirps::SetMixerResult>);
+static_assert(std::is_trivially_copyable_v<glirps::SetMixerResult>);
 static_assert(std::is_standard_layout_v<glirps::ParameterSetResult>);
 static_assert(std::is_trivially_copyable_v<glirps::ParameterSetResult>);
 static_assert(std::is_standard_layout_v<glirps::ParameterApplyResult>);

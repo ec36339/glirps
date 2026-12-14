@@ -64,8 +64,9 @@ namespace glirps::impl
 		void clearStagedParameters() noexcept;
 
 		// Applies the staged parameters and forgets them. Configures the synth,
-		// discarding every instance, when a value changes or `force` is set;
-		// otherwise instances keep playing. Fails with `not_set` when no sample
+		// discarding every instance, when the sample rate or the oversampling
+		// factor changes or `force` is set; otherwise instances keep playing. A
+		// changed output stage mode only switches the stage and clears its state. Fails with `not_set` when no sample
 		// rate was ever given, applying nothing. Must not overlap any other call.
 		// A failed allocation throws `std::bad_alloc`, as `configure` does.
 		[[nodiscard]] std::expected<void, ParameterFailure> applyParameters(bool force);

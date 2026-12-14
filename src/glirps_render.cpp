@@ -3,9 +3,11 @@
 #include "impl/Allocator.hpp"
 #include "impl/BlockRenderer.hpp"
 #include "impl/Logger.hpp"
+#include "impl/OutputStage.hpp"
 #include "impl/ParameterStage.hpp"
 
 #include <optional>
+#include <span>
 #include <utility>
 
 // The opaque type `BlockRendererHandle` points at. Owns the backend
@@ -21,20 +23,32 @@ struct glirps::BlockRendererObject final
 		, logger(environment_logger)
 		, applied{.sample_rate_hz = sample_rate_hz, .oversampling_factor = oversampling_factor}
 		, backend(sample_rate_hz, oversampling_factor, environment_allocator)
+		, output_stage(environment_allocator)
 	{
+		output_stage.reset(1);
+		output_stage.configure(sample_rate_hz);
 	}
 
 	// Applies the staged parameters and forgets them. Recomputes the
-	// rate-dependent constants when a value changes or `force` is set. A failed
-	// allocation throws `std::bad_alloc`.
+	// rate-dependent constants when the sample rate or the oversampling factor
+	// changes or `force` is set. A changed output stage mode only switches the
+	// stage and clears its state. A failed allocation throws `std::bad_alloc`.
 	void applyParameters(bool force)
 	{
 		const glirps::impl::ParameterValues values = staged.over(applied);
 		staged.clear();
-		if (force || values != applied)
+		if (force || values.sample_rate_hz != applied.sample_rate_hz
+			|| values.oversampling_factor != applied.oversampling_factor)
 		{
 			backend.reconfigure(values.sample_rate_hz, values.oversampling_factor);
-			applied = values;
+			output_stage.configure(values.sample_rate_hz);
+			applied.sample_rate_hz = values.sample_rate_hz;
+			applied.oversampling_factor = values.oversampling_factor;
+		}
+		if (force || values.output_stage != applied.output_stage)
+		{
+			output_stage.setMode(values.output_stage);
+			applied.output_stage = values.output_stage;
 		}
 	}
 
@@ -48,6 +62,8 @@ struct glirps::BlockRendererObject final
 	impl::ParameterStage staged;
 	// The synthesis backend behind the opaque handle.
 	impl::BlockRenderer backend;
+	// The output stage after the backend, with one channel.
+	impl::OutputStage output_stage;
 };
 
 namespace glirps
@@ -180,7 +196,11 @@ namespace glirps
 		}
 	}
 
-	void blockRendererResetState(BlockRendererHandle renderer) noexcept { renderer->backend.resetState(); }
+	void blockRendererResetState(BlockRendererHandle renderer) noexcept
+	{
+		renderer->backend.resetState();
+		renderer->output_stage.clear();
+	}
 
 	void
 	blockRendererSeedVoiceNoise(BlockRendererHandle renderer, std::uint32_t voice_index, std::uint32_t seed) noexcept
@@ -296,10 +316,17 @@ namespace glirps
 
 	void blockRendererRender(BlockRendererHandle renderer, shims::Span<float> output) noexcept
 	{
-		renderer->backend.render(static_cast<std::span<float>>(output));
+		const auto samples = static_cast<std::span<float>>(output);
+		renderer->backend.render(samples);
+		renderer->output_stage.process(samples, 1);
 	}
 
-	float blockRendererRenderOne(BlockRendererHandle renderer) noexcept { return renderer->backend.renderOne(); }
+	float blockRendererRenderOne(BlockRendererHandle renderer) noexcept
+	{
+		float sample = renderer->backend.renderOne();
+		renderer->output_stage.process(std::span<float>(&sample, 1), 1);
+		return sample;
+	}
 
 	bool blockRendererIsComplete(BlockRendererHandle renderer) noexcept { return renderer->backend.isComplete(); }
 }

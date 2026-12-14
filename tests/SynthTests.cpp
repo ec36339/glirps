@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #if defined(_M_IX86) || defined(_M_X64) || defined(__i386__) || defined(__x86_64__)
@@ -94,6 +95,15 @@ namespace
 		unsigned int flush_zero_mode = 0;
 		unsigned int denormals_zero_mode = 0;
 	};
+
+	// Switches the output stage off, so that a render depends on the instances
+	// alone and not on what the stage's filters kept from earlier renders.
+	void disableOutputStage(glirps::impl::Synth& synth)
+	{
+		synth.setParameter(glirps::SynthParameter::output_stage,
+			static_cast<double>(std::to_underlying(glirps::OutputStageMode::none)));
+		EXPECT_TRUE(synth.applyParameters(false).has_value());
+	}
 }
 
 // `nominal_source_level_db` survives a full-amplitude triangle at unity
@@ -415,6 +425,7 @@ TEST(SynthTests, Render_CallerSpanContents_AreOverwritten)
 	// ARRANGE
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
+	disableOutputStage(synth);
 	glirps::test_support::TestProgramStorage program_storage;
 	const glirps::SoundProgram& program = program_storage.program;
 	glirps::test_support::resizeVoices(program_storage, 1);
@@ -1945,6 +1956,7 @@ TEST(SynthTests, ReusedSlotRendersIdenticallyToFreshInstance)
 	// ARRANGE
 	glirps::impl::Synth synth(1, 4);
 	synth.configure(test_sample_rate_hz_synth);
+	disableOutputStage(synth);
 	glirps::test_support::TestProgramStorage program_storage;
 	auto program = sustainedTriangleProgram(program_storage);
 	program_storage.voice_storage.at(0).waveform = glirps::Waveform::noise;
@@ -1975,6 +1987,7 @@ TEST(SynthTests, ReusedSlotWithFewerVoicesMatchesFreshRenderAndCompletes)
 	// ARRANGE
 	glirps::impl::Synth synth(1, 32);
 	synth.configure(test_sample_rate_hz_synth);
+	disableOutputStage(synth);
 
 	glirps::test_support::TestProgramStorage four_voice_storage;
 	auto four_voice = sustainedTriangleProgram(four_voice_storage);
@@ -2010,6 +2023,7 @@ TEST(SynthTests, ReusedSlotWithFewerVoicesMatchesFreshRenderAndCompletes)
 
 	glirps::impl::Synth fresh_synth(1, 32);
 	fresh_synth.configure(test_sample_rate_hz_synth);
+	disableOutputStage(fresh_synth);
 	auto fresh_handle = fresh_synth.start(one_voice, 1);
 	ASSERT_TRUE(fresh_handle.has_value());
 	std::vector<float> fresh(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));

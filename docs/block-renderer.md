@@ -78,6 +78,8 @@ An index of 16 or more is ignored, and the envelope keeps its previous settings.
 
 `blockRendererIsComplete` is true once every voice has finished. Only configured voices count, so a new renderer reports complete. On a new renderer every gate is already on, so configuring a voice starts its attack. After a reset or reconfiguration, gate it on with `blockRendererSetGate`. `blockRendererResetState` deactivates every voice, turns every gate off, clears ring modulation and hard sync, routes every voice through the filter again, and clears signal history. The filter responses and saturation are kept. Set up voices, envelopes, cutoff, resonance, and output gain again before reuse. `blockRendererGetDecimatorGroupDelayInFrames` reports the decimator's group delay in output frames, so that renders at different oversampling factors can be aligned for measurement.
 
+The output passes through the same [output stage](mixer.md#the-output-stage) as the synth's, with one channel and the same parameter, `output_stage`. By default it removes DC and rolls off above 16 kHz. `blockRendererResetState` and a change of the sample rate clear its state. Set it to `OutputStageMode::none` to get the voices' output unchanged.
+
 The output follows the same level convention as the synth: with every gain at 1.0, a voice at full waveform amplitude peaks at the [nominal source level](glossary.md#nominal-source-level). Nothing limits the result.
 
 ## Threading and real-time use

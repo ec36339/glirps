@@ -1270,6 +1270,7 @@ namespace glirps::impl
 			state.retired_generation.store(state.generation.load());
 			impl_->render_slots.at(s).renderer->reconfigure(sample_rate_hz, oversampling_factor);
 		}
+		impl_->output_stage.configure(sample_rate_hz);
 		impl_->sample_rate_hz = sample_rate_hz;
 		impl_->oversampling_factor = oversampling_factor;
 	}
@@ -1281,8 +1282,9 @@ namespace glirps::impl
 
 	ParameterF64Result Synth::getParameter(SynthParameter key) const noexcept
 	{
-		return getParameterF64(
-			ParameterValues{.sample_rate_hz = impl_->sample_rate_hz, .oversampling_factor = impl_->oversampling_factor},
+		return getParameterF64(ParameterValues{.sample_rate_hz = impl_->sample_rate_hz,
+								   .oversampling_factor = impl_->oversampling_factor,
+								   .output_stage = impl_->output_stage.getMode()},
 			key);
 	}
 
@@ -1296,14 +1298,20 @@ namespace glirps::impl
 	std::expected<void, ParameterFailure> Synth::applyParameters(bool force)
 	{
 		const ParameterValues applied{.sample_rate_hz = impl_->sample_rate_hz,
-			.oversampling_factor = impl_->oversampling_factor};
+			.oversampling_factor = impl_->oversampling_factor,
+			.output_stage = impl_->output_stage.getMode()};
 		const ParameterValues values = impl_->staged_parameters.over(applied);
 		impl_->staged_parameters.clear();
 		if (values.sample_rate_hz == 0)
 			return std::unexpected(
 				ParameterFailure{.error = ParameterError::not_set, .key = SynthParameter::sample_rate_hz});
-		if (force || values != applied)
+		// Only the rate and the oversampling factor reconfigure, which discards
+		// every instance. The output stage switches without stopping sounds.
+		if (force || values.sample_rate_hz != applied.sample_rate_hz
+			|| values.oversampling_factor != applied.oversampling_factor)
 			configure(values.sample_rate_hz, values.oversampling_factor);
+		if (force || values.output_stage != applied.output_stage)
+			impl_->output_stage.setMode(values.output_stage);
 		return {};
 	}
 
@@ -1801,6 +1809,7 @@ namespace glirps::impl
 			}
 
 			mixer.endBlock();
+			impl_->output_stage.process(block_output, channels);
 		}
 	}
 }

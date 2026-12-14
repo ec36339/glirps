@@ -103,6 +103,9 @@ namespace glirps_js
 		synth_ = created.synth;
 		sample_rate_hz_ = sample_rate_hz;
 		alignment_ = alignment;
+		// Until glirps-js has an option for the output stage, its output stays as
+		// it was. `synthConfigure` applies the staged value.
+		glirps::synthSetParameter(synth_, glirps::parameters::output_stage, glirps::OutputStageMode::none);
 		glirps::synthConfigure(synth_, sample_rate_hz, oversampling);
 		// The synth keeps a copy of the callbacks.
 		const glirps::MixerCallbacks callbacks = bus_mixer_.callbacks();

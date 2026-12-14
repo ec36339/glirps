@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <utility>
 
 namespace glirps::impl
 {
@@ -16,6 +17,7 @@ namespace glirps::impl
 	{
 		std::uint32_t sample_rate_hz = 0;
 		std::uint32_t oversampling_factor = default_oversampling_factor;
+		OutputStageMode output_stage = OutputStageMode::c64;
 
 		friend bool operator==(const ParameterValues&, const ParameterValues&) = default;
 	};
@@ -43,6 +45,10 @@ namespace glirps::impl
 		case SynthParameter::oversampling_factor:
 			min = 1.0;
 			max = max_oversampling_factor;
+			break;
+		case SynthParameter::output_stage:
+			min = 0.0;
+			max = static_cast<double>(std::to_underlying(OutputStageMode::none));
 			break;
 		default:
 			return std::unexpected(ParameterError::unknown_key);
@@ -80,6 +86,9 @@ namespace glirps::impl
 			case SynthParameter::oversampling_factor:
 				oversampling_factor_ = *checked;
 				break;
+			case SynthParameter::output_stage:
+				output_stage_ = static_cast<OutputStageMode>(*checked);
+				break;
 			}
 			return ParameterSetResult{.ok = true};
 		}
@@ -99,6 +108,8 @@ namespace glirps::impl
 				applied.sample_rate_hz = *sample_rate_hz_;
 			if (oversampling_factor_)
 				applied.oversampling_factor = *oversampling_factor_;
+			if (output_stage_)
+				applied.output_stage = *output_stage_;
 			return applied;
 		}
 
@@ -108,6 +119,7 @@ namespace glirps::impl
 	private:
 		std::optional<std::uint32_t> sample_rate_hz_;
 		std::optional<std::uint32_t> oversampling_factor_;
+		std::optional<OutputStageMode> output_stage_;
 		std::optional<ParameterFailure> failure_;
 	};
 
@@ -122,6 +134,9 @@ namespace glirps::impl
 			return ParameterF64Result{.value = static_cast<double>(applied.sample_rate_hz), .ok = true};
 		case SynthParameter::oversampling_factor:
 			return ParameterF64Result{.value = static_cast<double>(applied.oversampling_factor), .ok = true};
+		case SynthParameter::output_stage:
+			return ParameterF64Result{.value = static_cast<double>(std::to_underlying(applied.output_stage)),
+				.ok = true};
 		default:
 			return ParameterF64Result{.error = ParameterError::unknown_key};
 		}

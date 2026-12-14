@@ -409,3 +409,94 @@ TEST(ParameterTests, BlockRendererApply_AllocationFails_ReportsItAndCanBeReconfi
 	}
 	EXPECT_EQ(allocator.getLiveCount(), 0U);
 }
+
+// ---------------------------------------------------------------------------
+// The output stage
+// ---------------------------------------------------------------------------
+
+TEST(ParameterTests, NewSynth_OutputStage_DefaultsToC64)
+{
+	const glirps::SynthOwner synth = makeSynth();
+
+	const glirps::ParameterResult<glirps::OutputStageMode> mode
+		= glirps::synthGetParameter(synth.get(), gp::output_stage);
+
+	ASSERT_TRUE(mode);
+	EXPECT_EQ(mode.value, glirps::OutputStageMode::c64);
+}
+
+TEST(ParameterTests, Apply_ChangedOutputStage_KeepsInstancesPlaying)
+{
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const glirps::SynthOwner synth = makeSynth();
+	glirps::synthConfigure(synth.get(), test_sample_rate_hz, test_oversampling_factor);
+	const glirps::StartResult started = glirps::synthStart(synth.get(), program, 0);
+	ASSERT_TRUE(started);
+
+	glirps::synthSetParameter(synth.get(), gp::output_stage, glirps::OutputStageMode::none);
+	ASSERT_TRUE(glirps::synthApplyParameters(synth.get()));
+
+	EXPECT_FALSE(glirps::synthIsComplete(synth.get(), started.instance));
+	EXPECT_EQ(glirps::synthGetParameter(synth.get(), gp::output_stage).value, glirps::OutputStageMode::none);
+}
+
+TEST(ParameterTests, Configure_StagedOutputStage_IsApplied)
+{
+	const glirps::SynthOwner synth = makeSynth();
+	glirps::synthSetParameter(synth.get(), gp::output_stage, glirps::OutputStageMode::none);
+
+	glirps::synthConfigure(synth.get(), test_sample_rate_hz, test_oversampling_factor);
+
+	EXPECT_EQ(glirps::synthGetParameter(synth.get(), gp::output_stage).value, glirps::OutputStageMode::none);
+}
+
+TEST(ParameterTests, OutputStage_RawValues_CheckedAsEnumerators)
+{
+	const glirps::SynthOwner synth = makeSynth();
+
+	EXPECT_EQ(glirps::synthSetParameterF64(synth.get(), SynthParameter::output_stage, 2.0).error,
+		ParameterError::out_of_range);
+	EXPECT_EQ(glirps::synthSetParameterF64(synth.get(), SynthParameter::output_stage, 0.5).error,
+		ParameterError::not_integral);
+	EXPECT_TRUE(glirps::synthSetParameterF64(synth.get(), SynthParameter::output_stage, 1.0));
+	// Discards the kept error and applies the staged value.
+	glirps::synthConfigure(synth.get(), test_sample_rate_hz, test_oversampling_factor);
+
+	const glirps::ParameterF64Result mode = glirps::synthGetParameterF64(synth.get(), SynthParameter::output_stage);
+	ASSERT_TRUE(mode);
+	EXPECT_EQ(mode.value, 1.0);
+}
+
+TEST(ParameterTests, OutputStage_ModeNone_ChangesTheRender)
+{
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeSustainedProgram(storage);
+	const glirps::SynthOwner filtered = makeSynth();
+	const glirps::SynthOwner unfiltered = makeSynth();
+	glirps::synthSetParameter(unfiltered.get(), gp::output_stage, glirps::OutputStageMode::none);
+	std::vector<float> filtered_output(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
+	std::vector<float> unfiltered_output(filtered_output.size());
+	for (const glirps::SynthOwner* owner : {&filtered, &unfiltered})
+	{
+		glirps::synthConfigure(owner->get(), test_sample_rate_hz, test_oversampling_factor);
+		ASSERT_TRUE(glirps::synthStart(owner->get(), program, 0));
+	}
+
+	glirps::synthRender(filtered.get(), glirps::shims::toSpan(filtered_output));
+	glirps::synthRender(unfiltered.get(), glirps::shims::toSpan(unfiltered_output));
+
+	EXPECT_NE(filtered_output, unfiltered_output);
+}
+
+TEST(ParameterTests, BlockRenderer_OutputStage_SetApplyGet)
+{
+	const glirps::BlockRendererOwner renderer = makeRenderer();
+	EXPECT_EQ(glirps::blockRendererGetParameter(renderer.get(), gp::output_stage).value, glirps::OutputStageMode::c64);
+
+	glirps::blockRendererSetParameter(renderer.get(), gp::output_stage, glirps::OutputStageMode::none);
+	ASSERT_TRUE(glirps::blockRendererApplyParameters(renderer.get()));
+
+	EXPECT_EQ(glirps::blockRendererGetParameter(renderer.get(), gp::output_stage).value, glirps::OutputStageMode::none);
+	EXPECT_EQ(glirps::blockRendererGetParameter(renderer.get(), gp::sample_rate_hz).value, test_sample_rate_hz);
+}
