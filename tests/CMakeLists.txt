@@ -100,6 +100,10 @@ target_compile_options(glirps_tests PRIVATE ${glirps_compile_options})
 
 # One ctest entry per executable, not per GoogleTest case.
 add_test(NAME glirps_tests COMMAND glirps_tests)
+# The tests whose synths follow `GLIRPS_TEST_OUTPUT_STAGE`, again without the
+# output stage, as before it existed.
+add_test(NAME glirps_tests_output_stage_none COMMAND glirps_tests --gtest_filter=SynthVoiceControlTests.*)
+set_tests_properties(glirps_tests_output_stage_none PROPERTIES ENVIRONMENT GLIRPS_TEST_OUTPUT_STAGE=none)
 
 # The same concurrency test, linked against the instrumented `glirps_tsan` so
 # ThreadSanitizer can observe races inside the library. Also built into

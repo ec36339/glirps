@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, test } from 'node:test';
 
 import { FakeContext, settle } from './fake-audio.js';
-import { between, createSynth, held, peak, play, risingCrossings, rms, timed } from './play.js';
+import { between, createSynth, exact, held, peak, play, risingCrossings, rms, timed } from './play.js';
 import {
 	ProgramError,
 	Synth,
@@ -114,7 +114,8 @@ describe('the output stage', () => {
 
 describe('sounds', () => {
 	test('a timed sound plays, ends by itself, and says so', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Checks that the sound falls silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const sound = synth.start(await synth.loadProgram(timed()));
 		assert.equal(sound.result, undefined);
 		const samples = await context.render(0.5);
@@ -132,14 +133,16 @@ describe('sounds', () => {
 	for (const sampleRate of [44100, 48000, 96000]) {
 		test(`the gate keeps its time at ${sampleRate} Hz`, async () => {
 			// 50 ticks are one second.
-			const { samples } = await play(timed({}, 800), { sampleRate, seconds: 1.2 });
+			// Finds where the sound falls silent.
+			const { samples } = await play(timed({}, 800), { sampleRate, seconds: 1.2, ...exact });
 			assert.ok(peak(between(samples, 0.97, 0.99, sampleRate)) > 0.1);
 			assert.equal(peak(between(samples, 1.05, 1.2, sampleRate)), 0);
 		});
 	}
 
 	test('a held sound plays until its gate closes', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Checks that the sound falls silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const program = await synth.loadProgram(held({ envelope: { releaseSeconds: 0.05 } }));
 		assert.equal(program.held, true);
 		const sound = synth.start(program);
@@ -191,7 +194,8 @@ describe('sounds', () => {
 	});
 
 	test('stop and stopAll cut sounds off', async () => {
-		const { context, synth, warnings } = await createSynth();
+		// Checks that the sounds fall silent.
+		const { context, synth, warnings } = await createSynth({}, exact);
 		const program = await synth.loadProgram(held());
 		const [first, second, third] = [synth.start(program), synth.start(program), synth.start(program)];
 		await context.render(0.1);
@@ -331,7 +335,8 @@ describe('what reaches the engine', () => {
 	});
 
 	test('the release time', async () => {
-		const { samples } = await play(timed({ envelope: { releaseSeconds: 0.5 } }), { seconds: 1 });
+		// Finds where the release ends.
+		const { samples } = await play(timed({ envelope: { releaseSeconds: 0.5 } }), { seconds: 1, ...exact });
 		assert.ok(peak(between(samples, 0.3, 0.4)) > 0.005, 'released too fast');
 		assert.equal(peak(between(samples, 0.8, 1)), 0);
 	});

@@ -283,6 +283,10 @@ jobs:
         working-directory: extras/js
         run: ctest --preset wasm -R '^unit$' --no-tests=error
 
+      - name: Test in Node without the output stage
+        working-directory: extras/js
+        run: ctest --preset wasm -R '^unit-output-stage-none$' --no-tests=error
+
       - name: Test in a headless browser
         working-directory: extras/js
         run: ctest --preset wasm -R '^browser$' --no-tests=error --verbose

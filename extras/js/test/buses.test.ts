@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { FakeContext, type FakeGain } from './fake-audio.js';
-import { createSynth, firstSound, held, peak, timed } from './play.js';
-import { Synth, limits, type SoundProgram } from '../lib/glirps.js';
+import { createSynth, exact, firstSound, held, peak, timed } from './play.js';
+import { Synth, limits, type CreateOptions, type SoundProgram } from '../lib/glirps.js';
 
 const tone = timed({ waveform: 'sawtooth' }, 320);
 const hiss = timed({ waveform: 'noise' }, 320);
@@ -18,8 +18,8 @@ const isSilent = (samples: Float32Array) => samples.every((sample) => sample ===
 
 /** Renders sounds on the buses of a new synth and returns each bus. */
 async function renderOn(buses: number, starts: readonly { program: SoundProgram; bus?: number; seed?: number;
-	at?: number }[], seconds = 0.5): Promise<Float32Array[]> {
-	const { context, synth, warnings } = await createSynth(undefined, { buses });
+	at?: number }[], seconds = 0.5, create: CreateOptions = {}): Promise<Float32Array[]> {
+	const { context, synth, warnings } = await createSynth(undefined, { buses, ...create });
 	for (const { program, bus, seed = 0, at } of starts) {
 		synth.start(await synth.loadProgram(program), {
 			seed,
@@ -118,14 +118,16 @@ describe('routing', () => {
 	test('the sounds of a bus are summed, and a bus does not change a sound', async () => {
 		const a = { program: tone, seed: 1 };
 		const b = { program: hiss, seed: 2 };
-		const [aAlone] = await renderOn(1, [a]);
-		const [bAlone] = await renderOn(1, [b]);
-		const together = await renderOn(3, [{ ...a, bus: 2 }, { ...b, bus: 2 }]);
+		// Compares samples exactly: the output stage's filters round a sum
+		// differently from the sum of their outputs.
+		const [aAlone] = await renderOn(1, [a], 0.5, exact);
+		const [bAlone] = await renderOn(1, [b], 0.5, exact);
+		const together = await renderOn(3, [{ ...a, bus: 2 }, { ...b, bus: 2 }], 0.5, exact);
 		const sum = Float32Array.from(aAlone as Float32Array, (sample, i) => sample + (bAlone as Float32Array)[i]!);
 		assert.deepEqual(together[2], sum);
 		assert.ok(isSilent(together[0] as Float32Array) && isSilent(together[1] as Float32Array));
 		// On another bus, the same sound is the same samples.
-		const [elsewhere] = (await renderOn(3, [{ ...a, bus: 1 }])).slice(1);
+		const [elsewhere] = (await renderOn(3, [{ ...a, bus: 1 }], 0.5, exact)).slice(1);
 		assert.deepEqual(elsewhere, aAlone);
 	});
 

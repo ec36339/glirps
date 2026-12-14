@@ -10,11 +10,12 @@ import {
 	blockOf,
 	createSynth,
 	effectiveTicks,
+	exact,
 	firstSound,
 	held,
 	rms,
 } from './play.js';
-import type { ControlAlignment, SoundProgram, StartOptions } from '../lib/glirps.js';
+import type { ControlAlignment, CreateOptions, SoundProgram, StartOptions } from '../lib/glirps.js';
 
 const sampleRates = [48000, 44100];
 
@@ -31,8 +32,8 @@ function lastSound(samples: Float32Array): number {
 
 /** What one sound sounds like for `seconds`, started with `options` for frame `at`. */
 async function render(sampleRate: number, controlAlignment: ControlAlignment, program: SoundProgram, at: number,
-	options: StartOptions, seconds = 0.2) {
-	const { context, synth, warnings } = await createSynth({ sampleRate }, { controlAlignment });
+	options: StartOptions, seconds = 0.2, create: CreateOptions = {}) {
+	const { context, synth, warnings } = await createSynth({ sampleRate }, { controlAlignment, ...create });
 	synth.setGritScale(0);
 	synth.start(await synth.loadProgram(program), { ...options, at: at / sampleRate });
 	const samples = await context.render(seconds);
@@ -129,7 +130,9 @@ describe('an immediate sound after its first base tick', () => {
 	 */
 	async function silenced(sampleRate: number, alignment: ControlAlignment, multiplier: number, start: number,
 		callAt: number) {
-		const { context, synth, warnings } = await createSynth({ sampleRate }, { buses: 2, controlAlignment: alignment });
+		// Finds where each sound falls silent.
+		const { context, synth, warnings } = await createSynth({ sampleRate },
+			{ buses: 2, controlAlignment: alignment, ...exact });
 		const program = await synth.loadProgram(square(multiplier));
 		const sounds = [
 			synth.start(program, { bus: 0 }),
@@ -275,7 +278,8 @@ describe('the short first base tick of an immediate sound at a tick multiplier a
 		};
 		const ticks = effectiveTicks('baseTick', sampleRate, multiplier, 0);
 		const start = Math.round((ticks(5) + ticks(6)) / 2);
-		const samples = await render(sampleRate, 'baseTick', pulse, start, { immediate: true }, 0.1);
+		// Finds where the sound falls silent.
+		const samples = await render(sampleRate, 'baseTick', pulse, start, { immediate: true }, 0.1, exact);
 		assert.equal(blockOf(firstSound(samples)), blockOf(start));
 		const closed = effectiveTicks('baseTick', sampleRate, multiplier, start)(2 - multiplier);
 		assert.ok(rms(samples.subarray((blockOf(start) + 1) * blockFrames, blockOf(closed) * blockFrames)) > 0.1);
