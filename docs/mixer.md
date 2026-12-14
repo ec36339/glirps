@@ -14,7 +14,7 @@ It is installed without any action, so a consumer that wants no spatial behavior
 
 A consumer installs a mixer with `synthSetMixer`, passing a `MixerCallbacks` struct: a `void*` context and four function pointers, `get_channel_count`, `begin_block`, `submit_instance`, and `end_block`, which map onto the channel count and the three phases below.
 
-A null pointer selects the default mixer. A struct must have all four function pointers set. `synthGetChannelCount` reports the installed mixer's channel count, so a consumer can size the buffer it passes to `synthRender`.
+A null pointer, or a struct with all four function pointers null, selects the default mixer, which cannot fail. Any other struct must have all four set. `synthSetMixer` returns a `SetMixerResult`: it fails for a partly filled struct, for a channel count of 0, and when the state of the output stage for the mixer's channels cannot be allocated. On failure the previous mixer stays installed. `synthGetChannelCount` reports the installed mixer's channel count, so a consumer can size the buffer it passes to `synthRender`.
 
 The thread rules for each callback are in `MixerCallbacks` in the [API reference](https://ec36339.github.io/glirps/structglirps_1_1_mixer_callbacks.html).
 

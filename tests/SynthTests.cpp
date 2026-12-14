@@ -386,7 +386,7 @@ TEST(SynthTests, Render_SubstituteMixer_ReceivesOneSubmitPerInstancePerSubBlock)
 	ON_CALL(mixer, endBlock())
 		.WillByDefault(
 			::testing::Invoke([&]() { mixer.per_block_submissions.push_back(mixer.submissions_this_block); }));
-	synth.setMixer(mixer);
+	synth.setMixer(mixer, 1);
 
 	std::vector<float> output(128, 0.0f);
 
@@ -469,7 +469,7 @@ TEST(SynthTests, Render_DenormalGuard_EnablesFtZAndRestoresCallerMode)
 				mixer.flush_zero_mode = _MM_GET_FLUSH_ZERO_MODE();
 				mixer.denormals_zero_mode = _MM_GET_DENORMALS_ZERO_MODE();
 			}));
-	synth.setMixer(mixer);
+	synth.setMixer(mixer, 1);
 	std::vector<float> output(64);
 
 	// ACT

@@ -5,6 +5,7 @@
 #include "impl/ControlGrid.hpp"
 #include "impl/DenormalGuard.hpp"
 #include "impl/GritStage.hpp"
+#include "impl/OutputStage.hpp"
 #include "impl/SumToMonoMixer.hpp"
 #include "impl/VariationRng.hpp"
 
@@ -1202,17 +1203,20 @@ namespace glirps::impl
 		float grit_scale = 1.0f;
 		Mixer* mixer = nullptr;
 		SumToMonoMixer default_mixer;
+		OutputStage output_stage;
 		std::vector<ControlSlotState, Allocator<ControlSlotState>> control_slots;
 		std::vector<RenderSlotState, Allocator<RenderSlotState>> render_slots;
 		std::vector<SlotState, Allocator<SlotState>> slot_states;
 		std::uint32_t available_voices = 0;
 
 		explicit Impl(std::uint32_t max_chip_instances, std::uint32_t max_voices, const AllocatorRef& allocator)
-			: control_slots(max_chip_instances, Allocator<ControlSlotState>(allocator))
+			: output_stage(allocator)
+			, control_slots(max_chip_instances, Allocator<ControlSlotState>(allocator))
 			, render_slots(max_chip_instances, Allocator<RenderSlotState>(allocator))
 			, slot_states(max_chip_instances, Allocator<SlotState>(allocator))
 			, available_voices(max_voices)
 		{
+			output_stage.reset(default_mixer.getChannelCount());
 			for (RenderSlotState& slot : render_slots)
 				slot.renderer = makeUnique<BlockRenderer>(allocator,
 					default_render_sample_rate_hz,
@@ -1309,7 +1313,13 @@ namespace glirps::impl
 		impl_->grit_scale = std::isfinite(scale) ? std::clamp(scale, 0.0f, 1.0f) : 0.0f;
 	}
 
-	void Synth::setMixer(Mixer& mixer) noexcept { impl_->mixer = &mixer; }
+	void Synth::reserveOutputStage(std::uint32_t channel_count) { impl_->output_stage.reserve(channel_count); }
+
+	void Synth::setMixer(Mixer& mixer, std::uint32_t channel_count) noexcept
+	{
+		impl_->mixer = &mixer;
+		impl_->output_stage.reset(channel_count);
+	}
 
 	// Every slot index is below the size of the slot arrays, which all have
 	// one size, and every voice index is below the voice count that the checks

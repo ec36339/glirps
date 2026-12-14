@@ -106,7 +106,12 @@ namespace glirps_js
 		glirps::synthConfigure(synth_, sample_rate_hz, oversampling);
 		// The synth keeps a copy of the callbacks.
 		const glirps::MixerCallbacks callbacks = bus_mixer_.callbacks();
-		glirps::synthSetMixer(synth_, &callbacks);
+		if (!glirps::synthSetMixer(synth_, &callbacks))
+		{
+			glirps::synthDestroy(synth_);
+			synth_ = nullptr;
+			return false;
+		}
 		return true;
 	}
 

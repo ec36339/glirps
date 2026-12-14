@@ -75,11 +75,19 @@ namespace glirps::impl
 		// `evaluateTick`.
 		void setGritScale(float scale) noexcept;
 
+		// Makes room in the output stage for `channel_count` channels, so a
+		// following `setMixer` with that count cannot fail. Throws
+		// `std::bad_alloc` and then changes nothing. Control side, and must not
+		// be called while a render is in flight.
+		void reserveOutputStage(std::uint32_t channel_count);
+
 		// Installs the mixer `render` submits each chip instance's block to,
-		// which must outlive this object. Without a call, the built-in
-		// `SumToMonoMixer` is used. Control side, and must not be called while
-		// a render is in flight.
-		void setMixer(Mixer& mixer) noexcept;
+		// which must outlive this object, and resets the output stage to
+		// `channel_count` channels, the mixer's channel count. Room for them
+		// must have been reserved: one channel always is. Without a call, the
+		// built-in `SumToMonoMixer` is used. Control side, and must not be
+		// called while a render is in flight.
+		void setMixer(Mixer& mixer, std::uint32_t channel_count) noexcept;
 
 		// Starts one chip instance playing `program`, seeded by
 		// `instance_seed`. Every voice whose `start_subtick` is zero is gated on
