@@ -275,8 +275,7 @@ namespace glirps
 		return detail::toTyped<T>(synthGetParameterF64(synth, key.id));
 	}
 
-	/// Answers a query of read-only information about a synth, carried as a `double`. Not meant for hot paths:
-	/// read a value once, after configuring, and keep it.
+	/// Answers a query of read-only information about a synth, carried as a `double`. Not meant for hot paths.
 	///
 	/// This is the untyped form, for callers that know the key only at run time. C++ callers use
 	/// @ref synthQuery with a typed key.

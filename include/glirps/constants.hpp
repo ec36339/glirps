@@ -32,9 +32,7 @@ namespace glirps
 	/// tick lands on a whole subtick.
 	inline constexpr std::uint32_t subticks_per_base_tick = 16;
 
-	/// Highest `GritProfile::tick_multiplier` a sound program may have. The
-	/// query `SynthQuery::max_collision_free_tick_multiplier` gives the highest
-	/// at which no two effective ticks fall in the same sub-block.
+	/// Highest `GritProfile::tick_multiplier` a sound program may have.
 	inline constexpr std::uint32_t max_tick_multiplier = 16;
 
 	/// Render granularity. A parameter smoothing ramp completes in exactly one

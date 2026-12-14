@@ -21,8 +21,7 @@ namespace glirps
 	{
 		/// The highest `GritProfile::tick_multiplier` at which no two effective
 		/// ticks fall in the same sub-block, at the applied sample rate: an
-		/// integer from 1 to `max_tick_multiplier`. Above it, a value can change
-		/// at most once per sub-block. It is
+		/// integer from 1 to `max_tick_multiplier`. It is
 		/// `min(max_tick_multiplier, floor(sample_rate_hz / (control_grid_base_rate_hz * sub_block_frame_count)))`:
 		/// 13 at 44100 Hz, 15 at 48000 Hz, and `max_tick_multiplier` from
 		/// 51200 Hz. Needs an applied sample rate.

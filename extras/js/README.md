@@ -144,7 +144,7 @@ Two things give a sound its lo-fi character:
 For a clean sound, set the grit scale to 0, and use a higher tick multiplier for smoother changes.
 
 > [!NOTE]
-> Above a tick multiplier of `Synth.info.maxCollisionFreeTickMultiplier`, which is `floor(sampleRate / 3200)` up to 16 (13 at 44.1 kHz, 15 at 48 kHz), updates come faster than the engine's blocks of 64 samples. A value then changes at most once per block, to the last update's. No update is lost: envelope changes and gate edges in between all take effect. For full time resolution, cap the multiplier at that value.
+> Above a tick multiplier of `Synth.info.maxCollisionFreeTickMultiplier`, updates come faster than the engine's blocks of 64 samples. A value then changes at most once per block, to the last update's. No update is lost: envelope changes and gate edges in between all take effect.
 
 `grit.enableSidAdsrDelayBug` simulates a bug of the reference chip, the ADSR delay bug: a gate on or off can hold a voice's level for up to about 33 ms, typically a new note after a slow release. It is off by default, and the grit scale does not affect it. It is new in format version 2.
 
