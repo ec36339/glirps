@@ -93,7 +93,6 @@ A **handle** is an opaque value naming one object or one instance. A handle to a
 | Effective tick rate | base rate times `GritProfile::tick_multiplier` |
 | Voices per chip instance | 1 to 4 |
 | Render granularity | 64 frames per sub-block, which is about 1.3 ms at 48 kHz |
-| Oscillator oversampling | set with `synthConfigure` or the `oversampling_factor` parameter |
 | Pitch range | C-0 to B-9 |
 
 ## Determinism
@@ -112,7 +111,7 @@ Noise stays digital at every grit scale.
 
 ## Real-time behavior
 
-Rendering is safe to run on a real-time audio thread. `synthRender` does not allocate memory, take a lock, make a system call, or log. `synthStart` does not allocate either. Allocation happens only when objects are created or destroyed, and when `synthConfigure`, `blockRendererReconfigure`, or applying parameters raises the oversampling factor above the one the object was created with (for a synth, the default). A consumer mixer must obey the same rules (see [the mixer stage](mixer.md)).
+Rendering is safe to run on a real-time audio thread. `synthRender` does not allocate memory, take a lock, make a system call, or log. `synthStart` does not allocate either. Allocation happens only when objects are created or destroyed, and when the oversampling factor is raised above the one the object was created with (for a synth, the default). A consumer mixer must obey the same rules (see [the mixer stage](mixer.md)).
 
 ## Environment: allocation and logging
 

@@ -29,7 +29,7 @@ if (!started)
 
 ## Callback structs
 
-A consumer extension point (`MixerCallbacks`, `AllocatorCallbacks`, `LogCallbacks`) is a struct of C-style function pointers and a `void*` context. Either all of its function pointers are set, or none, which selects the default.
+A consumer extension point, such as the mixer, is a struct of C-style function pointers and a `void*` context. Either all of its function pointers are set, or none, which selects the default.
 
 ## Parameters and queries
 
