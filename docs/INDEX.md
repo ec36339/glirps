@@ -54,6 +54,8 @@ CONSUMER
   sum the voices that bypass it ──────────────┴► add ──► decimate to the output rate ──► output gain
       ▼
   mixer: mono samples submitted per live instance
+      ▼
+  output stage: C64 output filter per channel, or none
 ══════╪═══════════════════════════════════════════════════ consumer ═
       ▼
   output buffer ──► device
@@ -72,6 +74,7 @@ The entry points divide into a **control side** that decides what should be hear
 | Envelopes, filter, per-voice and per-chip gain | Render |
 | Parameter smoothing | Render |
 | Mixing | Render |
+| Output stage | Render |
 
 The consumer decides which thread runs which side, and carries parameter blocks from one to the other. Which calls belong to which side, and which may overlap, is stated in the [threading reference](https://ec36339.github.io/glirps/threading.html).
 
@@ -145,6 +148,7 @@ The GLIRPS API uses `glirps::shims::Span` and `glirps::shims::Array` in place of
 - [Parameter blocks](parameter-blocks.md): what one effective tick produces, and how it is produced.
 - [The block renderer](block-renderer.md): rendering one chip's worth of voices directly, without tables, pools, or a mixer.
 - [The mixer stage](mixer.md): how rendered instances reach the output buffer, and what a consumer mixer is responsible for.
+- [The output stage](output-stage.md): the filter after the mixer and its modes, from the C64 board's output to none.
 - [API conventions](api-conventions.md): how the API is shaped, its parameters and queries, and the rules by which it grows without breaking consumers.
 - [Golden render checks](golden-checks.md): checking your own build of the library against the hashes that CI uses.
 

@@ -1,6 +1,6 @@
 # The Mixer Stage
 
-The *mixer* combines the instances. Rendering walks every live [chip instance](chip-instance.md), produces one mono sub-block for each, and hands those sub-blocks to the mixer, which writes the output buffer. The [output stage](#the-output-stage) then filters that buffer in place.
+The *mixer* combines the instances. Rendering walks every live [chip instance](chip-instance.md), produces one mono sub-block for each, and hands those sub-blocks to the mixer, which writes the output buffer. The [output stage](output-stage.md) then filters that buffer in place.
 
 GLIRPS has no listener, positions, buses, or channel layout. Replace the mixer to add them.
 
@@ -45,25 +45,6 @@ Every instance is submitted in every sub-block from its start until the consumer
 A mixer runs inside the render path, so it inherits that path's constraints:
 
 - **No allocation, no lock, no syscall, no logging.** The library does not check this.
-
-## The output stage
-
-After `end_block`, the *output stage* filters every channel of the sub-block in place, with its own filter state per channel. The parameter `output_stage` selects what it does:
-
-- `OutputStageMode::c64`, the default, models the output of the C64 board: a one-pole high-pass at 16 Hz, which removes the DC offset of the voices, then a one-pole low-pass at 16 kHz. Each filter has its -3 dB point at that frequency. At sample rates of 32000 Hz and below the low-pass is left out, as 16 kHz is at or above the Nyquist frequency there.
-- `OutputStageMode::none` passes the mixer's output unchanged.
-
-```cpp
-glirps::synthSetParameter(synth, glirps::parameters::output_stage, glirps::OutputStageMode::none);
-const glirps::ParameterApplyResult applied = glirps::synthApplyParameters(synth);
-```
-
-Changing only the mode keeps sounds playing. The filter state is cleared when the mode changes, when the synth is configured, and when a mixer is installed.
-
-The stage works on whole channels, after the mixer. Two consequences for a consumer mixer:
-
-- A mixer that reads `output` back in `end_block`, for example for a meter, sees the signal before the stage.
-- Every channel is filtered. A channel that carries something other than audio, such as a control signal, needs the stage off.
 
 ## Level and headroom
 

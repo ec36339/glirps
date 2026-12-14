@@ -29,7 +29,7 @@ The shape of the public API, and the rules for growing it without breaking consu
 
 ## Discarded results
 
-10. To discard a `[[nodiscard]]` result on purpose in library code and tests, write `std::ignore = f();` and say in a comment why the result does not matter. Public headers and the examples in the documentation keep `(void)f();`, which works for consumers in any language mode. Before C++26 (P2968) the standard does not guarantee assignments to `std::ignore` from every type, but libstdc++, libc++, and the Microsoft STL all accept them.
+10. Discard a `[[nodiscard]]` result with `std::ignore = f();`, except in public headers and documentation examples, which use `(void)f();`.
 
 ## Running the checks
 

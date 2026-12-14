@@ -20,6 +20,7 @@ Terms as GLIRPS uses them. Each entry has a stable anchor of the form `glossary.
 - <a id="nominal-source-level"></a>*Nominal source level*: the reference level that gains are relative to. See [output gain and level](chip-instance.md#output-gain-and-level).
 - <a id="one-shot-sound"></a>*One-shot sound*: a sound whose [sound program](#sound-program) names a release time, so it closes its own [gate](#gate). See [gate program](sound-program.md#gateprogram).
 - <a id="onset-delay"></a>*Onset delay*: a number of base ticks, given when an instance starts, that withholds its onset so it lands on the base grid. It is not part of the [sound program](#sound-program). See [time](sound-program.md#time).
+- <a id="output-stage"></a>*Output stage*: the filter after the [mixer](#mixer), one state per output channel, that models the output of the C64 board unless it is set to none. See [the output stage](output-stage.md).
 - <a id="parameter-block"></a>*Parameter block*: everything one chip instance sounds like at one instant. See [parameter blocks](parameter-blocks.md).
 - <a id="pass"></a>*Pass*: one run through a [table](#table), from its start or loop point to its end. See [table evaluation](sound-program.md#table-evaluation).
 - <a id="reference-chip"></a>*Reference chip*: the MOS 6581/8580 (SID) that the synthesis model follows. "Reference-hardware values" are the quantization settings that reproduce its resolution. See [the overview](INDEX.md).
