@@ -15,7 +15,9 @@ import {
 export async function createSynth(options: { sampleRate?: number; quantumFrames?: number } = {},
 	create: CreateOptions = {}) {
 	const context = new FakeContext(options);
-	const synth = await Synth.create(context.asAudioContext(), create);
+	// The tests measure the engine's timing and levels sample by sample, so the
+	// output stage is off unless a test asks for it.
+	const synth = await Synth.create(context.asAudioContext(), { outputStage: 'none', ...create });
 	const warnings: string[] = [];
 	synth.onError = (message) => warnings.push(message);
 	return { context, synth, warnings };

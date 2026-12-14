@@ -39,7 +39,8 @@ async function peakDuring(analyser: AnalyserNode, ms: number): Promise<number> {
 async function checkSuspend(other: AudioContext): Promise<void> {
 	const context = new AudioContext();
 	await context.resume();
-	const [synth, otherSynth] = await Promise.all([Synth.create(context), Synth.create(other)]);
+	// Without the output stage, whose filters ring on after a sound, silence is exact.
+	const [synth, otherSynth] = await Promise.all([Synth.create(context, { outputStage: 'none' }), Synth.create(other)]);
 	const analyser = context.createAnalyser();
 	synth.output.connect(analyser);
 	analyser.connect(context.destination);
@@ -98,7 +99,8 @@ async function checkBuses(context: AudioContext): Promise<void> {
 async function run(): Promise<void> {
 	const context = new AudioContext();
 	await context.resume();
-	const synth = await Synth.create(context);
+	// Without the output stage, whose filters ring on after a sound, silence is exact.
+	const synth = await Synth.create(context, { outputStage: 'none' });
 	const errors: string[] = [];
 	synth.onError = (message) => errors.push(message);
 	const analyser = context.createAnalyser();

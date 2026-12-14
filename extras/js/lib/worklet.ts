@@ -310,7 +310,8 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		const warn = (text: string) => this.#post({ type: 'warning', message: text });
 		try {
 			const engine = await createEngineModule({ wasmBinary: message.wasmBinary, print: warn, printErr: warn });
-			if (engine._gjs_create(sampleRate, message.oversampling, message.buses, message.controlAlignment) !== 0) {
+			if (engine._gjs_create(sampleRate, message.oversampling, message.buses, message.controlAlignment,
+				message.outputStage) !== 0) {
 				throw new Error(`the engine cannot run at ${sampleRate} Hz`);
 			}
 			this.#buses = message.buses;

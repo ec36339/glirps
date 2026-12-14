@@ -88,7 +88,8 @@ namespace glirps_js
 	bool Engine::create(std::uint32_t sample_rate_hz,
 		std::uint32_t oversampling,
 		std::uint32_t bus_count,
-		ControlAlignment alignment)
+		ControlAlignment alignment,
+		glirps::OutputStageMode output_stage)
 	{
 		// Above the default factor, configuring can allocate, and a failed
 		// allocation ends the program.
@@ -103,9 +104,8 @@ namespace glirps_js
 		synth_ = created.synth;
 		sample_rate_hz_ = sample_rate_hz;
 		alignment_ = alignment;
-		// Until glirps-js has an option for the output stage, its output stays as
-		// it was. `synthConfigure` applies the staged value.
-		glirps::synthSetParameter(synth_, glirps::parameters::output_stage, glirps::OutputStageMode::none);
+		// `synthConfigure` applies the staged value. `gjs_create` has checked it.
+		glirps::synthSetParameter(synth_, glirps::parameters::output_stage, output_stage);
 		glirps::synthConfigure(synth_, sample_rate_hz, oversampling);
 		// The synth keeps a copy of the callbacks.
 		const glirps::MixerCallbacks callbacks = bus_mixer_.callbacks();

@@ -47,7 +47,11 @@ describe('Synth.create', () => {
 		for (const controlAlignment of ['', 'base', 'BaseTick', 'subtick']) {
 			await assert.rejects(Synth.create(context, { controlAlignment: controlAlignment as never }), RangeError);
 		}
-		const invalid = [{ oversampling: '4' }, { wasm: 'glirps.wasm' }, { quality: 1 }, { controlAlignment: 1 }, null];
+		for (const outputStage of ['', 'C64', 'sid', 'off']) {
+			await assert.rejects(Synth.create(context, { outputStage: outputStage as never }), RangeError);
+		}
+		const invalid = [{ oversampling: '4' }, { wasm: 'glirps.wasm' }, { quality: 1 }, { controlAlignment: 1 },
+			{ outputStage: 0 }, null];
 		for (const options of invalid) {
 			await assert.rejects(Synth.create(context, options as never), TypeError);
 		}
@@ -78,6 +82,33 @@ describe('Synth.create', () => {
 		const context = new FakeContext({ sampleRate: 4000 });
 		await rejectsWith(Synth.create(context.asAudioContext()), 'engineStart');
 		assert.equal(context.nodes.at(-1)?.connected, false);
+	});
+});
+
+describe('the output stage', () => {
+	test('is c64 unless the options name another', async () => {
+		const context = new FakeContext().asAudioContext();
+		const byDefault = await Synth.create(context);
+		const none = await Synth.create(context, { outputStage: 'none' });
+		assert.equal(byDefault.outputStage, 'c64');
+		assert.equal(none.outputStage, 'none');
+		byDefault.close();
+		none.close();
+	});
+
+	test('c64 removes the DC offset of a narrow pulse, and none keeps it', async () => {
+		const mean = async (outputStage: 'c64' | 'none') => {
+			const { context, synth, warnings } = await createSynth({}, { outputStage });
+			synth.start(await synth.loadProgram(held({ waveform: 'pulse', pulseWidth: 0.1 })));
+			const samples = between(await context.render(1), 0.5, 1);
+			assert.deepEqual(warnings, []);
+			synth.close();
+			return samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+		};
+		const filtered = await mean('c64');
+		const unfiltered = await mean('none');
+		assert.ok(Math.abs(unfiltered) > 0.05, `unfiltered mean ${unfiltered}`);
+		assert.ok(Math.abs(filtered) < Math.abs(unfiltered) / 100, `filtered mean ${filtered}`);
 	});
 });
 

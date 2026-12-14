@@ -37,6 +37,7 @@ export {
 	type CreateOptions,
 	type DebugStats,
 	type EndResult,
+	type OutputStage,
 	type Program,
 	type ScheduleOptions,
 	type SoundInstance,

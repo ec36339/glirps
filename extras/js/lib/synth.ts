@@ -18,6 +18,7 @@ import { checkProgram } from './validate.js';
 const defaultOversampling = 4;
 const defaultBuses = 1;
 const defaultControlAlignment: ControlAlignment = 'baseTick';
+const defaultOutputStage: OutputStage = 'c64';
 const initialOutputGain = 0.5;
 
 /**
@@ -50,6 +51,15 @@ export type ControlAlignment = 'baseTick' | 'tick' | 'none';
 
 /** The values of `ControlAlignment`, in the order of the engine's `ControlAlignment`. */
 const controlAlignments: readonly ControlAlignment[] = ['baseTick', 'tick', 'none'];
+
+/**
+ * What the synth does to its output after mixing, the last step of
+ * rendering. See `CreateOptions.outputStage`.
+ */
+export type OutputStage = 'c64' | 'none';
+
+/** The values of `OutputStage`, in the order of the C++ `OutputStageMode`. */
+const outputStages: readonly OutputStage[] = ['c64', 'none'];
 
 /** Options of `Synth.create`. */
 export interface CreateOptions {
@@ -88,6 +98,16 @@ export interface CreateOptions {
 	 * by each at its own next base tick, up to 20 ms apart.
 	 */
 	readonly controlAlignment?: ControlAlignment;
+	/**
+	 * What the synth does to each bus after mixing. It cannot change later.
+	 * Default `'c64'`.
+	 *
+	 * - `'c64'`: filters as the output of the C64 board does: a high-pass at
+	 *   16 Hz, which removes the DC offset of the voices, then a low-pass at
+	 *   16 kHz, which is left out at sample rates of 32000 Hz and below.
+	 * - `'none'`: passes the output unchanged, with any DC offset.
+	 */
+	readonly outputStage?: OutputStage;
 	/**
 	 * Replaces the location of the bundled wasm file, or provides its contents.
 	 * It must be the file this JavaScript was built with. A buffer is copied,
@@ -643,15 +663,17 @@ interface CheckedCreateOptions {
 	readonly oversampling: number;
 	readonly buses: number;
 	readonly controlAlignment: ControlAlignment;
+	readonly outputStage: OutputStage;
 	readonly wasm: URL | ArrayBuffer;
 }
 
 function readCreateOptions(options: CreateOptions): CheckedCreateOptions {
-	checkOptions(options, 'options', ['oversampling', 'buses', 'controlAlignment', 'wasm']);
+	checkOptions(options, 'options', ['oversampling', 'buses', 'controlAlignment', 'outputStage', 'wasm']);
 	const {
 		oversampling = defaultOversampling,
 		buses = defaultBuses,
 		controlAlignment = defaultControlAlignment,
+		outputStage = defaultOutputStage,
 		wasm = new URL('./glirps-engine.wasm', import.meta.url),
 	} = options;
 	checkInteger(oversampling, 'oversampling', 'oversampling');
@@ -660,11 +682,21 @@ function readCreateOptions(options: CreateOptions): CheckedCreateOptions {
 	if (!(controlAlignments as readonly string[]).includes(controlAlignment)) {
 		throw new RangeError(`controlAlignment must be one of ${controlAlignments.join(', ')}`);
 	}
+	if (typeof outputStage !== 'string') throw new TypeError('outputStage must be a string');
+	if (!(outputStages as readonly string[]).includes(outputStage)) {
+		throw new RangeError(`outputStage must be one of ${outputStages.join(', ')}`);
+	}
 	if (!(wasm instanceof URL) && !(wasm instanceof ArrayBuffer)) {
 		throw new TypeError('wasm must be a URL or an ArrayBuffer');
 	}
 	// Copied now, so later changes to the caller's buffer have no effect.
-	return { oversampling, buses, controlAlignment, wasm: wasm instanceof ArrayBuffer ? wasm.slice(0) : wasm };
+	return {
+		oversampling,
+		buses,
+		controlAlignment,
+		outputStage,
+		wasm: wasm instanceof ArrayBuffer ? wasm.slice(0) : wasm,
+	};
 }
 
 async function fetchWasm(url: URL): Promise<ArrayBuffer> {
@@ -696,6 +728,8 @@ export class Synth {
 	readonly busCount: number;
 	/** Where each sound's grid of base ticks lies, as `CreateOptions.controlAlignment` set it. */
 	readonly controlAlignment: ControlAlignment;
+	/** What the synth does to its output after mixing, as `CreateOptions.outputStage` set it. */
+	readonly outputStage: OutputStage;
 	/** Receives problems that no call can report. By default they go to the console. */
 	onError: (message: string) => void = (message) => console.error(`glirps: ${message}`);
 
@@ -719,20 +753,21 @@ export class Synth {
 	 * stays open.
 	 */
 	static async create(context: AudioContext, options: CreateOptions = {}): Promise<Synth> {
-		const { oversampling, buses, controlAlignment, wasm } = readCreateOptions(options);
+		const { oversampling, buses, controlAlignment, outputStage, wasm } = readCreateOptions(options);
 		const wasmBinary = wasm instanceof URL ? await fetchWasm(wasm) : wasm;
 		await checkWasm(wasmBinary);
 
 		let synth: Synth;
 		try {
 			await context.audioWorklet.addModule(new URL('./worklet.js', import.meta.url));
-			synth = new Synth(context, buses, controlAlignment);
+			synth = new Synth(context, buses, controlAlignment, outputStage);
 		} catch (error) {
 			throw new SynthError('workletLoad', 'could not load the audio worklet', error);
 		}
 		try {
 			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling, buses,
-				controlAlignment: controlAlignments.indexOf(controlAlignment) }), [wasmBinary]);
+				controlAlignment: controlAlignments.indexOf(controlAlignment),
+				outputStage: outputStages.indexOf(outputStage) }), [wasmBinary]);
 		} catch (error) {
 			synth.close();
 			throw new SynthError('engineStart', 'could not start the engine', error);
@@ -741,7 +776,8 @@ export class Synth {
 		return synth;
 	}
 
-	private constructor(context: AudioContext, buses: number, controlAlignment: ControlAlignment) {
+	private constructor(context: AudioContext, buses: number, controlAlignment: ControlAlignment,
+		outputStage: OutputStage) {
 		this.#node = new AudioWorkletNode(context, processorName,
 			{ numberOfInputs: 0, numberOfOutputs: buses, outputChannelCount: Array<number>(buses).fill(1) });
 		this.#node.port.onmessage = ({ data }: MessageEvent<FromWorklet>) => this.#receive(data);
@@ -756,6 +792,7 @@ export class Synth {
 		this.output = this.#buses[0] as GainNode;
 		this.busCount = buses;
 		this.controlAlignment = controlAlignment;
+		this.outputStage = outputStage;
 	}
 
 	/**

@@ -67,11 +67,13 @@ namespace glirps_js
 		~Engine() = default;
 
 		// Creates and configures the synth, with `bus_count` mono output buses, from
-		// 1 to `max_buses`. Call once, before anything else.
+		// 1 to `max_buses`, and the output stage `output_stage`. Call once, before
+		// anything else.
 		[[nodiscard]] bool create(std::uint32_t sample_rate_hz,
 			std::uint32_t oversampling,
 			std::uint32_t bus_count,
-			ControlAlignment alignment);
+			ControlAlignment alignment,
+			glirps::OutputStageMode output_stage);
 
 		// The number of buses `render` writes.
 		[[nodiscard]] std::uint32_t busCount() const noexcept { return bus_mixer_.busCount(); }
