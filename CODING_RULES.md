@@ -27,6 +27,10 @@ The shape of the public API, and the rules for growing it without breaking consu
 
 9. A new `NOLINT` comment names the checks that it suppresses, covers as little code as possible, and says why the code is right.
 
+## Discarded results
+
+10. To discard a `[[nodiscard]]` result on purpose in library code and tests, write `std::ignore = f();` and say in a comment why the result does not matter. Public headers and the examples in the documentation keep `(void)f();`, which works for consumers in any language mode. Before C++26 (P2968) the standard does not guarantee assignments to `std::ignore` from every type, but libstdc++, libc++, and the Microsoft STL all accept them.
+
 ## Running the checks
 
 CI uses version 22 of both tools. On Linux, from the root of the repository:
