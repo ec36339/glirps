@@ -11,6 +11,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
+#include <utility>
 
 namespace glirps
 {
@@ -164,7 +166,67 @@ namespace glirps
 			"synthConfigure: sample rate {} Hz, oversampling factor {}",
 			sample_rate_hz,
 			oversampling_factor);
-		synth->backend.configure(sample_rate_hz, oversampling_factor);
+		// It returns nothing, so a kept error of a set cannot be reported: log it
+		// and apply the values that were staged.
+		if (const std::optional<impl::ParameterFailure> failure = synth->backend.takeParameterFailure())
+			synth->logger.log(LogSeverity::warning,
+				"synthConfigure: discarding the error {} of setting parameter {}",
+				std::to_underlying(failure->error),
+				std::to_underlying(failure->key));
+		const ParameterSetResult rate
+			= synth->backend.setParameter(SynthParameter::sample_rate_hz, static_cast<double>(sample_rate_hz));
+		const ParameterSetResult oversampling = synth->backend.setParameter(SynthParameter::oversampling_factor,
+			static_cast<double>(oversampling_factor));
+		if (!rate || !oversampling)
+		{
+			synth->logger.log(LogSeverity::error,
+				"synthConfigure: sample rate {} Hz or oversampling factor {} out of range; nothing applied",
+				sample_rate_hz,
+				oversampling_factor);
+			synth->backend.clearStagedParameters();
+			return;
+		}
+		// The sample rate is staged, so applying cannot fail with `not_set`.
+		std::ignore = synth->backend.applyParameters(true);
+	}
+
+	ParameterSetResult synthSetParameterF64(SynthHandle synth, SynthParameter key, double value) noexcept
+	{
+		const ParameterSetResult result = synth->backend.setParameter(key, value);
+		if (!result)
+			synth->logger.log(LogSeverity::debug,
+				"synthSetParameterF64: parameter {} rejected {} with error {}",
+				std::to_underlying(key),
+				value,
+				std::to_underlying(result.error));
+		return result;
+	}
+
+	ParameterF64Result synthGetParameterF64(SynthHandle synth, SynthParameter key) noexcept
+	{
+		return synth->backend.getParameter(key);
+	}
+
+	ParameterApplyResult synthApplyParameters(SynthHandle synth) noexcept
+	{
+		if (const std::optional<impl::ParameterFailure> failure = synth->backend.takeParameterFailure())
+		{
+			synth->backend.clearStagedParameters();
+			return ParameterApplyResult{.error = failure->error, .key = failure->key};
+		}
+		try
+		{
+			const std::expected<void, impl::ParameterFailure> applied = synth->backend.applyParameters(false);
+			if (!applied)
+				return ParameterApplyResult{.error = applied.error().error, .key = applied.error().key};
+			return ParameterApplyResult{.ok = true};
+		}
+		catch (...)
+		{
+			synth->logger.log(LogSeverity::error, "synthApplyParameters: allocation failed");
+			return ParameterApplyResult{.error = ParameterError::allocation_failure,
+				.key = SynthParameter::oversampling_factor};
+		}
 	}
 
 	void synthSetGritScale(SynthHandle synth, float scale) noexcept { synth->backend.setGritScale(scale); }

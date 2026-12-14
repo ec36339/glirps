@@ -8,9 +8,9 @@ The functions are declared in `glirps_render.hpp`. The optional `glirps_handles.
 
 ## Creating a block renderer
 
-`blockRendererCreate` takes the output sample rate, the oversampling factor, and an optional [environment](INDEX.md#environment-allocation-and-logging). It returns the handle, or a falsy result if allocation failed. `blockRendererDestroy` frees the renderer.
+`blockRendererCreate` takes the output sample rate, the oversampling factor, and an optional [environment](INDEX.md#environment-allocation-and-logging). It returns the handle, or a falsy result if an argument is out of range or allocation failed. `blockRendererDestroy` frees the renderer.
 
-`blockRendererReconfigure` changes the sample rate or the oversampling factor later. It discards every voice's frequency, pulse width, envelope settings, and gate, and clears filter and decimator history. Set the envelope, frequency, and pulse width again, then turn the gate on.
+`blockRendererReconfigure` changes the sample rate or the oversampling factor later, and so does applying the [parameters](api-conventions.md#parameters-and-queries) of the same name. It discards every voice's frequency, pulse width, envelope settings, and gate, and clears filter and decimator history. Set the envelope, frequency, and pulse width again, then turn the gate on.
 
 Creating, reconfiguring, and destroying can allocate, so a real-time consumer calls them while the audio thread is not rendering.
 

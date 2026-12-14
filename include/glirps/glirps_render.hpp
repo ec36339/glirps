@@ -10,11 +10,13 @@
 #include "Environment.hpp"
 #include "FilterMode.hpp"
 #include "ParameterBlock.hpp"
+#include "Parameters.hpp"
 #include "Span.hpp"
 #include "Waveform.hpp"
 #include "constants.hpp"
 
 #include <cstdint>
+#include <utility>
 
 namespace glirps
 {
@@ -24,6 +26,8 @@ namespace glirps
 	{
 		/// The renderer could not be allocated.
 		allocation_failure,
+		/// The sample rate or the oversampling factor is out of range.
+		invalid_arguments,
 	};
 
 	/// The outcome of @ref blockRendererCreate, returned by value in place of a
@@ -70,10 +74,10 @@ namespace glirps
 	/// `LogCallbacks`. Computation and atomic operations do not count as blocking.
 
 	/// Creates a renderer at `sample_rate_hz`, deriving every rate-dependent
-	/// constant once. Fails only on allocation failure.
-	/// @param sample_rate_hz The output sample rate, in hertz.
-	/// @param oversampling_factor The internal oversampling factor, a positive integer. Oscillators, envelopes, and
-	///   filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
+	/// constant once. Fails on an argument out of range or on allocation failure.
+	/// @param sample_rate_hz The output sample rate, in hertz, from `min_sample_rate_hz` to `max_sample_rate_hz`.
+	/// @param oversampling_factor The internal oversampling factor, from 1 to `max_oversampling_factor`.
+	///   Oscillators, envelopes, and filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
 	/// @param environment Null selects default allocation and no logging. See @ref Environment.
 	/// @return The created handle, or a falsy result stating why creation failed.
 	/// @ingroup blockRenderer
@@ -86,20 +90,96 @@ namespace glirps
 	/// @ingroup blockRenderer
 	void blockRendererDestroy(BlockRendererHandle renderer) noexcept;
 
-	/// Recomputes every rate-dependent constant for `sample_rate_hz` and
-	/// `oversampling_factor`. It discards every voice's frequency, pulse width,
-	/// envelope settings, and gate, and clears filter and decimator history. Set
-	/// the envelope, frequency, and pulse width again, then turn the gate on.
+	/// Sets the sample rate and the oversampling factor and applies them together with every staged parameter,
+	/// as @ref blockRendererApplyParameters does. Its arguments take the place of staged values of the same keys.
+	/// Unlike @ref blockRendererApplyParameters, it always recomputes every rate-dependent constant.
+	///
+	/// Recomputing discards every voice's frequency, pulse width, envelope settings, and gate, and clears filter
+	/// and decimator history. Set the envelope, frequency, and pulse width again, then turn the gate on.
+	///
+	/// This function is frozen: new settings become parameters, never new arguments of it.
+	///
+	/// It returns nothing, so errors are logged instead. A kept error of an earlier
+	/// @ref blockRendererSetParameterF64 is logged as a warning and discarded, and the values that were staged are
+	/// applied. An argument out of range is logged as an error, and then nothing is applied and every staged value
+	/// is discarded.
 	/// @param renderer The renderer to reconfigure.
-	/// @param sample_rate_hz The output sample rate, in hertz.
-	/// @param oversampling_factor The internal oversampling factor, a positive integer. Oscillators, envelopes, and
-	///   filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
+	/// @param sample_rate_hz The output sample rate, in hertz, from `min_sample_rate_hz` to `max_sample_rate_hz`.
+	/// @param oversampling_factor The internal oversampling factor, from 1 to `max_oversampling_factor`.
+	///   Oscillators, envelopes, and filter run at this multiple of `sample_rate_hz`, so CPU cost grows with it.
 	/// @throws std::bad_alloc An oversampling factor above the one given to @ref blockRendererCreate can allocate,
 	///   and a failed allocation throws. `renderer` may then only be reconfigured again or destroyed.
 	/// @ingroup blockRenderer
 	void blockRendererReconfigure(BlockRendererHandle renderer,
 		std::uint32_t sample_rate_hz,
 		std::uint32_t oversampling_factor);
+
+	/// Stages a parameter, carried as a `double`. The value is checked now and takes effect at the next
+	/// @ref blockRendererApplyParameters or @ref blockRendererReconfigure. A value that fails stages nothing, and
+	/// its error is kept until the next apply, which reports it, so a caller may check only the apply. A later
+	/// failure does not replace a kept one.
+	///
+	/// This is the untyped form, for callers that know the key only at run time. C++ callers use
+	/// @ref blockRendererSetParameter with a typed key.
+	/// @param renderer The renderer to update.
+	/// @param key The parameter.
+	/// @param value The value, checked against the key's range and, for an integer key, for a fractional part.
+	/// @return Whether the value was staged.
+	/// @ingroup blockRenderer
+	ParameterSetResult
+	blockRendererSetParameterF64(BlockRendererHandle renderer, SynthParameter key, double value) noexcept;
+
+	/// Returns the applied value of a parameter, carried as a `double`. Staged values are not returned.
+	/// @param renderer The renderer to query.
+	/// @param key The parameter.
+	/// @return The applied value.
+	/// @ingroup blockRenderer
+	[[nodiscard]] ParameterF64Result blockRendererGetParameterF64(BlockRendererHandle renderer,
+		SynthParameter key) noexcept;
+
+	/// Makes every staged parameter take effect at once, and forgets the staged values.
+	///
+	/// If a set failed since the last apply, it reports that error and the key it concerns, applies nothing, and
+	/// forgets the error, so the next round starts clean. With nothing staged, it succeeds and does nothing.
+	///
+	/// When the sample rate or the oversampling factor changes, every rate-dependent constant is recomputed, as
+	/// with @ref blockRendererReconfigure, with the same loss of voice settings. Otherwise nothing is reset.
+	/// @param renderer The renderer to update.
+	/// @return Whether the staged values were applied.
+	/// @post After `ParameterError::allocation_failure`, `renderer` may only be reconfigured again or destroyed.
+	/// @ingroup blockRenderer
+	[[nodiscard]] ParameterApplyResult blockRendererApplyParameters(BlockRendererHandle renderer) noexcept;
+
+	/// Stages a parameter through its typed key. A value of another type, or one that would narrow, does not
+	/// compile. Otherwise as @ref blockRendererSetParameterF64, which it calls.
+	/// @tparam T The value type of the key.
+	/// @tparam V The type of the value given.
+	/// @param renderer The renderer to update.
+	/// @param key The typed key, from namespace `glirps::parameters`.
+	/// @param value The value.
+	/// @return Whether the value was staged.
+	/// @ingroup blockRenderer
+	template<class T, class V>
+		requires detail::F64Value<T> && detail::ConvertsWithoutNarrowing<V, T>
+	inline ParameterSetResult
+	blockRendererSetParameter(BlockRendererHandle renderer, ParameterKey<T> key, V&& value) noexcept
+	{
+		return blockRendererSetParameterF64(renderer, key.id, detail::toF64(T{std::forward<V>(value)}));
+	}
+
+	/// Returns the applied value of a parameter through its typed key. Otherwise as
+	/// @ref blockRendererGetParameterF64, which it calls.
+	/// @tparam T The value type of the key.
+	/// @param renderer The renderer to query.
+	/// @param key The typed key, from namespace `glirps::parameters`.
+	/// @return The applied value, of the key's type.
+	/// @ingroup blockRenderer
+	template<detail::F64Value T>
+	[[nodiscard]] inline ParameterResult<T> blockRendererGetParameter(BlockRendererHandle renderer,
+		ParameterKey<T> key) noexcept
+	{
+		return detail::toTyped<T>(blockRendererGetParameterF64(renderer, key.id));
+	}
 
 	/// Deactivates every voice, turns every gate off, clears ring modulation and
 	/// hard sync, routes every voice through the filter again, and clears signal
@@ -126,7 +206,8 @@ namespace glirps
 	/// @param renderer The renderer owning the voice.
 	/// @param voice_index The voice to configure.
 	/// @param waveform The voice's waveform.
-	/// @param frequency_hz The oscillator frequency, in hertz. See [frequency limits](block-renderer.md#driving-the-block-renderer).
+	/// @param frequency_hz The oscillator frequency, in hertz. See [frequency
+	/// limits](block-renderer.md#driving-the-block-renderer).
 	/// @param pulse_width The pulse duty cycle in `[pulse_width_floor, pulse_width_ceiling]`.
 	/// @param gain The voice gain as a linear multiplier.
 	/// @param seed The noise seed.

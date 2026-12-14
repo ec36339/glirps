@@ -16,6 +16,8 @@ A rule that a tool takes over is removed from this file. Numbers stay with their
 
 6. Do not use range views or range adaptors in public headers. They add to the compile time of every consumer.
 
+The shape of the public API, and the rules for growing it without breaking consumers, are in [API conventions](docs/api-conventions.md).
+
 ## Rendering
 
 7. Code on the render path keeps the guarantees of [real-time behavior](docs/INDEX.md#real-time-behavior): it does not allocate, lock, make a system call, or log.

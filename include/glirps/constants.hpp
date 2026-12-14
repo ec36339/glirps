@@ -39,6 +39,15 @@ namespace glirps
 	/// Default oversampling factor.
 	inline constexpr std::uint32_t default_oversampling_factor = 16U;
 
+	/// Highest oversampling factor a synth or a block renderer accepts.
+	inline constexpr std::uint32_t max_oversampling_factor = 64U;
+
+	/// Lowest output sample rate a synth or a block renderer accepts, in hertz.
+	inline constexpr std::uint32_t min_sample_rate_hz = 8000U;
+
+	/// Highest output sample rate a synth or a block renderer accepts, in hertz.
+	inline constexpr std::uint32_t max_sample_rate_hz = 384000U;
+
 	/// Upper bound on the voices one chip instance may hold.
 	inline constexpr std::uint32_t max_voices_per_instance = 4;
 
