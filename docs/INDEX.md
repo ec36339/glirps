@@ -93,7 +93,7 @@ A **handle** is an opaque value naming one object or one instance. A handle to a
 | Effective tick rate | base rate times `GritProfile::tick_multiplier` |
 | Voices per chip instance | 1 to 4 |
 | Render granularity | 64 frames per sub-block, which is about 1.3 ms at 48 kHz |
-| Oscillator oversampling | set with `synthConfigure` |
+| Oscillator oversampling | set with `synthConfigure` or the `oversampling_factor` parameter |
 | Pitch range | C-0 to B-9 |
 
 ## Determinism
@@ -112,7 +112,7 @@ Noise stays digital at every grit scale.
 
 ## Real-time behavior
 
-Rendering is safe to run on a real-time audio thread. `synthRender` does not allocate memory, take a lock, make a system call, or log. `synthStart` does not allocate either. Allocation happens only when objects are created or destroyed, and when `synthConfigure` or `blockRendererReconfigure` raises the oversampling factor above the one the object was created with (for a synth, the default). A consumer mixer must obey the same rules (see [the mixer stage](mixer.md)).
+Rendering is safe to run on a real-time audio thread. `synthRender` does not allocate memory, take a lock, make a system call, or log. `synthStart` does not allocate either. Allocation happens only when objects are created or destroyed, and when `synthConfigure`, `blockRendererReconfigure`, or applying parameters raises the oversampling factor above the one the object was created with (for a synth, the default). A consumer mixer must obey the same rules (see [the mixer stage](mixer.md)).
 
 ## Environment: allocation and logging
 
@@ -146,6 +146,7 @@ The GLIRPS API uses `glirps::shims::Span` and `glirps::shims::Array` in place of
 - [Parameter blocks](parameter-blocks.md): what one effective tick produces, and how it is produced.
 - [The block renderer](block-renderer.md): rendering one chip's worth of voices directly, without tables, pools, or a mixer.
 - [The mixer stage](mixer.md): how rendered instances reach the output buffer, and what a consumer mixer is responsible for.
+- [API conventions](api-conventions.md): how the API is shaped, its parameters and queries, and the rules by which it grows without breaking consumers.
 - [Golden render checks](golden-checks.md): checking your own build of the library against the hashes that CI uses.
 
 The TypeScript API for the browser has [its own reference](https://ec36339.github.io/glirps/js/).
