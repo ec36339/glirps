@@ -12,6 +12,7 @@
 #include "GritProfile.hpp"
 #include "ParameterBlock.hpp"
 #include "Parameters.hpp"
+#include "Queries.hpp"
 #include "SoundProgram.hpp"
 #include "Span.hpp"
 #include "StartError.hpp"
@@ -272,6 +273,32 @@ namespace glirps
 	[[nodiscard]] inline ParameterResult<T> synthGetParameter(SynthHandle synth, ParameterKey<T> key) noexcept
 	{
 		return detail::toTyped<T>(synthGetParameterF64(synth, key.id));
+	}
+
+	/// Answers a query of read-only information about a synth, carried as a `double`. Not meant for hot paths:
+	/// read a value once, after configuring, and keep it.
+	///
+	/// This is the untyped form, for callers that know the key only at run time. C++ callers use
+	/// @ref synthQuery with a typed key.
+	/// @param synth The synth to query.
+	/// @param key The query.
+	/// @return The answer, `QueryError::unknown_key` for a key this library does not know, or
+	///   `QueryError::not_configured` for a query that needs a sample rate before one has been applied.
+	/// @threading Called from the control side.
+	/// @ingroup synth
+	[[nodiscard]] QueryF64Result synthQueryF64(SynthHandle synth, SynthQuery key) noexcept;
+
+	/// Answers a query through its typed key. Otherwise as @ref synthQueryF64, which it calls.
+	/// @tparam T The value type of the key.
+	/// @param synth The synth to query.
+	/// @param key The typed key, from namespace `glirps::queries`.
+	/// @return The answer, of the key's type.
+	/// @threading Called from the control side.
+	/// @ingroup synth
+	template<detail::F64Value T>
+	[[nodiscard]] inline QueryResult<T> synthQuery(SynthHandle synth, QueryKey<T> key) noexcept
+	{
+		return detail::toTyped<T>(synthQueryF64(synth, key.id));
 	}
 
 	/// Sets the grit scale.

@@ -369,6 +369,16 @@ describe('the tick multiplier', () => {
 		assert.equal(peak(between(samples, 0.5, 0.8, 8000)), 0);
 		assert.deepEqual(sound.result, { reason: 'completed' });
 	});
+
+	test('info gives the highest multiplier without two ticks in a block', async () => {
+		const cases: readonly (readonly [number, number])[] = [[8000, 2], [44100, 13], [48000, 15], [51200, 16], [96000, 16]];
+		for (const [sampleRate, expected] of cases) {
+			const { synth } = await createSynth({ sampleRate });
+			assert.deepEqual(synth.info, { maxCollisionFreeTickMultiplier: expected }, `at ${sampleRate} Hz`);
+			assert.ok(Object.isFrozen(synth.info));
+			synth.close();
+		}
+	});
 });
 
 describe('random values and the seed', () => {

@@ -39,6 +39,8 @@ static_assert(std::is_standard_layout_v<glirps::ParameterApplyResult>);
 static_assert(std::is_trivially_copyable_v<glirps::ParameterApplyResult>);
 static_assert(std::is_standard_layout_v<glirps::ParameterF64Result>);
 static_assert(std::is_trivially_copyable_v<glirps::ParameterF64Result>);
+static_assert(std::is_standard_layout_v<glirps::QueryF64Result>);
+static_assert(std::is_trivially_copyable_v<glirps::QueryF64Result>);
 static_assert(std::is_standard_layout_v<glirps::ParameterBlock>);
 static_assert(std::is_trivially_copyable_v<glirps::ParameterBlock>);
 static_assert(std::is_standard_layout_v<glirps::ChipInstanceHandle>);

@@ -46,7 +46,6 @@ namespace glirps::impl
 		// checks both so a `SoundProgram` cannot pass a zero multiplier (a silently
 		// never-releasing slot and a zero grid denominator) or a bit depth wide
 		// enough to make the grit stage's `1 << bits` shift undefined.
-		constexpr std::uint32_t max_tick_multiplier = 16;
 		constexpr std::uint32_t min_bit_depth = 1;
 		constexpr std::uint32_t max_bit_depth = 24;
 

@@ -56,7 +56,7 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 
 | Field | Unit | Range | Meaning |
 | --- | --- | --- | --- |
-| `tick_multiplier` | count | `[1, 16]` | Effective tick rate is `control_grid_base_rate_hz * tick_multiplier`, and also the number of parameter blocks one base tick emits |
+| `tick_multiplier` | count | `[1, max_tick_multiplier]`, which is `[1, 16]` | Effective tick rate is `control_grid_base_rate_hz * tick_multiplier`, and also the number of parameter blocks one base tick emits |
 | `stepping_mode` | none | `SteppingMode::truncate` or `round` | How a value is mapped onto its quantization step. `truncate` drops the low bits, as the reference hardware does. `round` snaps to the nearest step |
 | `bit_depths.pitch` | bits | `[1, 24]` | Quantization resolution of the derived frequency |
 | `bit_depths.pulse_width` | bits | `[1, 24]` | Quantization resolution of `pulse_width` |
@@ -215,7 +215,7 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 4. A `step` segment of more than one value whose `interval_subticks * tick_multiplier` is below `subticks_per_base_tick`, since a value shorter than one effective tick could never be heard.
 5. A `ValueRange` with a non-finite bound, with `min` above `max`, or whose width `max - min` is not finite.
 6. A voice holding both a `pulse_width` and a `pulse_width_delta` table.
-7. `grit.tick_multiplier` outside `[1, 16]`.
+7. `grit.tick_multiplier` outside `[1, max_tick_multiplier]`.
 8. A `grit.bit_depths` entry outside `[1, 24]`.
 9. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
 10. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.

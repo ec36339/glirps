@@ -46,6 +46,7 @@ set(glirps_test_sources
 	LfsrNoiseTests.cpp
 	LoggerTests.cpp
 	ParameterTests.cpp
+	QueryTests.cpp
 	OscillatorTests.cpp
 	OutputStageTests.cpp
 	PitchTests.cpp

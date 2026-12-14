@@ -3,6 +3,7 @@
 #include "impl/Allocator.hpp"
 #include "impl/Logger.hpp"
 #include "impl/Mixer.hpp"
+#include "impl/QueryStage.hpp"
 #include "impl/SumToMonoMixer.hpp"
 #include "impl/Synth.hpp"
 
@@ -204,6 +205,12 @@ namespace glirps
 	ParameterF64Result synthGetParameterF64(SynthHandle synth, SynthParameter key) noexcept
 	{
 		return synth->backend.getParameter(key);
+	}
+
+	QueryF64Result synthQueryF64(SynthHandle synth, SynthQuery key) noexcept
+	{
+		const ParameterF64Result rate = synth->backend.getParameter(SynthParameter::sample_rate_hz);
+		return impl::queryF64(rate ? static_cast<std::uint32_t>(rate.value) : 0, key);
 	}
 
 	ParameterApplyResult synthApplyParameters(SynthHandle synth) noexcept

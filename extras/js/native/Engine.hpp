@@ -78,6 +78,15 @@ namespace glirps_js
 		// The number of buses `render` writes.
 		[[nodiscard]] std::uint32_t busCount() const noexcept { return bus_mixer_.busCount(); }
 
+		// Answers a query about the synth. Before `create` has succeeded, every
+		// query fails with `QueryError::not_configured`.
+		[[nodiscard]] glirps::QueryF64Result query(glirps::SynthQuery key) const noexcept
+		{
+			if (synth_ == nullptr)
+				return glirps::QueryF64Result{.error = glirps::QueryError::not_configured};
+			return glirps::synthQueryF64(synth_, key);
+		}
+
 		// Returns the new program's id, or a negative result from `Layout.hpp`.
 		[[nodiscard]] int loadProgram(std::span<const double> values);
 

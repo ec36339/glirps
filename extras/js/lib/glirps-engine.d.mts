@@ -6,6 +6,7 @@ export interface EngineModule {
 	_gjs_create(sampleRate: number, oversampling: number, busCount: number, alignment: number,
 		outputStage: number): number;
 	_gjs_bus_count(): number;
+	_gjs_query(key: number): number;
 	_gjs_scratch(): number;
 	_gjs_load_program(count: number): number;
 	_gjs_dispose_program(program: number): number;

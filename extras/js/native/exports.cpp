@@ -66,6 +66,14 @@ extern "C"
 
 	EMSCRIPTEN_KEEPALIVE std::uint32_t gjs_bus_count() { return engine.busCount(); }
 
+	// The answer to the query `key`, a value of `glirps::SynthQuery`, or -1 if
+	// it failed. Every query so far answers with a value of 0 or more.
+	EMSCRIPTEN_KEEPALIVE double gjs_query(std::uint32_t key)
+	{
+		const glirps::QueryF64Result result = engine.query(static_cast<glirps::SynthQuery>(key));
+		return result ? result.value : -1.0;
+	}
+
 	EMSCRIPTEN_KEEPALIVE double* gjs_scratch() { return scratch.data(); }
 
 	// Loads the program in the first `count` values of the scratch buffer.
