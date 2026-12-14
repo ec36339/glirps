@@ -47,6 +47,8 @@ namespace
 	{
 		std::vector<std::pair<glirps::LogSeverity, std::string>> messages;
 
+		// A failed allocation of the test's own record ends the test run, which is fine for a test.
+		// NOLINTNEXTLINE(bugprone-exception-escape): see above.
 		static void log(void* context, glirps::LogSeverity severity, const char* message, std::size_t length) noexcept
 		{
 			static_cast<LogRecorder*>(context)->messages.emplace_back(severity, std::string(message, length));
