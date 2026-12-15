@@ -20,6 +20,8 @@ EXTRACT_PRIVATE        = NO
 EXTRACT_STATIC         = NO
 VERBATIM_HEADERS       = NO
 JAVADOC_AUTOBRIEF      = YES
+# Helpers of the inline templates in the public headers. No part of the API.
+EXCLUDE_SYMBOLS        = glirps::detail glirps::detail::*
 MARKDOWN_SUPPORT       = YES
 ALIASES                = "threading=\xrefitem threading \"Threading\" \"Threading Reference\""
 

@@ -10,10 +10,10 @@
 #include "Environment.hpp"
 #include "FilterMode.hpp"
 #include "ParameterBlock.hpp"
-#include "Parameters.hpp"
 #include "Span.hpp"
 #include "Waveform.hpp"
 #include "constants.hpp"
+#include "parameters.hpp"
 
 #include <cstdint>
 #include <utility>

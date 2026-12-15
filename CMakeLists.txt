@@ -76,8 +76,8 @@ target_sources(glirps
 			include/glirps/GritProfile.hpp
 			include/glirps/Handle.hpp
 			include/glirps/ParameterBlock.hpp
-			include/glirps/Parameters.hpp
-			include/glirps/Queries.hpp
+			include/glirps/parameters.hpp
+			include/glirps/queries.hpp
 			include/glirps/SoundProgram.hpp
 			include/glirps/Span.hpp
 			include/glirps/StartError.hpp

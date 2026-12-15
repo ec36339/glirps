@@ -6,7 +6,7 @@
 /// `glirps.hpp`. `docs/api-conventions.md` gives the rules by which keys and
 /// value types are added.
 
-#include "Parameters.hpp"
+#include "parameters.hpp"
 
 #include <cstdint>
 
@@ -94,13 +94,10 @@ namespace glirps
 			SynthQuery::max_collision_free_tick_multiplier};
 	}
 
-	/// Helpers of the inline templates. No part of the API.
+	// Helpers of the inline templates. No part of the API.
 	namespace detail
 	{
-		/// Turns the result of an `F64` query into the typed result.
-		/// @tparam T The value type of the key.
-		/// @param result The result of an `F64` query.
-		/// @return The same outcome, with the value as a `T`.
+		// Turns the result of an `F64` query into the typed result.
 		template<F64Value T>
 		[[nodiscard]] constexpr QueryResult<T> toTyped(const QueryF64Result& result) noexcept
 		{

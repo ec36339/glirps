@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Allocator.hpp"
-#include "glirps/Parameters.hpp"
+#include "glirps/parameters.hpp"
 
 #include <cmath>
 #include <cstddef>

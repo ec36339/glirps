@@ -11,8 +11,6 @@
 #include "FilterMode.hpp"
 #include "GritProfile.hpp"
 #include "ParameterBlock.hpp"
-#include "Parameters.hpp"
-#include "Queries.hpp"
 #include "SoundProgram.hpp"
 #include "Span.hpp"
 #include "StartError.hpp"
@@ -20,6 +18,8 @@
 #include "Waveform.hpp"
 #include "constants.hpp"
 #include "frequency.hpp"
+#include "parameters.hpp"
+#include "queries.hpp"
 
 #include <cstdint>
 #include <utility>

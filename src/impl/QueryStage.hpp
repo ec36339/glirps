@@ -1,7 +1,7 @@
 #pragma once
 
-#include "glirps/Queries.hpp"
 #include "glirps/constants.hpp"
+#include "glirps/queries.hpp"
 
 #include <algorithm>
 #include <cstdint>

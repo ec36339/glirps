@@ -1,6 +1,6 @@
 #include "impl/OutputStage.hpp"
 
-#include "glirps/Parameters.hpp"
+#include "glirps/parameters.hpp"
 #include "impl/Allocator.hpp"
 
 #include <gtest/gtest.h>
