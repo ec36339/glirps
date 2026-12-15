@@ -64,7 +64,10 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `bit_depths.resonance` | bits | `[1, 24]` | Quantization resolution of `resonance_q` |
 | `bit_depths.gain` | bits | `[1, 24]` | Resolution of `SoundProgram::output_gain` only. See [the grit lattice](parameter-blocks.md#the-grit-lattice) |
 | `enable_sid_adsr_delay_bug` | none | `false` or `true` | Whether the envelopes simulate the reference chip's ADSR delay bug. Default `false`. See [below](#the-sid-envelope-rate-counter-delay-bug) |
-| `enable_sid_sustain_no_rise` | none | `false` or `true` | Whether a sustain level that a live control raises above a voice's level makes it fall, as on the reference chip. Default `false`. See [below](#the-sid-sustain-no-rise-behavior) |
+| `enable_sid_decay_rate` | none | `false` or `true` | Whether every decay runs at a fixed rate, as on the reference chip. Default `false`. See [below](#the-sid-decay-rate) |
+| `raised_sustain` | none | `RaisedSustain::rise`, `hold` or `sid_fall` | How a sustain level that a live control raises above a voice's level is treated. Default `rise`. See [below](#live-sustain-changes) |
+| `snap_sustain_changes` | none | `false` or `true` | Whether a live change of the sustain level takes effect at once, as before GLIRPS 0.3. Default `false`. See [below](#live-sustain-changes) |
+| `release_from_sustain_level` | none | `false` or `true` | Whether the release time is measured from the sustain level, as before GLIRPS 0.3. Default `false`. See [below](#the-release-rate) |
 
 #### The SID envelope rate counter delay bug
 
@@ -76,13 +79,33 @@ With `enable_sid_adsr_delay_bug` set, each voice's envelope models that counter 
 
 The model follows the reSID emulator's description of the chip, in its `envelope.cc`.
 
-#### The SID sustain no-rise behavior
+#### The SID decay rate
 
-This setting, which is off by default, simulates how the reference chip's envelope treats a sustain level that is raised while a voice sounds. It matters only when [a live control](chip-instance.md#per-voice-control) raises the sustain level in `VoiceControl::envelope`, since a program's sustain level never changes.
+On the reference chip, the decay steps at a fixed rate and stops when the level equals the sustain level. The datasheet's decay time is the time from full level to zero, so a decay to a high sustain level ends early.
 
-On the chip, the envelope stops falling when its level equals the sustain level. A sustain raised above the level of a voice that decays or sustains is never equalled: the level keeps falling at the decay rate until it reaches silence, and stays there until the next gate on.[^reSID-sustain]
+By default, GLIRPS measures `decay_seconds` from the peak to the sustain level instead, whatever that level is. With `enable_sid_decay_rate`, every decay runs as on the chip: `decay_seconds` is the time from full level to 0.001 of it, and the decay stops at the sustain level. A decay to 0.5 then takes about a tenth of `decay_seconds`. The grit scale does not affect this setting.
 
-Without `enable_sid_sustain_no_rise`, the level rises to the new sustain instead. With it, the level falls to silence in the decay time, as a decay to a silent sustain level does, and the voice stays gated on. A sustain that is later put at or below the level ends the fall. The grit scale does not affect this setting.
+#### Live sustain changes
+
+These settings matter only when [a live control](chip-instance.md#per-voice-control) changes the sustain level in `VoiceControl::envelope`, since a program's sustain level never changes. The [envelope](chip-instance.md#gain-and-the-envelope) describes each case.
+
+By default, a change never makes the level jump. A lowered sustain is reached by decaying to it. A sustain raised above the level of a voice that decays or sustains is treated as `raised_sustain` says:
+
+| `raised_sustain` | The level |
+| --- | --- |
+| `RaisedSustain::rise` (default) | rises to the new sustain at the attack rate |
+| `RaisedSustain::hold` | stays where it is; the raised sustain applies from the next gate on |
+| `RaisedSustain::sid_fall` | falls to silence in the decay time and stays there until the next gate on, as on the reference chip |
+
+On the chip, the envelope stops falling when its level equals the sustain level. A sustain raised above the level of a voice that decays or sustains is never equalled: the level keeps falling at the decay rate until it reaches silence, and stays there until the next gate on.[^reSID-sustain] `sid_fall` does the same, and the voice stays gated on. A sustain that is later put at or below the level ends the fall.
+
+`snap_sustain_changes` restores the behavior of GLIRPS 0.2, for sounds written for it: the level jumps to a lowered sustain, and under `rise` to a raised one. Together with `sid_fall`, it reproduces the former setting `enable_sid_sustain_no_rise`. The grit scale affects none of these settings.
+
+#### The release rate
+
+The release runs at a fixed rate, as on the reference chip: `release_seconds` is the time from full level to 0.001 of it, and a gate off in any phase releases from the current level at that rate. A voice with a sustain level of 0 whose gate closes during its decay fades out from where it is.
+
+`release_from_sustain_level` restores the behavior of GLIRPS 0.2, for sounds written for it: `release_seconds` is the time from the sustain level to 0.001, and a voice with a [silent sustain level](chip-instance.md#silent-sustain-levels) is cut off at once when its gate closes. The two agree for a sustain level of 1. The grit scale does not affect this setting.
 
 ### `VoiceProgram`
 

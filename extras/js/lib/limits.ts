@@ -123,8 +123,13 @@ const voiceDefaults = Object.defineProperty(
 export const defaults: {
 	/** The defaults of `SoundProgram.basePitch`. */
 	readonly basePitch: Required<Pitch>;
-	/** The defaults of `SoundProgram.grit`, with every one of its `bitDepths`. */
-	readonly grit: Required<Omit<GritProfile, 'bitDepths'>> & { readonly bitDepths: Required<BitDepths> };
+	/**
+	 * The defaults of `SoundProgram.grit`, with every one of its `bitDepths`.
+	 * The deprecated `enableSidSustainNoRise` is not included, so that a grit
+	 * profile spread from these defaults is valid.
+	 */
+	readonly grit: Required<Omit<GritProfile, 'bitDepths' | 'enableSidSustainNoRise'>>
+		& { readonly bitDepths: Required<BitDepths> };
 	/** The defaults of `SoundProgram.filter`, apart from its tables. */
 	readonly filter: Required<Omit<Filter, 'tables'>>;
 	/** The default of `SoundProgram.outputGain`. */
@@ -146,7 +151,10 @@ export const defaults: {
 		steppingMode: 'truncate' as const,
 		bitDepths: { pitch: 16, pulseWidth: 12, cutoff: 11, resonance: 4, gain: 4 },
 		enableSidAdsrDelayBug: false,
-		enableSidSustainNoRise: false,
+		enableSidDecayRate: false,
+		raisedSustain: 'rise' as const,
+		snapSustainChanges: false,
+		releaseFromSustainLevel: false,
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 	outputGain: 1,

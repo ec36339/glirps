@@ -5,6 +5,7 @@ import {
 	filterModes,
 	interpolationModes,
 	ProgramError,
+	raisedSustainModes,
 	steppingModes,
 	waveforms,
 	type SoundProgram,
@@ -48,7 +49,10 @@ export interface CheckedGrit {
 	readonly resonanceBits: number;
 	readonly gainBits: number;
 	readonly enableSidAdsrDelayBug: boolean;
-	readonly enableSidSustainNoRise: boolean;
+	readonly enableSidDecayRate: boolean;
+	readonly raisedSustain: number;
+	readonly snapSustainChanges: boolean;
+	readonly releaseFromSustainLevel: boolean;
 }
 
 /** @internal */
@@ -296,8 +300,8 @@ class Reader {
 
 	grit(value: unknown): CheckedGrit {
 		const grit = this.object(value, 'grit',
-			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug',
-				'enableSidSustainNoRise']);
+			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug', 'enableSidDecayRate',
+				'raisedSustain', 'snapSustainChanges', 'releaseFromSustainLevel', 'enableSidSustainNoRise']);
 		const names = ['pitch', 'pulseWidth', 'cutoff', 'resonance', 'gain'] as const;
 		const depths = this.object(grit.bitDepths, 'grit.bitDepths', names);
 		const bits = (name: (typeof names)[number]) =>
@@ -315,9 +319,29 @@ class Reader {
 			gainBits: bits('gain'),
 			enableSidAdsrDelayBug: this.boolean(grit.enableSidAdsrDelayBug, 'grit.enableSidAdsrDelayBug',
 				defaults.grit.enableSidAdsrDelayBug),
-			enableSidSustainNoRise: this.boolean(grit.enableSidSustainNoRise, 'grit.enableSidSustainNoRise',
-				defaults.grit.enableSidSustainNoRise),
+			enableSidDecayRate: this.boolean(grit.enableSidDecayRate, 'grit.enableSidDecayRate',
+				defaults.grit.enableSidDecayRate),
+			raisedSustain: this.raisedSustain(grit.raisedSustain, grit.enableSidSustainNoRise),
+			snapSustainChanges: this.boolean(grit.snapSustainChanges, 'grit.snapSustainChanges',
+				defaults.grit.snapSustainChanges),
+			releaseFromSustainLevel: this.boolean(grit.releaseFromSustainLevel, 'grit.releaseFromSustainLevel',
+				defaults.grit.releaseFromSustainLevel),
 		};
+	}
+
+	/**
+	 * `grit.raisedSustain`, or its deprecated form `grit.enableSidSustainNoRise`,
+	 * but not both. Returned as an index into `raisedSustainModes`.
+	 */
+	raisedSustain(value: unknown, noRise: unknown): number {
+		if (noRise === undefined)
+			return this.choice(value, 'grit.raisedSustain', defaults.grit.raisedSustain, raisedSustainModes);
+		if (value !== undefined) {
+			this.fail('grit', 'must not have both raisedSustain and enableSidSustainNoRise');
+			return 0;
+		}
+		const sidFall = this.boolean(noRise, 'grit.enableSidSustainNoRise', false);
+		return raisedSustainModes.indexOf(sidFall ? 'sidFall' : 'rise');
 	}
 
 	scale(value: unknown): number[] {
@@ -560,9 +584,8 @@ export function checkProgram(input: unknown): CheckedProgram {
 	// Without an object, the missing fields would only repeat the one error.
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
-	if (program.formatVersion !== undefined && program.formatVersion !== 1 && program.formatVersion !== 2
-		&& program.formatVersion !== 3) {
-		reader.fail('formatVersion', 'must be 1, 2, or 3');
+	if (program.formatVersion !== undefined && ![1, 2, 3, 4].includes(program.formatVersion as number)) {
+		reader.fail('formatVersion', 'must be 1, 2, 3, or 4');
 	}
 	const pitch = reader.object(program.basePitch, 'basePitch', ['semitone', 'cents']);
 	const grit = reader.grit(program.grit);

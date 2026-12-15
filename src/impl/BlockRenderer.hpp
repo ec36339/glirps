@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Allocator.hpp"
+#include "Envelope.hpp"
 #include "glirps/FilterMode.hpp"
 #include "glirps/SoundProgram.hpp"
 #include "glirps/Waveform.hpp"
@@ -84,13 +85,10 @@ namespace glirps::impl
 			float release_seconds,
 			float sustain_level) noexcept;
 
-		// Turns one voice's envelope rate counter delay on or off. See
-		// `GritProfile::enable_sid_adsr_delay_bug`. `resetState` turns it off.
-		void setVoiceEnvelopeRateCounterDelay(std::uint32_t voice_index, bool enabled) noexcept;
-
-		// Turns one voice's envelope sustain no-rise behavior on or off. See
-		// `GritProfile::enable_sid_sustain_no_rise`. `resetState` turns it off.
-		void setVoiceEnvelopeSustainNoRise(std::uint32_t voice_index, bool enabled) noexcept;
+		// Selects one voice's envelope behavior, the envelope settings of
+		// `GritProfile`. Takes effect from the next envelope rate change, so
+		// set it first. `resetState` restores the default behavior.
+		void setVoiceEnvelopeBehavior(std::uint32_t voice_index, const EnvelopeBehavior& behavior) noexcept;
 
 		// Gates one voice's envelope.
 		void setGate(std::uint32_t voice_index, bool gate_on) noexcept;
