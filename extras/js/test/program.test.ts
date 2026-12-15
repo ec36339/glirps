@@ -50,6 +50,7 @@ describe('checkProgram', () => {
 				gainBits: 4,
 				enableSidAdsrDelayBug: false,
 				enableSidSustainNoRise: false,
+				enableSidRingMod: false,
 			},
 			filter: { modes: 1, cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 			scale: [],
@@ -248,13 +249,14 @@ describe('checkProgram', () => {
 		assert.deepEqual(errorsOf(withTable('gain', 1)), ['voices[0].tables.gain: must be an object']);
 	});
 
-	test('accepts format versions 1, 2, and 3 only', () => {
+	test('accepts format versions 1 to 4 only', () => {
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 1 }), []);
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 2 }), []);
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 3 }), []);
-		for (const bad of [0, 4, 1.5, '2', null]) {
+		assert.deepEqual(errorsOf({ ...held, formatVersion: 4 }), []);
+		for (const bad of [0, 5, 1.5, '2', null]) {
 			assert.deepEqual(errorsOf({ ...held, formatVersion: bad }),
-				['formatVersion: must be 1, 2, or 3'], String(bad));
+				['formatVersion: must be 1, 2, 3, or 4'], String(bad));
 		}
 	});
 
@@ -277,6 +279,17 @@ describe('checkProgram', () => {
 		for (const bad of [0, 1, 'true', null]) {
 			assert.deepEqual(errorsOf(withVoice({}, { enableSidSustainNoRise: bad })),
 				['grit.enableSidSustainNoRise: must be true or false']);
+		}
+	});
+
+	test('takes the SID ring modulation setting', () => {
+		const sidRingMod = (grit: object) => checkProgram(withVoice({}, grit)).grit.enableSidRingMod;
+		assert.equal(sidRingMod({}), false);
+		assert.equal(sidRingMod({ enableSidRingMod: true }), true);
+		assert.equal(sidRingMod({ enableSidRingMod: false }), false);
+		for (const bad of [0, 1, 'true', null]) {
+			assert.deepEqual(errorsOf(withVoice({}, { enableSidRingMod: bad })),
+				['grit.enableSidRingMod: must be true or false']);
 		}
 	});
 

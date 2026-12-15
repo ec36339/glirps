@@ -150,6 +150,8 @@ For a clean sound, set the grit scale to 0, and use a higher tick multiplier for
 
 `grit.enableSidSustainNoRise` makes a live `sustainLevel` that is raised above a decaying or sustaining voice behave as on the reference chip: the level never climbs to it, but falls to silence in the decay time and stays there until the voice's next gate on. By default, the level rises to the new sustain. It is off by default, and the grit scale does not affect it. It is new in format version 3.
 
+`grit.enableSidRingMod` makes ring modulation work as on the reference chip: a triangle voice has its sign flipped while the oscillator of its `ringModSource` is in the second half of its cycle, whatever that voice's waveform, and a voice of any other waveform is not modulated. By default, the voice is multiplied by its source's output. It is off by default, and the grit scale does not affect it. It is new in format version 4.
+
 ## Release package
 
 A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It has the same version as the C++ library.

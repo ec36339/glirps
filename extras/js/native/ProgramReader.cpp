@@ -308,6 +308,7 @@ namespace glirps_js
 		program.grit.bit_depths.gain = reader.integer<std::uint32_t>();
 		program.grit.enable_sid_adsr_delay_bug = reader.flag();
 		program.grit.enable_sid_sustain_no_rise = reader.flag();
+		program.grit.enable_sid_ring_mod = reader.flag();
 
 		program.filter.modes = readFilterModes(reader);
 		program.filter.cutoff_hz = reader.real();

@@ -280,6 +280,22 @@ describe('grit', () => {
 		assert.ok(peak(between(delayed, 0.41, 0.42)) < peak(between(usual, 0.41, 0.42)) / 2);
 	});
 
+	test('the SID ring modulation leaves only a triangle carrier modulated', async () => {
+		const pair = (waveform: NonNullable<Voice['waveform']>, ringModSource?: number, grit: GritProfile = {}): SoundProgram => ({
+			gate: 'held', grit, basePitch: { semitone: 45 },
+			voices: [
+				{ waveform, ...(ringModSource === undefined ? {} : { ringModSource }) },
+				{ waveform: 'sawtooth', gain: 0, tables: { arpeggio: { values: [7] } } },
+			],
+		});
+		const sid: GritProfile = { enableSidRingMod: true };
+		assert.deepEqual(await render(pair('triangle', 1, { enableSidRingMod: false })), await render(pair('triangle', 1)));
+		const triangleSid = await render(pair('triangle', 1, sid));
+		assert.notDeepEqual(triangleSid, await render(pair('triangle', 1)));
+		assert.notDeepEqual(triangleSid, await render(pair('triangle', undefined, sid)));
+		assert.deepEqual(await render(pair('sawtooth', 1, sid)), await render(pair('sawtooth', undefined, sid)));
+	});
+
 	test('the pitch, pulse width, cutoff, and resonance bits', async () => {
 		const program: SoundProgram = {
 			gate: 'held', basePitch: { semitone: 45 },

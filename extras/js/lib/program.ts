@@ -41,11 +41,12 @@ export type SteppingMode = (typeof steppingModes)[number];
  */
 export interface SoundProgram {
 	/**
-	 * The version of this format, 1, 2, or 3. Missing means 1. Version 2 adds
-	 * `grit.enableSidAdsrDelayBug`, and version 3 `grit.enableSidSustainNoRise`.
+	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
+	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`,
+	 * and version 4 `grit.enableSidRingMod`.
 	 * A program of any version is read the same way.
 	 */
-	readonly formatVersion?: 1 | 2 | 3;
+	readonly formatVersion?: 1 | 2 | 3 | 4;
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
 	/**
@@ -127,6 +128,15 @@ export interface GritProfile {
 	 * in format version 3. Default false.
 	 */
 	readonly enableSidSustainNoRise?: boolean;
+	/**
+	 * Whether ring modulation works as on the reference chip. If true, a
+	 * triangle carrier has its sign flipped while the oscillator of its
+	 * `Voice.ringModSource` is in the second half of its cycle, whatever that
+	 * voice's waveform, and a carrier of any other waveform is not modulated.
+	 * If false, the carrier is multiplied by the source's output. The grit
+	 * scale does not affect it. New in format version 4. Default false.
+	 */
+	readonly enableSidRingMod?: boolean;
 }
 
 /** Quantization resolutions in bits, integers from 1 to 24. */
