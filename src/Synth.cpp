@@ -1449,6 +1449,7 @@ namespace glirps::impl
 
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
+		render_slot.renderer->setSidRingMod(program.grit.enable_sid_ring_mod);
 
 		ParameterBlock base_block;
 		base_block.filter_modes = program.filter.modes;

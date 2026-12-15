@@ -74,5 +74,15 @@ namespace glirps
 		/// rise to the new sustain. The grit scale does not affect this
 		/// setting.
 		bool enable_sid_sustain_no_rise = false;
+		/// Whether ring modulation is limited as on the reference chip. The
+		/// chip's ring modulation replaces the top bit of a triangle with the
+		/// exclusive or of the top bits of the voice's and the source's
+		/// oscillators. True does the same: a triangle carrier has its sign
+		/// flipped while the source's oscillator is in the second half of its
+		/// cycle, whatever the source's waveform, and a carrier of any other
+		/// waveform is not modulated. False, the default, multiplies the
+		/// carrier by the source's output. The grit scale does not affect this
+		/// setting.
+		bool enable_sid_ring_mod = false;
 	};
 }

@@ -155,6 +155,15 @@ The sound depends on both waveforms and both frequencies:
 
 The modulation can be turned off and on again while the sound plays, with the voice's `ring_mod` [control](#per-voice-control). Off, the voice sounds as one without a source. The source stays named, so on brings the modulation back.
 
+### The SID ring modulation
+
+The multiply goes beyond the reference chip. With `GritProfile::enable_sid_ring_mod`, which is off by default, ring modulation works as on the chip instead. The chip's ring modulation replaces the top bit of a triangle with the exclusive or of the top bits of the voice's and the source's oscillators. So:
+
+- A triangle carrier has its sign flipped while the source's oscillator is in the second half of its cycle. Only the source's oscillator phase counts: its waveform, its envelope and its gain do not. The result is the carrier multiplied by a square wave at the source's frequency.
+- A carrier of any other waveform is not modulated, as on the chip.
+
+The `ring_mod` control turns this modulation off and on, as it does the multiply. The grit scale does not affect the setting. A [block renderer](block-renderer.md) sets it with `blockRendererSetSidRingMod`.
+
 ## Hard sync
 
 A voice whose `VoiceProgram::hard_sync_source` is set has its phase **reset every time the source oscillator completes a cycle**. The perceived pitch becomes the source's, while the timbre is set by the synced voice's own frequency.

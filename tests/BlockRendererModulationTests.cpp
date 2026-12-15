@@ -209,3 +209,148 @@ TEST(BlockRendererModulationTests, HardSync_BlockFlag_SwitchesRoutingWithoutLosi
 {
 	expectBlockFlagSwitchesRouting(&glirps::blockRendererSetHardSyncSource);
 }
+
+namespace
+{
+	// How `renderRingModulated` sets up its renderer.
+	struct RingModSetup
+	{
+		glirps::Waveform carrier = glirps::Waveform::triangle;
+		glirps::Waveform source = glirps::Waveform::sawtooth;
+		bool routed = true;
+		bool sid_ring_mod = false;
+	};
+
+	// Renders carrier voice 0 against a silent source voice 1 at 331 Hz.
+	std::vector<float> renderRingModulated(const RingModSetup& setup)
+	{
+		const glirps::BlockRendererCreateResult created
+			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
+		std::vector<float> samples(std::size_t{glirps::sub_block_frame_count} * 20);
+		EXPECT_TRUE(created);
+		if (!created)
+			return samples;
+		glirps::BlockRendererHandle renderer = created.renderer;
+		glirps::blockRendererConfigureVoice(renderer, 0, setup.carrier, test_frequency_hz, 0.5f, 1.0f, test_seed);
+		glirps::blockRendererConfigureVoice(renderer, 1, setup.source, 331.0f, 0.5f, 0.0f, test_seed);
+		if (setup.routed)
+			glirps::blockRendererSetRingModSource(renderer, 0, 1);
+		glirps::blockRendererSetSidRingMod(renderer, setup.sid_ring_mod);
+		glirps::blockRendererRender(renderer, glirps::shims::toSpan(samples));
+		glirps::blockRendererDestroy(renderer);
+		return samples;
+	}
+}
+
+// The reference chip's ring modulation flips a triangle's sign while the
+// source's oscillator is in the second half of its cycle, whatever the source's
+// waveform. That is exactly the multiply by a square source of the same
+// frequency, which is +1 in the first half and -1 in the second.
+TEST(BlockRendererModulationTests, SidRingMod_TriangleCarrier_MatchesMultiplyBySquareSource)
+{
+	// ACT
+	const std::vector<float> sid = renderRingModulated({.source = glirps::Waveform::sawtooth, .sid_ring_mod = true});
+	const std::vector<float> square = renderRingModulated({.source = glirps::Waveform::pulse});
+	const std::vector<float> multiply = renderRingModulated({.source = glirps::Waveform::sawtooth});
+
+	// ASSERT
+	ASSERT_NE(multiply, square);
+	EXPECT_EQ(sid, square);
+	EXPECT_GT(peakOf(sid), 0.1f);
+}
+
+// As on the reference chip, the ring modulation leaves a carrier other than a
+// triangle unmodulated.
+TEST(BlockRendererModulationTests, SidRingMod_OtherCarrier_IsNotModulated)
+{
+	for (const glirps::Waveform carrier :
+		{glirps::Waveform::sawtooth, glirps::Waveform::pulse, glirps::Waveform::noise})
+	{
+		SCOPED_TRACE(static_cast<int>(carrier));
+
+		// ACT
+		const std::vector<float> sid = renderRingModulated({.carrier = carrier, .sid_ring_mod = true});
+		const std::vector<float> multiply = renderRingModulated({.carrier = carrier});
+		const std::vector<float> unrouted = renderRingModulated({.carrier = carrier, .routed = false});
+
+		// ASSERT
+		ASSERT_NE(multiply, unrouted);
+		EXPECT_EQ(sid, unrouted);
+	}
+}
+
+// Turned off again, the ring modulation multiplies as before.
+TEST(BlockRendererModulationTests, SidRingMod_TurnedOff_Multiplies)
+{
+	// ARRANGE
+	const glirps::BlockRendererCreateResult created
+		= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
+	ASSERT_TRUE(created);
+	glirps::BlockRendererHandle renderer = created.renderer;
+	glirps::blockRendererConfigureVoice(renderer,
+		0,
+		glirps::Waveform::triangle,
+		test_frequency_hz,
+		0.5f,
+		1.0f,
+		test_seed);
+	glirps::blockRendererConfigureVoice(renderer, 1, glirps::Waveform::sawtooth, 331.0f, 0.5f, 0.0f, test_seed);
+	glirps::blockRendererSetRingModSource(renderer, 0, 1);
+
+	// ACT
+	glirps::blockRendererSetSidRingMod(renderer, true);
+	glirps::blockRendererSetSidRingMod(renderer, false);
+	std::vector<float> samples(std::size_t{glirps::sub_block_frame_count} * 20);
+	glirps::blockRendererRender(renderer, glirps::shims::toSpan(samples));
+	glirps::blockRendererDestroy(renderer);
+
+	// ASSERT
+	EXPECT_EQ(samples, renderRingModulated({}));
+}
+
+// The voice's ring modulation switch turns the reference chip's ring
+// modulation off as it does the multiply.
+TEST(BlockRendererModulationTests, SidRingMod_BlockFlagOff_SoundsUnmodulated)
+{
+	// ARRANGE: a triangle carrier and a silent sawtooth source, from a base
+	// block that switches the carrier's ring modulation as given.
+	const auto render = [](bool routed, bool ring_mod_on)
+	{
+		const glirps::BlockRendererCreateResult created
+			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);
+		std::vector<float> samples(std::size_t{glirps::sub_block_frame_count} * 20);
+		EXPECT_TRUE(created);
+		if (!created)
+			return samples;
+		glirps::blockRendererSetVoiceEnvelope(created.renderer, 0, 0, 0, 0, 1.0f);
+		if (routed)
+			glirps::blockRendererSetRingModSource(created.renderer, 0, 1);
+		glirps::blockRendererSetSidRingMod(created.renderer, true);
+		glirps::ParameterBlock block;
+		block.voice_count = 2;
+		block.voices.at(0) = glirps::VoiceParameters{.waveform = glirps::Waveform::triangle,
+			.frequency_hz = test_frequency_hz,
+			.pulse_width = 0.5f,
+			.gain = 1.0f,
+			.gate_on = true,
+			.ring_mod_on = ring_mod_on};
+		block.voices.at(1) = glirps::VoiceParameters{.waveform = glirps::Waveform::sawtooth,
+			.frequency_hz = 331.0f,
+			.pulse_width = 0.5f,
+			.gain = 0.0f,
+			.gate_on = true};
+		glirps::blockRendererApplyBaseBlock(created.renderer, block);
+		glirps::blockRendererRender(created.renderer, glirps::shims::toSpan(samples));
+		glirps::blockRendererDestroy(created.renderer);
+		return samples;
+	};
+
+	// ACT
+	const std::vector<float> unrouted = render(false, true);
+	const std::vector<float> routed = render(true, true);
+	const std::vector<float> switched_off = render(true, false);
+
+	// ASSERT
+	EXPECT_NE(routed, unrouted);
+	EXPECT_EQ(switched_off, unrouted);
+}

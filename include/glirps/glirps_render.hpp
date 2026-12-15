@@ -182,7 +182,8 @@ namespace glirps
 	}
 
 	/// Deactivates every voice, turns every gate off, clears ring modulation and
-	/// hard sync, routes every voice through the filter again, and clears signal
+	/// hard sync, turns the reference chip's ring modulation off (see
+	/// @ref blockRendererSetSidRingMod), routes every voice through the filter again, and clears signal
 	/// history. The filter responses and saturation are kept. Set up
 	/// voices, envelopes, cutoff, resonance, and output gain again before reuse.
 	/// @param renderer The renderer to reset.
@@ -295,6 +296,17 @@ namespace glirps
 	void blockRendererSetHardSyncSource(BlockRendererHandle renderer,
 		std::uint32_t voice_index,
 		std::uint32_t source_index) noexcept;
+
+	/// Sets whether ring modulation is limited as on the reference chip, for every voice of the renderer. See
+	/// `GritProfile::enable_sid_ring_mod`: true flips the sign of a triangle carrier while its source's oscillator
+	/// is in the second half of its cycle, and leaves a carrier of any other waveform unmodulated. False multiplies
+	/// the carrier by the source's output. A new renderer has it off, and @ref blockRendererResetState turns it off.
+	/// The change is immediate, with no smoothing. Ring modulation still needs a source, set with
+	/// @ref blockRendererSetRingModSource.
+	/// @param renderer The renderer to set.
+	/// @param enabled True for the reference chip's ring modulation, false for the multiply.
+	/// @ingroup blockRenderer
+	void blockRendererSetSidRingMod(BlockRendererHandle renderer, bool enabled) noexcept;
 
 	/// Sets whether one voice bypasses the shared filter. No voice of a new renderer does, and
 	/// @ref blockRendererResetState restores that. The change is immediate, with no smoothing. Applying a block sets

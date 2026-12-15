@@ -95,6 +95,11 @@ namespace glirps::impl
 		// which is the overflow another voice's hard sync is driven by.
 		[[nodiscard]] bool didOverflow() const noexcept { return overflowed_; }
 
+		// Returns whether the phase is in the second half of the cycle: the top
+		// bit of the accumulator, which the reference chip's ring modulation
+		// reads from its source.
+		[[nodiscard]] bool isInSecondHalf() const noexcept { return phase_ >= oscillator_phase_span / 2; }
+
 		// Resets the phase to zero, which is what hard sync does to a voice
 		// whose sync source overflowed.
 		void resetPhase() noexcept { phase_ = 0; }

@@ -65,6 +65,7 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `bit_depths.gain` | bits | `[1, 24]` | Resolution of `SoundProgram::output_gain` only. See [the grit lattice](parameter-blocks.md#the-grit-lattice) |
 | `enable_sid_adsr_delay_bug` | none | `false` or `true` | Whether the envelopes simulate the reference chip's ADSR delay bug. Default `false`. See [below](#the-sid-envelope-rate-counter-delay-bug) |
 | `enable_sid_sustain_no_rise` | none | `false` or `true` | Whether a sustain level that a live control raises above a voice's level makes it fall, as on the reference chip. Default `false`. See [below](#the-sid-sustain-no-rise-behavior) |
+| `enable_sid_ring_mod` | none | `false` or `true` | Whether ring modulation works as on the reference chip: on a triangle carrier only, as a sign flip by the source's oscillator. Default `false`, a multiply by the source's output. See [the SID ring modulation](chip-instance.md#the-sid-ring-modulation) |
 
 #### The SID envelope rate counter delay bug
 
