@@ -28,6 +28,7 @@ namespace glirps::golden::detail
 		resonance_table,
 		filter_routing,
 		gate_retrigger,
+		lfos,
 	};
 
 	struct CaseSpec
@@ -115,6 +116,8 @@ namespace glirps::golden::detail
 			.feature = Feature::gate_retrigger,
 			.enable_sid_adsr_delay_bug = true,
 			.expected_hash = 0xbde9486e6776a883ULL},
+		// An LFO on each of the four targets, one of them random.
+		CaseSpec{.name = "lfos", .feature = Feature::lfos, .expected_hash = 0xa2396381d1e9bfacULL},
 		// The cases above without the output stage. Their hashes are those from
 	    // before the stage existed.
 		CaseSpec{.name = "triangle_output_stage_none",
@@ -218,5 +221,10 @@ namespace glirps::golden::detail
 			.enable_sid_adsr_delay_bug = true,
 			.output_stage = OutputStageMode::none,
 			.expected_hash = 0xea17c16be756f259ULL},
+		// Recorded when the case was added, after the output stage.
+		CaseSpec{.name = "lfos_output_stage_none",
+			.feature = Feature::lfos,
+			.output_stage = OutputStageMode::none,
+			.expected_hash = 0x77141f7bf92e3076ULL},
 	};
 }

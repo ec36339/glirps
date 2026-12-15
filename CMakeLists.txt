@@ -75,6 +75,7 @@ target_sources(glirps
 			include/glirps/glirps_render.hpp
 			include/glirps/GritProfile.hpp
 			include/glirps/Handle.hpp
+			include/glirps/Lfo.hpp
 			include/glirps/ParameterBlock.hpp
 			include/glirps/parameters.hpp
 			include/glirps/queries.hpp

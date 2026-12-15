@@ -134,6 +134,22 @@ namespace glirps::golden::detail
 		program.filter.tables.resonance.enabled = true;
 	}
 
+	// A delayed vibrato that fades in, pulse width modulation, a tremolo, and
+	// a random cutoff through a lowpass filter.
+	inline void addLfos(SoundProgram& program, VoiceLfos& lfos)
+	{
+		lfos.pitch_offset = Lfo{.enabled = true,
+			.shape = LfoShape::sine,
+			.hz = 5.5f,
+			.depth = 0.3f,
+			.delay_subticks = subticks_per_base_tick,
+			.fade_in_subticks = 2 * subticks_per_base_tick};
+		lfos.pulse_width = Lfo{.enabled = true, .shape = LfoShape::triangle, .hz = 2.0f, .depth = 0.2f};
+		lfos.gain = Lfo{.enabled = true, .shape = LfoShape::square, .hz = 4.0f, .depth = 0.4f, .phase = 0.5f};
+		addFilter(program, {.lowpass = true});
+		program.filter.lfos.cutoff = Lfo{.enabled = true, .shape = LfoShape::random, .hz = 8.0f, .depth = 1.5f};
+	}
+
 	// Adds `feature` to `program` and `voices`. `voices` holds only
 	// `base_voice`, which added voices start from.
 	inline void addFeature(ProgramStorage& storage,
@@ -200,6 +216,9 @@ namespace glirps::golden::detail
 		case Feature::filter_routing:
 			addFilter(program, {.lowpass = true});
 			addBypassVoice(storage, voices, base_voice);
+			break;
+		case Feature::lfos:
+			addLfos(program, voices.front().lfos);
 			break;
 		}
 	}

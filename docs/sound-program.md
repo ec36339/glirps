@@ -15,6 +15,7 @@ A sound program is built from plain aggregates in namespace `glirps`. None has a
 | `EnvelopeSpec.hpp` | `EnvelopeSpec`, also used by `VoiceControl` for live changes |
 | `Table.hpp` | `Table<Row>`, `Segment`, `ValueRange<Row>`, `TableValue<Row>`, `InterpolationMode`, `AccumulateBounds` |
 | `GritProfile.hpp` | `GritProfile`, `BitDepths`, `SteppingMode` |
+| `Lfo.hpp` | `Lfo`, `LfoShape`, `VoiceLfos`, `FilterLfos`. See [LFOs](#lfos) |
 | `FilterMode.hpp` | `FilterModeSet` |
 | `Waveform.hpp` | `Waveform`: `triangle`, `sawtooth`, `pulse`, `noise`. See [waveform](chip-instance.md#waveform) |
 
@@ -94,6 +95,7 @@ Without `enable_sid_sustain_no_rise`, the level rises to the new sustain instead
 | `gain` | linear multiplier | `[0, 1]` | Base mix gain, applied after this voice's envelope |
 | `envelope` | `EnvelopeSpec` | see below | This voice's own envelope generator |
 | `tables` | `VoiceTables` | see below | Automation of this voice |
+| `lfos` | `VoiceLfos` | see [LFOs](#lfos) | Low-frequency oscillators on this voice's pitch, pulse width, and gain, on top of its tables |
 | `start_subtick` | subticks of instance time | `>= 0` | Time this voice becomes active at, and the time origin of its tables. `0` is immediate |
 | `ring_mod_source` | voice index | absent (`has_ring_mod_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice ring-modulates against |
 | `hard_sync_source` | voice index | absent (`has_hard_sync_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice hard-syncs to |
@@ -121,6 +123,7 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | `resonance_q` | dimensionless Q | `[0.5, 20]` | Base resonance |
 | `saturation` | normalized | `[0, 1]` | Amount of [filter saturation](chip-instance.md#the-shared-filter) |
 | `tables` | `FilterTables` | see below | Automation of the shared filter. Its time origin is instance time 0 |
+| `lfos` | `FilterLfos` | see [LFOs](#lfos) | A low-frequency oscillator on the cutoff, on top of its table. Its time origin is instance time 0 |
 
 ### `GateProgram`
 
@@ -191,6 +194,42 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 8. Tables are **evaluated independently** and may differ in segment layout, length, and loop point. Nothing aligns them.
 9. Table length **does not govern how long a sound lasts**. `GateProgram` does, and there is no sound-level loop or length concept.
 
+### LFOs
+
+An `Lfo` modulates one parameter on top of its table's value, or of its base value where the parameter has no table. A voice has at most one on each of its pitch, pulse width, and gain (`VoiceLfos`), and the filter one on its cutoff (`FilterLfos`). An `Lfo` with `enabled` false is ignored.
+
+| Field | Unit | Range | Meaning |
+| --- | --- | --- | --- |
+| `shape` | none | one `LfoShape` enumerator | The waveform. See below |
+| `hz` | hertz | positive and finite | The rate |
+| `depth` | the target's, see below | finite; `[0, 1]` for the gain | The amount |
+| `phase` | fraction of a cycle | `[0, 1)` | Where the cycle starts |
+| `delay_subticks` | subticks of the LFO's time | `>= 0` | Time before the LFO starts. Its cycle starts at `phase` when the delay ends |
+| `fade_in_subticks` | subticks | `>= 0` | Time after the delay over which the depth ramps linearly from 0 to `depth`. `0` starts at full depth |
+
+A voice's LFOs count from the voice's start, as its tables do; the filter's from instance time 0, as the filter's tables do.
+
+Each shape is a value `s` from -1 to 1 over one cycle:
+
+| `LfoShape` | Value |
+| --- | --- |
+| `sine` | Starts at 0 and rises |
+| `triangle` | Starts at 0, is 1 at a quarter of the cycle and -1 at three quarters |
+| `square` | 1 for the first half of the cycle, -1 for the second |
+| `saw` | Rises from -1 to 1. A negative `depth` makes it fall |
+| `random` | Sample and hold: one value per cycle, drawn uniformly from the instance's seed. Its draws do not change those of random table values |
+
+How the LFO combines with its target, and the unit of `depth`, are fixed per target:
+
+| Target | Combines | `depth` |
+| --- | --- | --- |
+| `VoiceLfos::pitch_offset` (vibrato) | `depth * s` semitones added to the pitch | semitones |
+| `VoiceLfos::pulse_width` (PWM) | `depth * s` added to the pulse width, which is then clamped to `[0, 1]`. A `pulse_width_delta` table does not add the LFO up | duty |
+| `VoiceLfos::gain` (tremolo) | The gain multiplied by `1 - depth * (s + 1) / 2`: it dips below its value by up to `depth` and never rises above it | `[0, 1]` |
+| `FilterLfos::cutoff` (filter wobble) | The cutoff multiplied by `2^(depth * s)`. It applies on top of a live cutoff override too | octaves |
+
+An LFO is sampled once per [effective tick](glossary.md#effective-tick), like a table, and its result is clamped and quantized like any parameter value. There is no audio-rate modulation. At a `tick_multiplier` of 1 the control rate is 50 Hz, so a fast LFO aliases. The phase comes from the time since the delay ended, so a rate that is not a whole number of ticks per cycle does not drift.
+
 ## What a sound program does not carry
 
 | Value | Why it is elsewhere |
@@ -222,6 +261,7 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 9. A `grit.bit_depths` entry outside `[1, 24]`.
 10. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
 11. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
+12. An enabled `Lfo` with a `shape` that is not an enumerator, an `hz` that is not positive and finite, a `phase` outside `[0, 1)`, a `depth` that is not finite, or a gain `depth` outside `[0, 1]`.
 
 **Every other range in the tables above is a precondition, not a check.** The library does not validate them, because a consumer's loader validates its authored content once already, and repeating that work on every start would duplicate it. A value outside a stated range still produces a defined result rather than undefined behavior: the emitted parameter block is clamped regardless of what the program held. A consumer that skips validation gets a wrong sound, never a crash.
 

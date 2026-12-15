@@ -18,9 +18,11 @@
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <ranges>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace glirps::impl
@@ -57,6 +59,10 @@ namespace glirps::impl
 		// the pitch variation RNG's (`variation_seed_salt`) and the noise
 		// LFSR's.
 		constexpr std::uint64_t table_random_seed_salt = 0x9e6c63d0676a9ce3ULL;
+
+		// Decorrelates the seed of every random LFO draw from the seeds of the
+		// tables, which derive from the same instance table seed.
+		constexpr std::uint64_t lfo_random_seed_salt = 0xd1b54a32d192ed03ULL;
 
 		// Cents per semitone, for adding a fractional-semitone
 		// `pitch_offset` to the cents an oscillator frequency is built from.
@@ -195,6 +201,148 @@ namespace glirps::impl
 		{
 			const std::uint64_t value_seed = VariationRng(table_seed ^ value_index).next();
 			return VariationRng(value_seed ^ pass).next();
+		}
+
+		// The parameter an LFO drives. Mixed into the seed of a `random` LFO's
+		// draws. Kept apart from `TableSlot`, whose count is part of every
+		// table's seed, so that the LFOs change no table's draws.
+		enum class LfoSlot : std::uint8_t
+		{
+			cutoff,
+			pitch_offset,
+			pulse_width,
+			gain,
+			count,
+		};
+
+		// Returns the seed of every draw of one `random` LFO of an instance: the
+		// filter's LFO uses `voice_index` 0, and voice `v`'s LFOs use `v + 1`.
+		[[nodiscard]] std::uint64_t
+		lfoSeed(std::uint64_t instance_table_seed, std::uint32_t voice_index, LfoSlot slot) noexcept
+		{
+			const std::uint64_t lfo_index
+				= (static_cast<std::uint64_t>(voice_index) * static_cast<std::uint64_t>(LfoSlot::count))
+				+ static_cast<std::uint64_t>(slot);
+			return VariationRng(instance_table_seed ^ lfo_random_seed_salt ^ lfo_index).next();
+		}
+
+		// One LFO's output at one time: `value` is its shape's value, from -1
+		// to 1, and `depth` its depth after the fade-in, 0 until its delay ends.
+		struct LfoSample
+		{
+			float value = 0.0f;
+			float depth = 0.0f;
+		};
+
+		// Returns the value of `shape` at `fraction`, in `[0, 1)`, of a cycle.
+		// `random` is drawn from `seed` and `cycle`, the index of the cycle, so
+		// a cycle holds one value and the next draws anew without any state.
+		[[nodiscard]] float
+		lfoShapeValue(LfoShape shape, double fraction, std::uint64_t seed, std::uint64_t cycle) noexcept
+		{
+			// The triangle's corners, as fractions of a cycle.
+			constexpr double triangle_peak = 0.25;
+			constexpr double triangle_trough = 0.75;
+			constexpr double triangle_slope = 4.0;
+			constexpr double half_cycle = 0.5;
+			// The mantissa bits of a `double` draw from 53 random bits.
+			constexpr std::uint32_t draw_shift = 11;
+			constexpr double draw_scale = 0x1p-53;
+			// The width of `[-1, 1]`, which a value in `[0, 1)` is stretched to.
+			constexpr double bipolar_span = 2.0;
+			constexpr double full_turn = 2.0 * std::numbers::pi;
+			switch (shape)
+			{
+			case LfoShape::sine:
+				return static_cast<float>(std::sin(full_turn * fraction));
+			case LfoShape::triangle:
+				if (fraction < triangle_peak)
+					return static_cast<float>(triangle_slope * fraction);
+				if (fraction < triangle_trough)
+					return static_cast<float>(triangle_slope * (half_cycle - fraction));
+				return static_cast<float>((triangle_slope * fraction) - triangle_slope);
+			case LfoShape::square:
+				return fraction < half_cycle ? 1.0f : -1.0f;
+			case LfoShape::saw:
+				return static_cast<float>((bipolar_span * fraction) - 1.0);
+			case LfoShape::random:
+			{
+				const std::uint64_t draw = VariationRng(seed ^ cycle).next();
+				return static_cast<float>((bipolar_span * static_cast<double>(draw >> draw_shift) * draw_scale) - 1.0);
+			}
+			}
+			return 0.0f;
+		}
+
+		// Evaluates `lfo` at scaled time `time` since its time 0. The cycle
+		// starts at `Lfo::phase` when the delay ends, and the depth ramps in
+		// over the fade-in. Assumes an `lfo` that `start` accepted.
+		[[nodiscard]] LfoSample
+		evaluateLfo(const Lfo& lfo, ScaledTime time, std::uint32_t multiplier, std::uint64_t seed) noexcept
+		{
+			const ScaledTime delay = static_cast<ScaledTime>(lfo.delay_subticks) * multiplier;
+			if (time < delay)
+				return {};
+			const ScaledTime running = time - delay;
+			// A base tick of `1 / control_grid_base_rate_hz` seconds is
+			// `subticks_per_base_tick * multiplier` in scaled time.
+			const double scaled_per_second = static_cast<double>(multiplier)
+				* static_cast<double>(subticks_per_base_tick) * static_cast<double>(control_grid_base_rate_hz);
+			const double cycles = static_cast<double>(lfo.phase)
+				+ (static_cast<double>(lfo.hz) * static_cast<double>(running) / scaled_per_second);
+			const double whole = std::floor(cycles);
+			// Keeps the cycle index representable, whatever the rate; a rate
+			// that reaches it has long stopped being low-frequency.
+			constexpr double cycle_index_span = 0x1p63;
+			const auto cycle = static_cast<std::uint64_t>(std::fmod(whole, cycle_index_span));
+			LfoSample sample{.value = lfoShapeValue(lfo.shape, cycles - whole, seed, cycle), .depth = lfo.depth};
+			const ScaledTime fade_in = static_cast<ScaledTime>(lfo.fade_in_subticks) * multiplier;
+			if (running < fade_in)
+				sample.depth *= static_cast<float>(static_cast<double>(running) / static_cast<double>(fade_in));
+			return sample;
+		}
+
+		// What a voice's LFOs add to its parameters for one effective tick.
+		// The defaults change nothing.
+		struct VoiceLfoValues
+		{
+			// Added to the voice's pitch.
+			float pitch_cents = 0.0f;
+			// Added to the voice's pulse width before the clamp.
+			float pulse_width = 0.0f;
+			// Multiplies the voice's gain.
+			float gain_factor = 1.0f;
+		};
+
+		// Evaluates one voice's LFOs at scaled table time `time`.
+		[[nodiscard]] VoiceLfoValues evaluateVoiceLfos(const VoiceLfos& lfos,
+			ScaledTime time,
+			std::uint32_t multiplier,
+			std::uint64_t instance_table_seed,
+			std::uint32_t voice_index) noexcept
+		{
+			// Voice `v`'s LFOs seed as voice `v + 1`; the filter's uses 0.
+			const auto evaluate = [&](const Lfo& lfo, LfoSlot slot)
+			{ return evaluateLfo(lfo, time, multiplier, lfoSeed(instance_table_seed, voice_index + 1, slot)); };
+			VoiceLfoValues values;
+			if (lfos.pitch_offset.enabled)
+			{
+				const LfoSample sample = evaluate(lfos.pitch_offset, LfoSlot::pitch_offset);
+				values.pitch_cents = sample.depth * sample.value * cents_per_semitone;
+			}
+			if (lfos.pulse_width.enabled)
+			{
+				const LfoSample sample = evaluate(lfos.pulse_width, LfoSlot::pulse_width);
+				values.pulse_width = sample.depth * sample.value;
+			}
+			if (lfos.gain.enabled)
+			{
+				// Maps the LFO's value from `[-1, 1]` onto `[0, 1]`.
+				constexpr float unipolar_scale = 0.5f;
+				const LfoSample sample = evaluate(lfos.gain, LfoSlot::gain);
+				values.gain_factor = 1.0f - (sample.depth * (sample.value + 1.0f) * unipolar_scale);
+			}
+			return values;
 		}
 
 		// Returns a segment's duration in subticks: a
@@ -556,6 +704,35 @@ namespace glirps::impl
 					|| (tables.pulse_width.enabled && isInvalidTable(tables.pulse_width, any, multiplier))
 					|| (tables.gain.enabled && isInvalidTable(tables.gain, any, multiplier))
 					|| (tables.gate.enabled && isInvalidTable(tables.gate, step, multiplier)))
+					return true;
+			}
+			return false;
+		}
+
+		// Returns true when an enabled LFO of `program` has a shape that is not
+		// an `LfoShape` enumerator, a rate that is not positive and finite, a
+		// phase outside `[0, 1)`, or a depth that is not finite, or for the
+		// gain outside `[0, 1]`, which `start` rejects with
+		// `StartError::invalid_program`.
+		[[nodiscard]] bool hasInvalidLfo(const SoundProgram& program) noexcept
+		{
+			const auto invalid = [](const Lfo& lfo, float depth_floor, float depth_ceiling)
+			{
+				if (!lfo.enabled)
+					return false;
+				// NaN fails every comparison, so it is out of range too.
+				return std::to_underlying(lfo.shape) > std::to_underlying(LfoShape::random)
+					|| !(std::isfinite(lfo.hz) && lfo.hz > 0.0f) || !(lfo.phase >= 0.0f && lfo.phase < 1.0f)
+					|| !(lfo.depth >= depth_floor && lfo.depth <= depth_ceiling);
+			};
+			constexpr float unbounded = std::numeric_limits<float>::max();
+			if (invalid(program.filter.lfos.cutoff, -unbounded, unbounded))
+				return true;
+			for (const VoiceProgram& voice : std::span<const VoiceProgram>(program.voices, program.voice_count))
+			{
+				if (invalid(voice.lfos.pitch_offset, -unbounded, unbounded)
+					|| invalid(voice.lfos.pulse_width, -unbounded, unbounded)
+					|| invalid(voice.lfos.gain, gain_floor, gain_authored_ceiling))
 					return true;
 			}
 			return false;
@@ -1008,11 +1185,12 @@ namespace glirps::impl
 		};
 
 		// Writes one voice's evaluated parameters into `voice_block` with
-		// `external` applied on top, clamping frequency, pulse width and gain
-		// to their runtime ranges. `frequency` already includes the external
-		// pitch.
+		// `lfos` and `external` applied on top, clamping frequency, pulse width
+		// and gain to their runtime ranges. `frequency` already includes the
+		// LFO's and the external pitch.
 		void writeVoiceBlock(VoiceParameters& voice_block,
 			const VoiceTableState& state,
+			const VoiceLfoValues& lfos,
 			const ExternalVoiceControl& external,
 			float frequency,
 			float nyquist,
@@ -1020,10 +1198,13 @@ namespace glirps::impl
 		{
 			voice_block.waveform = external.waveformOr(state.waveform_current);
 			voice_block.frequency_hz = clampToRange(frequency, frequency_hz_floor, nyquist);
-			voice_block.pulse_width = clampToRange(state.pulse_width_current + external.pulse_width_offset,
-				pulse_width_floor,
-				pulse_width_ceiling);
-			voice_block.gain = clampToRange(state.gain_current * external.gain_multiplier, gain_floor, gain_ceiling);
+			voice_block.pulse_width
+				= clampToRange(state.pulse_width_current + lfos.pulse_width + external.pulse_width_offset,
+					pulse_width_floor,
+					pulse_width_ceiling);
+			voice_block.gain = clampToRange(state.gain_current * lfos.gain_factor * external.gain_multiplier,
+				gain_floor,
+				gain_ceiling);
 			voice_block.gate_on = gate_on;
 		}
 
@@ -1394,7 +1575,7 @@ namespace glirps::impl
 		// against the multiplier, so the multiplier is checked before it.
 		if (hasInvalidVoiceCount(program) || hasOutOfRangeTickMultiplier(program) || hasInvalidTable(program)
 			|| hasOutOfRangeBitDepths(program) || hasInvalidAccumulateBounds(program)
-			|| hasInvalidRoutingSource(program))
+			|| hasInvalidRoutingSource(program) || hasInvalidLfo(program))
 			return std::unexpected(StartError::invalid_program);
 
 		// Slots are checked before voices, so `chip_instances_exhausted` wins
@@ -1675,6 +1856,18 @@ namespace glirps::impl
 			// genuine override, so the active flag rather than a sign check
 			// gates each.
 			slot.applyFilterOverrides(block);
+			// The cutoff LFO applies on top of an override too: the override
+			// moves the center it wobbles around.
+			if (program.filter.lfos.cutoff.enabled)
+			{
+				const LfoSample sample = evaluateLfo(program.filter.lfos.cutoff,
+					block_time,
+					multiplier,
+					lfoSeed(slot.table_seed, 0, LfoSlot::cutoff));
+				block.cutoff_hz = clampToRange(block.cutoff_hz * std::exp2(sample.depth * sample.value),
+					cutoff_hz_floor,
+					cutoff_ceiling);
+			}
 
 			// Per-block, not per-voice: computed once here rather than
 			// inside the voice loop below, since every voice in a block
@@ -1705,6 +1898,7 @@ namespace glirps::impl
 					state.active = true;
 					state.table_origin = activation_time;
 				}
+				VoiceLfoValues lfo_values;
 				if (voice_active)
 				{
 					advanceVoiceTables(state,
@@ -1713,6 +1907,11 @@ namespace glirps::impl
 							.multiplier = multiplier,
 							.instance_table_seed = slot.table_seed,
 							.voice_index = v});
+					lfo_values = evaluateVoiceLfos(voice.lfos,
+						block_time - state.table_origin,
+						multiplier,
+						slot.table_seed,
+						v);
 				}
 
 				const ExternalVoiceControl& external = slot.external_voices.at(v);
@@ -1721,11 +1920,11 @@ namespace glirps::impl
 					state.arpeggio_offset,
 					program.base_pitch.cents,
 					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents
-						+ external.pitch_cents);
+						+ lfo_values.pitch_cents + external.pitch_cents);
 				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
-				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
+				writeVoiceBlock(block_voice, state, lfo_values, external, frequency, nyquist, gate_on);
 				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
 				block_voice.ring_mod_on = external.ring_mod;
 				block_voice.hard_sync_on = external.hard_sync;

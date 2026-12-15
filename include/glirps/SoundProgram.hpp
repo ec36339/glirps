@@ -6,6 +6,7 @@
 #include "EnvelopeSpec.hpp"
 #include "FilterMode.hpp"
 #include "GritProfile.hpp"
+#include "Lfo.hpp"
 #include "Table.hpp"
 #include "Waveform.hpp"
 #include "constants.hpp"
@@ -91,6 +92,9 @@ namespace glirps
 		/// Whether this voice bypasses the shared filter. If true, it is added
 		/// to the filter's output. If false, it goes through the filter.
 		bool bypass_filter = false;
+		/// Low-frequency oscillators on this voice's parameters, applied on
+		/// top of `tables`.
+		VoiceLfos lfos;
 	};
 
 	/// Per-chip filter tables. `Table::enabled` works as in `VoiceTables`.
@@ -119,6 +123,9 @@ namespace glirps
 		float saturation = 0.0f;
 		/// Automation of the filter's parameters over time.
 		FilterTables tables;
+		/// Low-frequency oscillator on the filter's cutoff, applied on top of
+		/// `tables`.
+		FilterLfos lfos;
 	};
 
 	/// Gate behavior. A one-shot sound sets `has_release_subtick` and

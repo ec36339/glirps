@@ -10,6 +10,7 @@
 #include "Environment.hpp"
 #include "FilterMode.hpp"
 #include "GritProfile.hpp"
+#include "Lfo.hpp"
 #include "ParameterBlock.hpp"
 #include "SoundProgram.hpp"
 #include "Span.hpp"
