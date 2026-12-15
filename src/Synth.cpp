@@ -308,6 +308,15 @@ namespace glirps::impl
 			return p1 + (f * (start_tangent + (f * (quadratic + (f * cubic)))));
 		}
 
+		// The value at fraction `f` from `p1` to `p2` in equal ratios,
+		// `p1 * (p2 / p1)^f`, computed in double. `start` guarantees both are
+		// above zero, so the ratio is positive and finite.
+		[[nodiscard]] float exponentialStep(float p1, float p2, float f) noexcept
+		{
+			const double start = p1;
+			return static_cast<float>(start * std::pow(static_cast<double>(p2) / start, static_cast<double>(f)));
+		}
+
 		// Evaluates `table` at scaled table time `time`.
 		// `std::nullopt` before the first segment starts, on every pass,
 		// where the parameter takes its base value. A segment never reads
@@ -366,6 +375,10 @@ namespace glirps::impl
 				if (segment.interpolation_mode == InterpolationMode::linear)
 				{
 					value = p1 + (fraction * (p2 - p1));
+				}
+				else if (segment.interpolation_mode == InterpolationMode::exponential)
+				{
+					value = exponentialStep(p1, p2, fraction);
 				}
 				else
 				{
@@ -454,19 +467,50 @@ namespace glirps::impl
 			bool instance_was_gated_on = false;
 		};
 
+		// The interpolation modes a table allows: `step` only, also `linear`
+		// and `catmull_rom`, or every mode.
+		enum class AllowedInterpolation : std::uint8_t
+		{
+			step,
+			smooth,
+			any,
+		};
+
+		// Returns true when a value of `segment`, read from `table`'s pool,
+		// can be zero or negative, which an exponential segment cannot pass
+		// through: a fixed value at or below zero, or a random one whose lower
+		// bound is. False for a table that stores no `ValueRange`, which never
+		// allows `exponential`. `segment`'s values must lie in the pool.
+		template<typename Row>
+		[[nodiscard]] bool hasNonPositiveValue(const Table<Row>& table, const Segment& segment) noexcept
+		{
+			if constexpr (std::is_same_v<TableValue<Row>, Row>)
+			{
+				return false;
+			}
+			else
+			{
+				const auto values = std::span<const ValueRange<Row>>(table.values, table.value_count)
+										.subspan(segment.first_value, segment.value_count);
+				// `!(min > 0)` is also true for NaN.
+				return std::ranges::any_of(values, [](const ValueRange<Row>& value) { return !(value.min > Row{}); });
+			}
+		}
+
 		// Returns true when `table` is malformed, which `start` rejects with
 		// `StartError::invalid_program`: no segment or no value pool; a
 		// segment with no value, a zero interval, or values outside the pool;
 		// segment starts not strictly ascending or a segment starting before
 		// the previous one ends; a `step` segment of several values shorter
 		// than one effective tick each, which could never be heard; an
-		// interpolation mode `allows_interpolation` forbids or out of range; a
+		// interpolation mode `allowed` forbids or out of range; an
+		// exponential segment with a value not above zero; a
 		// loop start at or past the end; or a `ValueRange` that is non-finite
 		// or inverted. The evaluator relies on every one of these to index and
 		// divide safely.
 		template<typename Row>
 		[[nodiscard]] bool
-		isInvalidTable(const Table<Row>& table, bool allows_interpolation, std::uint32_t multiplier) noexcept
+		isInvalidTable(const Table<Row>& table, AllowedInterpolation allowed, std::uint32_t multiplier) noexcept
 		{
 			if (table.segments == nullptr || table.segment_count == 0 || table.values == nullptr
 				|| table.value_count == 0)
@@ -491,7 +535,11 @@ namespace glirps::impl
 					break;
 				case InterpolationMode::linear:
 				case InterpolationMode::catmull_rom:
-					if (!allows_interpolation)
+					if (allowed == AllowedInterpolation::step)
+						return true;
+					break;
+				case InterpolationMode::exponential:
+					if (allowed != AllowedInterpolation::any || hasNonPositiveValue(table, segment))
 						return true;
 					break;
 				default:
@@ -527,7 +575,9 @@ namespace glirps::impl
 		// `isInvalidTable`, or a voice holds both a `pulse_width` and a
 		// `pulse_width_delta` table, which `start` rejects with
 		// `StartError::invalid_program`. Only `gain`, `pitch_offset`,
-		// `pulse_width`, `cutoff` and `resonance` may interpolate: `waveform`
+		// `pulse_width`, `cutoff` and `resonance` may interpolate, and all but
+		// `pitch_offset` exponentially: semitones are already a logarithmic
+		// unit, and an offset often crosses zero. `waveform`
 		// and `gate` values are discrete, `arpeggio` is whole semitones, and
 		// an accumulate table adds its value once per effective tick, so an
 		// interpolated step would change the accumulated sum rather than
@@ -541,6 +591,9 @@ namespace glirps::impl
 		{
 			const std::uint32_t multiplier = program.grit.tick_multiplier;
 			const FilterTables& filter = program.filter.tables;
+			constexpr auto step = AllowedInterpolation::step;
+			constexpr auto smooth = AllowedInterpolation::smooth;
+			constexpr auto any = AllowedInterpolation::any;
 			const auto invalid_filter_restart = [](TableRestart restart)
 			{
 				return restart != TableRestart::never && restart != TableRestart::instance_gate_on
@@ -549,10 +602,10 @@ namespace glirps::impl
 			const auto invalid_voice_restart = [](TableRestart restart)
 			{ return restart != TableRestart::never && restart != TableRestart::voice_gate_on; };
 			if (filter.cutoff.enabled
-				&& (isInvalidTable(filter.cutoff, true, multiplier) || invalid_filter_restart(filter.cutoff.restart)))
+				&& (isInvalidTable(filter.cutoff, any, multiplier) || invalid_filter_restart(filter.cutoff.restart)))
 				return true;
 			if (filter.resonance.enabled
-				&& (isInvalidTable(filter.resonance, true, multiplier)
+				&& (isInvalidTable(filter.resonance, any, multiplier)
 					|| invalid_filter_restart(filter.resonance.restart)))
 				return true;
 			for (const VoiceProgram& voice : std::span<const VoiceProgram>(program.voices, program.voice_count))
@@ -560,14 +613,14 @@ namespace glirps::impl
 				const VoiceTables& tables = voice.tables;
 				if (tables.pulse_width.enabled && tables.pulse_width_delta.enabled)
 					return true;
-				if ((tables.waveform.enabled && isInvalidTable(tables.waveform, false, multiplier))
-					|| (tables.arpeggio.enabled && isInvalidTable(tables.arpeggio, false, multiplier))
-					|| (tables.pitch_slide.enabled && isInvalidTable(tables.pitch_slide, false, multiplier))
-					|| (tables.pitch_offset.enabled && isInvalidTable(tables.pitch_offset, true, multiplier))
-					|| (tables.pulse_width_delta.enabled && isInvalidTable(tables.pulse_width_delta, false, multiplier))
-					|| (tables.pulse_width.enabled && isInvalidTable(tables.pulse_width, true, multiplier))
-					|| (tables.gain.enabled && isInvalidTable(tables.gain, true, multiplier))
-					|| (tables.gate.enabled && isInvalidTable(tables.gate, false, multiplier)))
+				if ((tables.waveform.enabled && isInvalidTable(tables.waveform, step, multiplier))
+					|| (tables.arpeggio.enabled && isInvalidTable(tables.arpeggio, step, multiplier))
+					|| (tables.pitch_slide.enabled && isInvalidTable(tables.pitch_slide, step, multiplier))
+					|| (tables.pitch_offset.enabled && isInvalidTable(tables.pitch_offset, smooth, multiplier))
+					|| (tables.pulse_width_delta.enabled && isInvalidTable(tables.pulse_width_delta, step, multiplier))
+					|| (tables.pulse_width.enabled && isInvalidTable(tables.pulse_width, any, multiplier))
+					|| (tables.gain.enabled && isInvalidTable(tables.gain, any, multiplier))
+					|| (tables.gate.enabled && isInvalidTable(tables.gate, step, multiplier)))
 					return true;
 				if ((tables.waveform.enabled && invalid_voice_restart(tables.waveform.restart))
 					|| (tables.arpeggio.enabled && invalid_voice_restart(tables.arpeggio.restart))

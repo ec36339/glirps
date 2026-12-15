@@ -151,7 +151,7 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | `interval_subticks` | subticks | `[1, 65535]`. A `step` segment with more than one value holds each value for at least one effective tick: `interval_subticks * tick_multiplier >= subticks_per_base_tick` | Time between consecutive values |
 | `interpolation_mode` | none | one enumerator allowed by [Table values](#table-values) | How the segment moves between values |
 
-A segment's *duration* is `value_count * interval_subticks` for `step` and `(value_count - 1) * interval_subticks` for `linear` and `catmull_rom`, so a one-value segment of any mode sets a value without moving it. Its *end* is `start_subtick` plus its duration. The *table end* is the end of the last segment.
+A segment's *duration* is `value_count * interval_subticks` for `step` and `(value_count - 1) * interval_subticks` for `linear`, `catmull_rom` and `exponential`, so a one-value segment of any mode sets a value without moving it. Its *end* is `start_subtick` plus its duration. The *table end* is the end of the last segment.
 
 `ValueRange<Row>` holds `min` and `max` in the row's own unit, both finite, with `max >= min`. Equal bounds are a fixed value. Unequal bounds are a uniform draw, inclusive of both for an integral `Row`; for a floating-point `Row` the standard's uniform real distribution draws from `[min, max)`, so `max` itself is not guaranteed reachable.
 
@@ -164,7 +164,7 @@ A segment's *duration* is `value_count * interval_subticks` for `step` and `(val
 | `VoiceTables::waveform` | `Waveform` | `step` | Replaces `VoiceProgram::waveform` |
 | `VoiceTables::arpeggio` | semitones, any `std::int32_t` | `step` | Offset from `SoundProgram::base_pitch`, replacing the previous value's offset |
 | `VoiceTables::pitch_slide` | cents per effective tick, any finite float | `step` | **Accumulates**: the current value is added once per effective tick, clamped by `pitch_slide_bounds` where authored |
-| `VoiceTables::pitch_offset` | semitones, fractional, any finite float | any | Offset from `SoundProgram::base_pitch`, added to the arpeggio offset and the slide accumulator |
+| `VoiceTables::pitch_offset` | semitones, fractional, any finite float | `step`, `linear`, `catmull_rom` | Offset from `SoundProgram::base_pitch`, added to the arpeggio offset and the slide accumulator |
 | `VoiceTables::pulse_width_delta` | duty per effective tick, any finite float | `step` | **Accumulates** once per effective tick, then clamps to `[0, 1]`, further narrowed by `pulse_width_delta_bounds` where authored |
 | `VoiceTables::pulse_width` | normalized duty `[0, 1]` | any | Replaces `VoiceProgram::pulse_width`. Not allowed together with `pulse_width_delta` |
 | `VoiceTables::gain` | linear multiplier `[0, 1]` | any | Replaces `VoiceProgram::gain` |
@@ -184,6 +184,7 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
    1. `step` yields value `k`.
    2. `linear` yields `v[k] + f * (v[k + 1] - v[k])`.
    3. `catmull_rom` yields the uniform Catmull-Rom spline through `v[k - 1]`, `v[k]`, `v[k + 1]`, and `v[k + 2]`. A neighbor outside the segment repeats the segment's own first or last value. Segments never read each other's values.
+   4. `exponential` yields `v[k] * (v[k + 1] / v[k])^f`: equal ratios in equal times, a straight line in octaves for a cutoff and in decibels for a gain. Its midpoint is the geometric mean of `v[k]` and `v[k + 1]`. Every value of the segment is above zero, so the curve cannot reach zero: a fade to silence ends on a small value, such as `0.001` (-60 dB).
 4. **Between segments**, from a segment's end until the next segment starts, the segment's last value holds.
 5. **After the table end**, a table with `loops` false holds its last value. A table with `loops` true evaluates `t` at `loop_start_subtick + (t - loop_start_subtick) mod (end - loop_start_subtick)`. A loop start inside a segment is allowed, and the value may jump at the wrap.
 6. A **pass** is one traversal of the table from its start, or after a wrap from `loop_start_subtick`, to its end. A **random value** is drawn once per pass: at the first block it contributes to in that pass. Every later block of the same pass that uses it, including as a Catmull-Rom neighbor, sees the same draw. Each new pass of a looping table redraws.
@@ -225,15 +226,16 @@ A *gate-on edge* is a block whose gate is open while it was closed in the block 
    - segment starts not strictly ascending, or a segment starting before the previous one ends;
    - an `interpolation_mode` that is not an enumerator;
    - `loops` true with `loop_start_subtick` at or after the table end.
-3. A `linear` or `catmull_rom` segment on a table that allows only `step`.
-4. A `step` segment of more than one value whose `interval_subticks * tick_multiplier` is below `subticks_per_base_tick`, since a value shorter than one effective tick could never be heard.
-5. A `ValueRange` with a non-finite bound, with `min` above `max`, or whose width `max - min` is not finite.
-6. A voice holding both a `pulse_width` and a `pulse_width_delta` table.
-7. `grit.tick_multiplier` outside `[1, 16]`.
-8. A `grit.bit_depths` entry outside `[1, 24]`.
-9. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
-10. A table whose `restart` its place does not allow, or that is not an enumerator. See `Table<Row>`.
-11. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
+3. A `linear`, `catmull_rom` or `exponential` segment on a table that does not allow that mode, per [Table values](#table-values).
+4. An `exponential` segment with a value at or below zero: a fixed value, or the `min` of a random one. Values of the table's other segments are not affected.
+5. A `step` segment of more than one value whose `interval_subticks * tick_multiplier` is below `subticks_per_base_tick`, since a value shorter than one effective tick could never be heard.
+6. A `ValueRange` with a non-finite bound, with `min` above `max`, or whose width `max - min` is not finite.
+7. A voice holding both a `pulse_width` and a `pulse_width_delta` table.
+8. `grit.tick_multiplier` outside `[1, 16]`.
+9. A `grit.bit_depths` entry outside `[1, 24]`.
+10. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
+11. A table whose `restart` its place does not allow, or that is not an enumerator. See `Table<Row>`.
+12. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
 
 **Every other range in the tables above is a precondition, not a check.** The library does not validate them, because a consumer's loader validates its authored content once already, and repeating that work on every start would duplicate it. A value outside a stated range still produces a defined result rather than undefined behavior: the emitted parameter block is clamped regardless of what the program held. A consumer that skips validation gets a wrong sound, never a crash.
 

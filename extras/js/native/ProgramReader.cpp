@@ -180,7 +180,7 @@ namespace glirps_js
 				segment.first_value = first_value;
 				segment.value_count = reader.integer<std::uint16_t>();
 				segment.interval_subticks = reader.integer<std::uint16_t>();
-				segment.interpolation_mode = reader.choice(glirps::InterpolationMode::catmull_rom);
+				segment.interpolation_mode = reader.choice(glirps::InterpolationMode::exponential);
 				first_value += segment.value_count;
 				// The segments' values must lie in the pool.
 				if (first_value > value_count)

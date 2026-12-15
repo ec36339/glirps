@@ -335,7 +335,34 @@ describe('tables', () => {
 				assert.deepEqual(errors, interpolates ? [] : [`${pathOf(name)}.mode: must be one of step`]);
 			}
 		});
+
+		const exponential = ['pulseWidth', 'gain', 'cutoff', 'resonance'].includes(name);
+		test(`${exponential ? 'interpolates' : 'does not interpolate'} the ${name} table exponentially`, () => {
+			// A value above 0 that every table takes, or a waveform or a boolean.
+			const value = typeof good[1] === 'number' && good[1] > 0 ? good[1] : good[0];
+			const errors = errorsOf(program(name, { values: [value, value], mode: 'exponential' }));
+			const modes = interpolates ? 'step, linear, catmullRom' : 'step';
+			assert.deepEqual(errors, exponential ? [] : [`${pathOf(name)}.mode: must be one of ${modes}`]);
+		});
 	}
+
+	test('take only values above 0 in an exponential segment', () => {
+		const message = 'must be above 0 in an exponential segment';
+		assert.deepEqual(errorsOf(withTable('gain', { values: [1, 0], mode: 'exponential' })),
+			[`voices[0].tables.gain.values[1]: ${message}`]);
+		assert.deepEqual(errorsOf(withTable('pulseWidth', { values: [[0, 0.5], 0.5], mode: 'exponential' })),
+			[`voices[0].tables.pulseWidth.values[0]: ${message}`]);
+		assert.deepEqual(errorsOf(withTable('gain', { values: [0.001, [0.5, 1]], mode: 'exponential' })), []);
+		// The index of `InterpolationMode::exponential`.
+		assert.equal(checkProgram(withTable('gain', { values: [0.5, 1], mode: 'exponential' })).tables[0]
+			?.segments[0]?.mode, 3);
+		// Other segments of the table may hold 0.
+		assert.deepEqual(errorsOf(withTable('gain', { segments: [{ values: [0] },
+			{ startSubtick: 16, values: [0.25, 1], mode: 'exponential' }] })), []);
+		// Out of range is reported as such, not as 0 or below.
+		assert.deepEqual(errorsOf(withTable('gain', { values: [-1, 1], mode: 'exponential' })),
+			['voices[0].tables.gain.values[0]: must be a number from 0 to 1, or [min, max] of two']);
+	});
 
 	test('are encoded in subticks, with indices for names', () => {
 		const table = { segments: [{ values: ['noise'] }, { startSubtick: 32, values: ['pulse', 'sawtooth'] }],
