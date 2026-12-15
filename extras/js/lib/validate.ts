@@ -120,6 +120,8 @@ export interface CheckedTable {
 /** What the values of one table may be. */
 interface TableRule {
 	readonly interpolates: boolean;
+	/** Whether the table also takes `'exponential'`, which `interpolates` requires. */
+	readonly exponential: boolean;
 	/** Reads one value as its minimum and maximum, or returns what is wrong. */
 	readonly value: (value: unknown) => readonly [number, number] | string;
 }
@@ -128,12 +130,15 @@ const isWithin = (value: unknown, { min, max }: ValueRange): value is number =>
 	// The comparisons are false for NaN.
 	typeof value === 'number' && value >= min && value <= max;
 
-function numbers(bounds: ValueRange, { integer = false, interpolates = true } = {}): TableRule {
+function numbers(bounds: ValueRange,
+	{ integer = false, interpolates = true, exponential = interpolates }:
+		{ integer?: boolean; interpolates?: boolean; exponential?: boolean } = {}): TableRule {
 	const fits = (value: unknown): value is number => isWithin(value, bounds) && (!integer || Number.isInteger(value));
 	const what = integer ? 'an integer' : 'a number';
 	const message = `must be ${what} from ${bounds.min} to ${bounds.max}, or [min, max] of two`;
 	return {
 		interpolates,
+		exponential,
 		value: (value) => {
 			if (fits(value)) return [value, value];
 			if (!Array.isArray(value) || value.length !== 2) return message;
@@ -146,6 +151,7 @@ function numbers(bounds: ValueRange, { integer = false, interpolates = true } = 
 const tableRules: Readonly<Record<TableName, TableRule>> = {
 	waveform: {
 		interpolates: false,
+		exponential: false,
 		value: (value) => {
 			const index = (waveforms as readonly unknown[]).indexOf(value);
 			return index < 0 ? `must be one of ${waveforms.join(', ')}` : [index, index];
@@ -155,12 +161,14 @@ const tableRules: Readonly<Record<TableName, TableRule>> = {
 	// An accumulating table adds each value once per effective tick, so its
 	// values are not interpolated.
 	pitchSlide: numbers(limits.pitchSlide, { interpolates: false }),
-	pitchOffset: numbers(limits.pitchOffset),
+	// Semitones are already a logarithmic unit, and an offset often crosses 0.
+	pitchOffset: numbers(limits.pitchOffset, { exponential: false }),
 	pulseWidthDelta: numbers(limits.pulseWidthDelta, { interpolates: false }),
 	pulseWidth: numbers(limits.pulseWidth),
 	gain: numbers(limits.voiceGain),
 	gate: {
 		interpolates: false,
+		exponential: false,
 		value: (value) => (typeof value === 'boolean' ? [Number(value), Number(value)] : 'must be true or false'),
 	},
 	cutoff: numbers(limits.cutoffHz),
@@ -431,13 +439,19 @@ class Reader {
 		const startSubtick = this.time(fields, path, startNames, 0, limits.subtick, limits.tick);
 		const intervalSubticks = this.time(fields, path, intervalNames, subticksPerBaseTick, limits.intervalSubticks,
 			limits.intervalTicks);
-		const modes: readonly string[] = rule.interpolates ? interpolationModes : interpolationModes.slice(0, 1);
+		const modes: readonly string[] = interpolationModes.filter((name) => name === 'step'
+			|| (rule.interpolates && (name !== 'exponential' || rule.exponential)));
+		// `modes` is a prefix of `interpolationModes`, so this is an index into it.
 		const mode = this.choice(fields.mode, join(path, 'mode'), 'step', modes);
+		const exponential = mode === interpolationModes.indexOf('exponential');
 		const list = this.array(fields.values, join(path, 'values'), limits.valuesPerTable, 'values');
 		list.forEach((value, i) => {
 			const checked = rule.value(value);
 			if (typeof checked === 'string') this.fail(`${join(path, 'values')}[${i}]`, checked);
-			else values.push(checked);
+			// A ratio through 0 is not defined.
+			else if (exponential && !(checked[0] > 0)) {
+				this.fail(`${join(path, 'values')}[${i}]`, 'must be above 0 in an exponential segment');
+			} else values.push(checked);
 		});
 		if (this.errors.length > errorsBefore) return undefined;
 		// A shorter step value could never be heard.

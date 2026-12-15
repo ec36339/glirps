@@ -19,6 +19,11 @@ namespace glirps
 		linear,
 		/// Uniform Catmull-Rom spline through the values.
 		catmull_rom,
+		/// Equal ratios between consecutive values, `v[k] * (v[k + 1] / v[k])^f`:
+		/// a straight line in octaves for a frequency and in decibels for a
+		/// gain. Every value of the segment must be above zero, including both
+		/// bounds of a random one.
+		exponential,
 	};
 
 	/// A run of values at a regular interval, starting at one time. Independent

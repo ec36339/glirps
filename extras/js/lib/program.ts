@@ -12,8 +12,16 @@ export const filterModes = ['lowpass', 'bandpass', 'highpass', 'notch'] as const
 export type FilterMode = (typeof filterModes)[number];
 
 /** Every `InterpolationMode`. */
-export const interpolationModes = ['step', 'linear', 'catmullRom'] as const;
-/** How a table segment gets from one value to the next. */
+export const interpolationModes = ['step', 'linear', 'catmullRom', 'exponential'] as const;
+/**
+ * How a table segment gets from one value to the next.
+ *
+ * `'exponential'` moves in equal ratios, a straight line in octaves for a
+ * cutoff and in decibels for a gain. It is allowed on the tables `pulseWidth`,
+ * `gain`, `cutoff`, and `resonance`, and every value of such a segment must be
+ * above 0, including both ends of a random one. For a fade to silence, end on a
+ * small value such as 0.001 (-60 dB).
+ */
 export type InterpolationMode = (typeof interpolationModes)[number];
 
 /** Every `SteppingMode`. */

@@ -138,7 +138,8 @@ describe('voice tables', () => {
 	test('each interpolation mode sounds different', async () => {
 		const renders: Float32Array[] = [];
 		for (const mode of interpolationModes) {
-			renders.push(await render(tabled({ gain: { values: [0, 0.25, 1, 0.25], intervalSubticks: 80, mode } })));
+			// Above 0, as `'exponential'` requires.
+			renders.push(await render(tabled({ gain: { values: [0.01, 0.25, 1, 0.25], intervalSubticks: 80, mode } })));
 		}
 		for (const [i, samples] of renders.entries()) {
 			for (const other of renders.slice(i + 1)) assert.notDeepEqual(samples, other, String(interpolationModes[i]));
@@ -432,12 +433,20 @@ describe('what the checks accept, the engine plays', () => {
 		const { integer, pick, next, within } = generator(1);
 		const { context, synth, warnings } = await createSynth();
 
-		function table<V>(value: () => V, interpolates: boolean, tickMultiplier: number): Table<V> {
+		/** `exponential` also allows the mode `'exponential'`, which takes only values above 0. */
+		function table<V>(value: () => V, interpolates: boolean, tickMultiplier: number, exponential = false):
+			Table<V> {
+			const modes = interpolationModes.filter((mode) => exponential || mode !== 'exponential');
+			const positive = (v: V): V => {
+				const above = (n: number) => Math.max(n, 0.001);
+				return (typeof v === 'number' ? above(v) : Array.isArray(v) ? v.map(above) : v) as V;
+			};
 			let start = next() < 0.5 ? 0 : integer(0, 40);
 			let end = start;
 			const segments = Array.from({ length: integer(1, 3) }, () => {
-				const values = Array.from({ length: integer(1, 4) }, value);
-				const mode = interpolates ? pick(interpolationModes) : 'step';
+				const mode = interpolates ? pick(modes) : 'step';
+				const values = Array.from({ length: integer(1, 4) }, () =>
+					(mode === 'exponential' ? positive(value()) : value()));
 				// Often the shortest that is allowed.
 				const least = mode === 'step' && values.length > 1 ? Math.ceil(16 / tickMultiplier) : 1;
 				const interval = next() < 0.5 ? least : integer(least, least + 40);
@@ -467,13 +476,14 @@ describe('what the checks accept, the engine plays', () => {
 			const voices = Array.from({ length: voiceCount }, (_, index): Voice => {
 				const maybe = <T>(make: () => T): T | undefined => (next() < 0.3 ? make() : undefined);
 				const stepped = <V>(value: () => V) => table(value, false, tickMultiplier) as Table<V, 'step'>;
-				const smooth = (value: () => NumberValue) => table(value, true, tickMultiplier);
+				const smooth = (value: () => NumberValue, exponential = true) =>
+					table(value, true, tickMultiplier, exponential);
 				const widths = pick(['width', 'delta', 'none'] as const);
 				const tables = {
 					waveform: maybe(() => stepped(() => pick(['triangle', 'sawtooth', 'pulse', 'noise'] as const))),
 					arpeggio: maybe(() => stepped(numberValue(limits.arpeggio, true))),
 					pitchSlide: maybe(() => stepped(numberValue(limits.pitchSlide))),
-					pitchOffset: maybe(() => smooth(numberValue(limits.pitchOffset))),
+					pitchOffset: maybe(() => smooth(numberValue(limits.pitchOffset), false)),
 					pulseWidthDelta: widths === 'delta' ? stepped(numberValue(limits.pulseWidthDelta)) : undefined,
 					pulseWidth: widths === 'width' ? smooth(numberValue(limits.pulseWidth)) : undefined,
 					gain: maybe(() => smooth(numberValue(limits.voiceGain))),
@@ -518,9 +528,9 @@ describe('what the checks accept, the engine plays', () => {
 					resonanceQ: within(limits.resonanceQ),
 					saturation: within(limits.saturation),
 					tables: JSON.parse(JSON.stringify({
-						cutoff: next() < 0.3 ? table(numberValue(limits.cutoffHz), true, tickMultiplier) : undefined,
+						cutoff: next() < 0.3 ? table(numberValue(limits.cutoffHz), true, tickMultiplier, true) : undefined,
 						resonance: next() < 0.3
-							? table(numberValue(limits.resonanceQ), true, tickMultiplier) : undefined,
+							? table(numberValue(limits.resonanceQ), true, tickMultiplier, true) : undefined,
 					})),
 				},
 				voices,
