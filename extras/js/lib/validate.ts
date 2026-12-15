@@ -76,6 +76,7 @@ export interface CheckedVoice {
 	readonly ringModSource: number;
 	readonly hardSyncSource: number;
 	readonly bypassFilter: boolean;
+	readonly restartPhaseOnGate: boolean;
 	readonly pitchSlideBounds: CheckedBounds;
 	readonly pulseWidthDeltaBounds: CheckedBounds;
 }
@@ -517,7 +518,7 @@ class Reader {
 		if (value === undefined) this.fail(path, 'must be an object');
 		const voice = this.object(value, path,
 			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', ...startNames, 'ringModSource', 'hardSyncSource',
-				'bypassFilter']);
+				'bypassFilter', 'restartPhaseOnGate']);
 
 		const at = `${path}.envelope`;
 		const envelope = this.object(voice.envelope, at,
@@ -557,6 +558,8 @@ class Reader {
 			ringModSource: source('ringModSource'),
 			hardSyncSource: source('hardSyncSource'),
 			bypassFilter: this.boolean(voice.bypassFilter, `${path}.bypassFilter`, defaults.voice.bypassFilter),
+			restartPhaseOnGate: this.boolean(voice.restartPhaseOnGate, `${path}.restartPhaseOnGate`,
+				defaults.voice.restartPhaseOnGate),
 			pitchSlideBounds: this.bounds(tables['pitchSlideBounds'], `${tablesPath}.pitchSlideBounds`,
 				tables['pitchSlide'] !== undefined, 'pitchSlide', { min: -Number.MAX_VALUE, max: Number.MAX_VALUE }),
 			pulseWidthDeltaBounds: this.bounds(tables['pulseWidthDeltaBounds'], `${tablesPath}.pulseWidthDeltaBounds`,

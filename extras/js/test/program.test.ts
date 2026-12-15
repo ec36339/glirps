@@ -65,6 +65,7 @@ describe('checkProgram', () => {
 				ringModSource: -1,
 				hardSyncSource: -1,
 				bypassFilter: false,
+				restartPhaseOnGate: false,
 				pitchSlideBounds: { min: undefined, max: undefined },
 				pulseWidthDeltaBounds: { min: undefined, max: undefined },
 			}],
@@ -460,6 +461,12 @@ describe('tables', () => {
 		assert.deepEqual(errorsOf(withTable('gate', { values: [true], restart: 'never' })), []);
 		assert.deepEqual(errorsOf(withTable('gate', { values: [true], restart: 'gateOn' })),
 			['voices[0].tables.gate.restart: must be one of never']);
+	});
+
+	test('restart the phase of a voice on gate on', () => {
+		assert.deepEqual(checkProgram(withVoice({ restartPhaseOnGate: true })).voices[0]?.restartPhaseOnGate, true);
+		assert.deepEqual(errorsOf(withVoice({ restartPhaseOnGate: 1 })),
+			['voices[0].restartPhaseOnGate: must be true or false']);
 	});
 
 	test('cannot both set and accumulate the pulse width', () => {

@@ -13,14 +13,15 @@ namespace glirps_js
 	{
 		constexpr std::uint32_t all_control_flags = glirps::ControlFlag::pitch_cents | glirps::ControlFlag::cutoff_hz
 			| glirps::ControlFlag::gain_multiplier | glirps::ControlFlag::resonance_q
-			| glirps::ControlFlag::filter_modes;
+			| glirps::ControlFlag::filter_modes | glirps::ControlFlag::table_start_subticks;
 		constexpr std::uint32_t all_voice_control_flags = glirps::VoiceControlFlag::pitch_cents
 			| glirps::VoiceControlFlag::pulse_width | glirps::VoiceControlFlag::gain_multiplier
 			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter
 			| glirps::VoiceControlFlag::gate | glirps::VoiceControlFlag::attack_seconds
 			| glirps::VoiceControlFlag::decay_seconds | glirps::VoiceControlFlag::sustain_level
 			| glirps::VoiceControlFlag::release_seconds | glirps::VoiceControlFlag::ring_mod
-			| glirps::VoiceControlFlag::hard_sync;
+			| glirps::VoiceControlFlag::hard_sync | glirps::VoiceControlFlag::restart_phase_on_gate
+			| glirps::VoiceControlFlag::start_phase;
 
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
@@ -286,6 +287,7 @@ namespace glirps_js
 
 			readBounds(reader, voice.tables.pitch_slide_bounds);
 			readBounds(reader, voice.tables.pulse_width_delta_bounds);
+			voice.restart_phase_on_gate = reader.flag();
 		}
 	}
 
@@ -364,7 +366,10 @@ namespace glirps_js
 			voice.envelope.release_seconds = reader.real();
 			voice.ring_mod = reader.flag();
 			voice.hard_sync = reader.flag();
+			voice.restart_phase_on_gate = reader.flag();
+			voice.start_phase = reader.real();
 		}
+		controls.table_start_subticks = reader.integer<std::uint32_t>();
 		return reader.ok() && reader.atEnd();
 	}
 }

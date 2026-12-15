@@ -97,6 +97,7 @@ Without `enable_sid_sustain_no_rise`, the level rises to the new sustain instead
 | `ring_mod_source` | voice index | absent (`has_ring_mod_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice ring-modulates against |
 | `hard_sync_source` | voice index | absent (`has_hard_sync_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice hard-syncs to |
 | `bypass_filter` | boolean | none | `false` (the default): the voice goes through the shared filter. `true`: it bypasses it. See [filter routing](chip-instance.md#filter-routing) |
+| `restart_phase_on_gate` | boolean | none | `false` (the default): the oscillator's phase runs on across notes. `true`: it restarts at the voice's start phase on every [gate-on edge](#gate-on-edges) of the voice. See [oscillator phase](chip-instance.md#oscillator-phase) |
 
 ### `EnvelopeSpec`
 

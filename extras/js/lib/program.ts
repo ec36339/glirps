@@ -49,7 +49,7 @@ export interface SoundProgram {
 	/**
 	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
 	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
-	 * version 4 the `restart` of tables.
+	 * version 4 the `restart` of tables and `Voice.restartPhaseOnGate`.
 	 * A program of any version is read the same way.
 	 */
 	readonly formatVersion?: 1 | 2 | 3 | 4;
@@ -181,6 +181,14 @@ export interface Voice {
 	 * filter's output. Default false.
 	 */
 	readonly bypassFilter?: boolean;
+	/**
+	 * Whether the voice's oscillator starts again at its start phase each time
+	 * the voice's gate opens, so that every note, and every voice doubled with
+	 * it, starts alike. The start phase is 0 unless `StartOptions.startPhases`
+	 * gives one. Default false: the phase runs on, as on the reference chip. New
+	 * in format version 4.
+	 */
+	readonly restartPhaseOnGate?: boolean;
 }
 
 /** An amplitude envelope. */

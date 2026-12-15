@@ -60,6 +60,7 @@ set(glirps_test_sources
 	SynthExternalControlOneShotTests.cpp
 	SynthLifecycleTests.cpp
 	SynthMixerTests.cpp
+	SynthPhaseControlTests.cpp
 	SynthTests.cpp
 	SynthSegmentTableTests.cpp
 	SynthTableRestartTests.cpp
