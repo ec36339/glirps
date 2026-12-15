@@ -298,6 +298,21 @@ export interface DebugStats {
 	readonly late: number;
 }
 
+/**
+ * Read-only information about a synth, which `Synth.info` holds. Fields are
+ * only added.
+ */
+export interface SynthInfo {
+	/**
+	 * The highest `grit.tickMultiplier` at which every tick of a sound falls
+	 * in a block of 64 samples of its own, at the context's sample rate: 13 at
+	 * 44.1 kHz, 15 at 48 kHz, and 16 from 51.2 kHz. Above it, a value changes
+	 * at most once per block. Cap the multiplier at this value for full time
+	 * resolution.
+	 */
+	readonly maxCollisionFreeTickMultiplier: number;
+}
+
 /** How a sound ended. */
 export interface EndResult {
 	/**
@@ -448,7 +463,7 @@ interface Request {
 	readonly reject: (error: Error) => void;
 }
 
-type Reply = Extract<FromWorklet, { type: 'reply' | 'stats' }>;
+type Reply = Extract<FromWorklet, { type: 'reply' | 'stats' | 'info' }>;
 
 /** Rejects a field that is not supported, so that none is silently ignored. */
 function checkOptions(options: object, name: string, keys: readonly string[]): void {
@@ -730,6 +745,10 @@ export class Synth {
 	readonly controlAlignment: ControlAlignment;
 	/** What the synth does to its output after mixing, as `CreateOptions.outputStage` set it. */
 	readonly outputStage: OutputStage;
+	/** Read-only information about the synth, read once when it is created. Frozen. */
+	get info(): SynthInfo {
+		return this.#info;
+	}
 	/** Receives problems that no call can report. By default they go to the console. */
 	onError: (message: string) => void = (message) => console.error(`glirps: ${message}`);
 
@@ -743,6 +762,8 @@ export class Synth {
 	#closed: string | undefined;
 	/** False until `create` has succeeded. Failures before that reject it. */
 	#ready = false;
+	/** Set by `create`, before the synth is handed out. */
+	#info: SynthInfo = Object.freeze({ maxCollisionFreeTickMultiplier: 0 });
 
 	/**
 	 * Creates a synth. In a browser, create or resume the context from a user
@@ -768,6 +789,7 @@ export class Synth {
 			await synth.#result((request) => ({ type: 'init', request, wasmBinary, oversampling, buses,
 				controlAlignment: controlAlignments.indexOf(controlAlignment),
 				outputStage: outputStages.indexOf(outputStage) }), [wasmBinary]);
+			synth.#info = Object.freeze(await synth.#readInfo());
 		} catch (error) {
 			synth.close();
 			throw new SynthError('engineStart', 'could not start the engine', error);
@@ -891,6 +913,13 @@ export class Synth {
 		if (!this.#closed) this.#node.port.postMessage(message, transfer);
 	}
 
+	async #readInfo(): Promise<SynthInfo> {
+		const reply = await this.#request((request) => ({ type: 'info', request }));
+		if (reply.type !== 'info') throw new Error('the engine sent an unexpected reply');
+		if (reply.info === undefined) throw new Error(reply.error ?? 'the engine sent no information');
+		return { ...reply.info };
+	}
+
 	/** A request whose reply is a number. */
 	async #result(message: (request: number) => ToWorklet, transfer?: Transferable[]): Promise<number> {
 		const reply = await this.#request(message, transfer);
@@ -912,6 +941,7 @@ export class Synth {
 		switch (message.type) {
 			case 'reply':
 			case 'stats':
+			case 'info':
 				this.#requests.get(message.request)?.resolve(message);
 				this.#requests.delete(message.request);
 				break;

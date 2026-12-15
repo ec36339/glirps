@@ -6,6 +6,12 @@ export const processorName = 'glirps';
 /** The engine's result for a program or sound that has no free slot. */
 export const engineFull = -2;
 
+/** The keys of the engine's queries, as in `glirps::SynthQuery`. */
+export const synthQueries = { maxCollisionFreeTickMultiplier: 0 } as const;
+
+/** The engine's answer to every query in `synthQueries`. */
+export type Info = { readonly [K in keyof typeof synthQueries]: number };
+
 /** The engine's bits for the live controls, as in `glirps::ControlFlag`. */
 export const controlFlags = {
 	pitchCents: 1, cutoffHz: 2, gainMultiplier: 4, resonanceQ: 8, filterModes: 16,
@@ -53,12 +59,15 @@ export type ToWorklet =
 	| SoundCommand
 	| { readonly type: 'gritScale'; readonly scale: number }
 	| { readonly type: 'stats'; readonly request: number }
+	| { readonly type: 'info'; readonly request: number }
 	| { readonly type: 'close' };
 
 export type FromWorklet =
 	/** `error` is set if the request failed outright. */
 	| { readonly type: 'reply'; readonly request: number; readonly result: number; readonly error?: string }
 	| { readonly type: 'stats'; readonly request: number; readonly stats: Stats }
+	/** `error` is set, and `info` is not, if a query failed. */
+	| { readonly type: 'info'; readonly request: number; readonly info?: Info; readonly error?: string }
 	| { readonly type: 'ended'; readonly sound: number; readonly reason: 'completed' | 'stopped' | 'rejected';
 		readonly message?: string }
 	| { readonly type: 'warning'; readonly message: string }

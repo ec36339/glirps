@@ -5,8 +5,10 @@ import createEngineModule, { type EngineModule } from './glirps-engine.mjs';
 import {
 	engineFull,
 	processorName,
+	synthQueries,
 	type ControlImage,
 	type FromWorklet,
+	type Info,
 	type SoundCommand,
 	type Stats,
 	type ToWorklet,
@@ -150,6 +152,9 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 			case 'stats':
 				this.#post({ type: 'stats', request: message.request, stats: this.#stats });
 				this.#stats = noStats();
+				break;
+			case 'info':
+				this.#post(this.#info(engine, message.request));
 				break;
 			default:
 				if (!this.#schedule(engine, message)) this.#run(engine, message);
@@ -322,6 +327,16 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		} catch (error) {
 			this.#post({ type: 'reply', request: message.request, result: -1, error: describe(error) });
 		}
+	}
+
+	#info(engine: EngineModule, request: number): FromWorklet {
+		const info: Record<string, number> = {};
+		for (const [name, key] of Object.entries(synthQueries)) {
+			const value = engine._gjs_query(key);
+			if (value < 0) return { type: 'info', request, error: `the engine could not answer ${name}` };
+			info[name] = value;
+		}
+		return { type: 'info', request, info: info as Info };
 	}
 
 	#expect(result: number, what: string): void {

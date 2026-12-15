@@ -42,6 +42,7 @@ Settings and read-only information are reached through an enum key, not through 
 
 - Setting a parameter checks the value and stages it. Applying (`synthApplyParameters`, `blockRendererApplyParameters`) makes every staged value take effect at once. Getting a parameter returns the applied value, never a staged one.
 - A set that fails stages nothing, and its error is kept until the next apply, which reports it with the key that failed and applies nothing. Checking only the apply is enough, so set results are not `[[nodiscard]]`.
+- A query answers from what has been applied, never from staged values.
 - `synthConfigure` and `blockRendererReconfigure` set the sample rate and the oversampling factor and apply every staged parameter with them.
 
 ```cpp

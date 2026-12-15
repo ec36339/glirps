@@ -49,7 +49,7 @@ namespace glirps
 	/// evaluated parameter.
 	struct GritProfile
 	{
-		/// Effective ticks per base tick.
+		/// Effective ticks per base tick, from 1 to `max_tick_multiplier`.
 		std::uint32_t tick_multiplier = 1;
 		/// How each quantized value is mapped onto its step.
 		SteppingMode stepping_mode = SteppingMode::truncate;

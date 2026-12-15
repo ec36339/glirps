@@ -76,7 +76,8 @@ target_sources(glirps
 			include/glirps/GritProfile.hpp
 			include/glirps/Handle.hpp
 			include/glirps/ParameterBlock.hpp
-			include/glirps/Parameters.hpp
+			include/glirps/parameters.hpp
+			include/glirps/queries.hpp
 			include/glirps/SoundProgram.hpp
 			include/glirps/Span.hpp
 			include/glirps/StartError.hpp
@@ -100,6 +101,7 @@ target_sources(glirps
 		src/impl/Oscillator.hpp
 		src/impl/OutputStage.hpp
 		src/impl/ParameterStage.hpp
+		src/impl/QueryStage.hpp
 		src/impl/StateVariableFilter.hpp
 		src/impl/SumToMonoMixer.hpp
 		src/impl/Synth.hpp

@@ -94,9 +94,8 @@ export interface GritProfile {
 	 * How many times in each base tick of 20 ms the tables are evaluated and
 	 * the parameters computed, an integer from 1 to 16. Default 1.
 	 *
-	 * Above `floor(sampleRate / 3200)`, updates come faster than the engine's
-	 * blocks of 64 samples. A value then changes at most once per block, to the
-	 * last update's. No update is lost.
+	 * See `Synth.info.maxCollisionFreeTickMultiplier` for the highest at which
+	 * every update has a block of its own.
 	 */
 	readonly tickMultiplier?: number;
 	/** Default `'truncate'`. */

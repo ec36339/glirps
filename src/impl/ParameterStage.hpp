@@ -1,7 +1,7 @@
 #pragma once
 
-#include "glirps/Parameters.hpp"
 #include "glirps/constants.hpp"
+#include "glirps/parameters.hpp"
 
 #include <cmath>
 #include <cstdint>

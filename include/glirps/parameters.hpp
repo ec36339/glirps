@@ -160,24 +160,20 @@ namespace glirps
 		inline constexpr ParameterKey<OutputStageMode> output_stage{SynthParameter::output_stage};
 	}
 
-	/// Helpers of the inline templates. No part of the API.
+	// Helpers of the inline templates. No part of the API.
 	namespace detail
 	{
-		/// True when a `From` converts to a `To` without narrowing.
-		/// @tparam From The type of the value given.
-		/// @tparam To The value type of the key.
+		// True when a `From`, the type of the value given, converts to a `To`,
+		// the value type of the key, without narrowing.
 		template<class From, class To>
 		concept ConvertsWithoutNarrowing = requires(From&& from) { To{std::forward<From>(from)}; };
 
-		/// True for the value types that the `F64` functions carry.
-		/// @tparam T The value type of a key.
+		// True for the value types that the `F64` functions carry.
 		template<class T>
 		concept F64Value = std::is_arithmetic_v<T> || std::is_enum_v<T>;
 
-		/// Converts a value to the `double` that the `F64` functions take.
-		/// @tparam T The value type of the key.
-		/// @param value The value.
-		/// @return The value as a `double`; enums give their underlying value.
+		// Converts a value to the `double` that the `F64` functions take. Enums
+		// give their underlying value.
 		template<F64Value T>
 		[[nodiscard]] constexpr double toF64(T value) noexcept
 		{
@@ -187,11 +183,8 @@ namespace glirps
 				return static_cast<double>(value);
 		}
 
-		/// Converts a value that an `F64` getter returned back to its key's type.
-		/// The library returns only values that the key's type represents.
-		/// @tparam T The value type of the key.
-		/// @param value The value an `F64` getter returned.
-		/// @return The value as a `T`.
+		// Converts a value that an `F64` getter returned back to its key's type.
+		// The library returns only values that the key's type represents.
 		template<F64Value T>
 		[[nodiscard]] constexpr T fromF64(double value) noexcept
 		{
@@ -201,10 +194,7 @@ namespace glirps
 				return static_cast<T>(value);
 		}
 
-		/// Turns the result of an `F64` getter into the typed result.
-		/// @tparam T The value type of the key.
-		/// @param result The result of an `F64` getter.
-		/// @return The same outcome, with the value as a `T`.
+		// Turns the result of an `F64` getter into the typed result.
 		template<F64Value T>
 		[[nodiscard]] constexpr ParameterResult<T> toTyped(const ParameterF64Result& result) noexcept
 		{
