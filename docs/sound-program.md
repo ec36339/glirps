@@ -43,6 +43,7 @@ Every time in a sound program, except the envelope times in seconds, is in *subt
 | `filter` | `FilterProgram` | see below | The filter shared by the voices that do not bypass it |
 | `output_gain` | linear multiplier | `[0, 1]` | Base shared output gain, relative to `nominal_source_level_db` |
 | `voices` | list | 1 to `max_voices_per_instance` entries | The voices this sound plays |
+| `pitch_glide_seconds` | seconds | `[0, 10]` (`pitch_glide_seconds_ceiling`) | How long a change of the live `ControlParams::pitch_cents` takes. See [pitch glide](chip-instance.md#pitch-glide) |
 
 In these tables, a list field is a non-owning pointer plus its count (`scale` and `scale_count`, `voices` and `voice_count`), and "empty" means the count is 0. An optional field is a value plus a `has_` presence flag, and "absent" means that flag is false. A table is present when its `enabled` member is true.
 
@@ -100,6 +101,7 @@ Without `enable_sid_sustain_no_rise`, the level rises to the new sustain instead
 | `ring_mod_source` | voice index | absent (`has_ring_mod_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice ring-modulates against |
 | `hard_sync_source` | voice index | absent (`has_hard_sync_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice hard-syncs to |
 | `bypass_filter` | boolean | none | `false` (the default): the voice goes through the shared filter. `true`: it bypasses it. See [filter routing](chip-instance.md#filter-routing) |
+| `pitch_glide_seconds` | seconds | `[0, 10]` (`pitch_glide_seconds_ceiling`) | How long a change of this voice's live `VoiceControl::pitch_cents` takes. See [pitch glide](chip-instance.md#pitch-glide) |
 
 ### `EnvelopeSpec`
 
@@ -262,6 +264,7 @@ An LFO is sampled once per [effective tick](glossary.md#effective-tick), like a 
 10. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
 11. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
 12. An enabled `Lfo` with a `shape` that is not an enumerator, an `hz` that is not positive and finite, a `phase` outside `[0, 1)`, a `depth` that is not finite, or a gain `depth` outside `[0, 1]`.
+13. A `pitch_glide_seconds` of the sound or of a voice outside `[0, pitch_glide_seconds_ceiling]`, NaN included.
 
 **Every other range in the tables above is a precondition, not a check.** The library does not validate them, because a consumer's loader validates its authored content once already, and repeating that work on every start would duplicate it. A value outside a stated range still produces a defined result rather than undefined behavior: the emitted parameter block is clamped regardless of what the program held. A consumer that skips validation gets a wrong sound, never a crash.
 

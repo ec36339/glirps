@@ -62,6 +62,7 @@ set(glirps_test_sources
 	SynthMixerTests.cpp
 	SynthTests.cpp
 	SynthLfoTests.cpp
+	SynthPitchGlideTests.cpp
 	SynthSegmentTableTests.cpp
 	SynthInvalidValueTests.cpp)
 

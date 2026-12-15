@@ -738,6 +738,18 @@ namespace glirps::impl
 			return false;
 		}
 
+		// Returns true when `program`'s or a voice's `pitch_glide_seconds` is
+		// not within `[0, pitch_glide_seconds_ceiling]`, NaN included, which
+		// `start` rejects with `StartError::invalid_program`.
+		[[nodiscard]] bool hasInvalidPitchGlide(const SoundProgram& program) noexcept
+		{
+			const auto invalid
+				= [](float seconds) { return !(seconds >= 0.0f && seconds <= pitch_glide_seconds_ceiling); };
+			return invalid(program.pitch_glide_seconds)
+				|| std::ranges::any_of(std::span<const VoiceProgram>(program.voices, program.voice_count),
+					[&](const VoiceProgram& voice) { return invalid(voice.pitch_glide_seconds); });
+		}
+
 		// Returns true when `program`'s `voices` list is empty, as a null one is,
 		// or longer than `max_voices_per_instance`, which `start` rejects with
 		// `StartError::invalid_program`, since the count would exceed the
@@ -1050,10 +1062,54 @@ namespace glirps::impl
 		// applies on top of the voice's evaluated value and is never written
 		// into its `VoiceTableState`, so its tables and accumulators run on
 		// unchanged, and a reset returns their current values.
+		// A live pitch that glides to each new value in equal steps, one per
+		// effective tick, as a C64 player's portamento does once per frame.
+		struct PitchGlide
+		{
+			// The pitch the glide is at, in cents.
+			float current = 0.0f;
+			// The pitch the glide moves to, and the glide time it was set
+			// with. A change of either starts the rest of the glide anew from
+			// `current`.
+			float target = 0.0f;
+			float target_seconds = 0.0f;
+			// What each remaining step adds.
+			float step = 0.0f;
+			std::uint32_t remaining_steps = 0;
+
+			// Starts at `value`, with nothing to glide.
+			void reset(float value) noexcept { *this = PitchGlide{.current = value, .target = value}; }
+
+			// Moves one effective tick towards `new_target`, reached over
+			// `seconds` at `ticks_per_second`, and returns the pitch. A glide
+			// of 0 seconds reaches the target in one step, at once. The last
+			// step lands on the target exactly.
+			float advance(float new_target, float seconds, float ticks_per_second) noexcept
+			{
+				if (new_target != target || seconds != target_seconds)
+				{
+					target = new_target;
+					target_seconds = seconds;
+					remaining_steps = static_cast<std::uint32_t>(std::max(1L, std::lround(seconds * ticks_per_second)));
+					step = (target - current) / static_cast<float>(remaining_steps);
+				}
+				if (remaining_steps > 0)
+				{
+					--remaining_steps;
+					current = remaining_steps == 0 ? target : current + step;
+				}
+				return current;
+			}
+		};
+
 		struct ExternalVoiceControl
 		{
-			// Added to the voice's assembled pitch.
+			// Added to the voice's assembled pitch, through the voice's glide.
 			float pitch_cents = 0.0f;
+			// Replaces the program's `VoiceProgram::pitch_glide_seconds` while
+			// `pitch_glide_active` is true.
+			float pitch_glide_seconds = 0.0f;
+			bool pitch_glide_active = false;
 			// Added to the voice's evaluated pulse width before the clamp.
 			float pulse_width_offset = 0.0f;
 			// Multiplies the voice's evaluated gain.
@@ -1128,6 +1184,14 @@ namespace glirps::impl
 					hard_sync = true;
 				else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
 					hard_sync = control.hard_sync;
+				if ((resets & VoiceControlFlag::pitch_glide_seconds) != 0)
+					pitch_glide_active = false;
+				else if ((control.flags & VoiceControlFlag::pitch_glide_seconds) != 0
+					&& std::isfinite(control.pitch_glide_seconds))
+				{
+					pitch_glide_seconds = std::clamp(control.pitch_glide_seconds, 0.0f, pitch_glide_seconds_ceiling);
+					pitch_glide_active = true;
+				}
 				const auto changes = [&](std::uint32_t flag, float floor, float ceiling, float value)
 				{
 					return EnvelopeOverrideChange{.flag = flag,
@@ -1268,6 +1332,15 @@ namespace glirps::impl
 			// pitch (base cents plus the accumulated pitch slide) by
 			// `evaluateTick`. Zero leaves the authored pitch unchanged.
 			float external_pitch_cents = 0.0f;
+			// Replaces the program's `SoundProgram::pitch_glide_seconds` while
+			// `external_pitch_glide_active` is true.
+			float external_pitch_glide_seconds = 0.0f;
+			bool external_pitch_glide_active = false;
+			// The glides of `external_pitch_cents` and of each voice's
+			// `ExternalVoiceControl::pitch_cents`, which `evaluateTick` adds
+			// to the pitch. `start` puts them at their targets.
+			PitchGlide shared_pitch_glide;
+			std::array<PitchGlide, max_voices_per_instance> voice_pitch_glides{};
 			// External per-tick filter cutoff override in hertz, set
 			// through `start` or `Synth::updateControlParams`. Meaningful
 			// only when `external_cutoff_active` is true.
@@ -1298,6 +1371,8 @@ namespace glirps::impl
 			{
 				chip_output_gain = program->output_gain;
 				external_pitch_cents = 0.0f;
+				external_pitch_glide_seconds = 0.0f;
+				external_pitch_glide_active = false;
 				external_cutoff_hz = 0.0f;
 				external_cutoff_active = false;
 				external_resonance_q = 0.0f;
@@ -1322,6 +1397,15 @@ namespace glirps::impl
 					external_pitch_cents = 0.0f;
 				else if ((params.flags & ControlFlag::pitch_cents) != 0 && std::isfinite(params.pitch_cents))
 					external_pitch_cents = params.pitch_cents;
+				if ((resets & ControlFlag::pitch_glide_seconds) != 0)
+					external_pitch_glide_active = false;
+				else if ((params.flags & ControlFlag::pitch_glide_seconds) != 0
+					&& std::isfinite(params.pitch_glide_seconds))
+				{
+					external_pitch_glide_seconds
+						= std::clamp(params.pitch_glide_seconds, 0.0f, pitch_glide_seconds_ceiling);
+					external_pitch_glide_active = true;
+				}
 				if ((resets & ControlFlag::cutoff_hz) != 0)
 				{
 					external_cutoff_hz = 0.0f;
@@ -1575,7 +1659,7 @@ namespace glirps::impl
 		// against the multiplier, so the multiplier is checked before it.
 		if (hasInvalidVoiceCount(program) || hasOutOfRangeTickMultiplier(program) || hasInvalidTable(program)
 			|| hasOutOfRangeBitDepths(program) || hasInvalidAccumulateBounds(program)
-			|| hasInvalidRoutingSource(program) || hasInvalidLfo(program))
+			|| hasInvalidRoutingSource(program) || hasInvalidLfo(program) || hasInvalidPitchGlide(program))
 			return std::unexpected(StartError::invalid_program);
 
 		// Slots are checked before voices, so `chip_instances_exhausted` wins
@@ -1627,6 +1711,10 @@ namespace glirps::impl
 		// written, so the first evaluated block already carries them.
 		control.resetExternalControls();
 		control.applyControlParams(params, false);
+		// The pitch given to `start` applies at once: only later changes glide.
+		control.shared_pitch_glide.reset(control.external_pitch_cents);
+		for (std::uint32_t v = 0; v < max_voices_per_instance; ++v)
+			control.voice_pitch_glides.at(v).reset(control.external_voices.at(v).pitch_cents);
 
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
@@ -1813,6 +1901,8 @@ namespace glirps::impl
 		const SoundProgram& program = *slot.program;
 		const std::uint32_t multiplier = program.grit.tick_multiplier;
 		const std::uint32_t count = std::min(multiplier, static_cast<std::uint32_t>(blocks.size()));
+		// The rate a live pitch glides at, one step per effective tick.
+		const auto ticks_per_second = static_cast<float>(control_grid_base_rate_hz * multiplier);
 		const float nyquist = nyquistFrequency(impl_->sample_rate_hz);
 		const float cutoff_ceiling = cutoffCeiling(impl_->sample_rate_hz);
 
@@ -1873,6 +1963,11 @@ namespace glirps::impl
 			// inside the voice loop below, since every voice in a block
 			// shares the same chip-wide gate state.
 			chip_gate_on = computeGateOn(program.gate, block_time, multiplier, slot.gate_held);
+			// The live pitches glide once per effective tick, in every
+			// block.
+			const float shared_pitch_cents = slot.shared_pitch_glide.advance(slot.external_pitch_cents,
+				slot.external_pitch_glide_active ? slot.external_pitch_glide_seconds : program.pitch_glide_seconds,
+				ticks_per_second);
 
 			const std::span<const VoiceProgram> voices(program.voices, program.voice_count);
 			const std::span<VoiceParameters> block_voices(block.voices.data(), block.voice_count);
@@ -1915,12 +2010,15 @@ namespace glirps::impl
 				}
 
 				const ExternalVoiceControl& external = slot.external_voices.at(v);
+				const float voice_pitch_cents = slot.voice_pitch_glides.at(v).advance(external.pitch_cents,
+					external.pitch_glide_active ? external.pitch_glide_seconds : voice.pitch_glide_seconds,
+					ticks_per_second);
 				const float frequency = assembleVoiceFrequency(program.base_pitch.semitone,
 					slot.pitch_variation_semitones,
 					state.arpeggio_offset,
 					program.base_pitch.cents,
-					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents
-						+ lfo_values.pitch_cents + external.pitch_cents);
+					state.pitch_slide_accum_cents + shared_pitch_cents + state.pitch_offset_cents
+						+ lfo_values.pitch_cents + voice_pitch_cents);
 				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
