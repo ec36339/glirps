@@ -257,6 +257,17 @@ namespace glirps_js
 			bounds.max = reader.real();
 		}
 
+		void readLfo(Reader& reader, glirps::Lfo& lfo)
+		{
+			lfo.enabled = reader.flag();
+			lfo.shape = reader.choice(glirps::LfoShape::random);
+			lfo.hz = reader.real();
+			lfo.depth = reader.real();
+			lfo.phase = reader.real();
+			lfo.delay_subticks = reader.integer<std::uint32_t>();
+			lfo.fade_in_subticks = reader.integer<std::uint32_t>();
+		}
+
 		void readVoice(Reader& reader, glirps::VoiceProgram& voice, std::uint32_t voice_count)
 		{
 			voice.waveform = reader.choice(glirps::Waveform::noise);
@@ -283,6 +294,9 @@ namespace glirps_js
 
 			readBounds(reader, voice.tables.pitch_slide_bounds);
 			readBounds(reader, voice.tables.pulse_width_delta_bounds);
+			readLfo(reader, voice.lfos.pitch_offset);
+			readLfo(reader, voice.lfos.pulse_width);
+			readLfo(reader, voice.lfos.gain);
 		}
 	}
 
@@ -314,6 +328,7 @@ namespace glirps_js
 		program.filter.cutoff_hz = reader.real();
 		program.filter.resonance_q = reader.real();
 		program.filter.saturation = reader.real();
+		readLfo(reader, program.filter.lfos.cutoff);
 
 		const std::uint32_t scale_count = reader.within(0, program_max_scale_size);
 		for (std::uint32_t i = 0; i < scale_count; ++i)

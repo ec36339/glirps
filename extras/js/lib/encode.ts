@@ -1,10 +1,14 @@
 // The flat form of a sound program that the engine reads; `native/Layout.hpp`
 // describes it.
 
-import type { CheckedBounds, CheckedProgram, CheckedTable, CheckedVoice } from './validate.js';
+import type { CheckedBounds, CheckedLfo, CheckedProgram, CheckedTable, CheckedVoice } from './validate.js';
 
 function encodeBounds({ min, max }: CheckedBounds): number[] {
 	return [Number(min !== undefined), min ?? 0, Number(max !== undefined), max ?? 0];
+}
+
+function encodeLfo(lfo: CheckedLfo): number[] {
+	return [Number(lfo.enabled), lfo.shape, lfo.hz, lfo.depth, lfo.phase, lfo.delaySubticks, lfo.fadeInSubticks];
 }
 
 function encodeVoice(voice: CheckedVoice): number[] {
@@ -13,6 +17,7 @@ function encodeVoice(voice: CheckedVoice): number[] {
 		voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
 		voice.startSubtick, voice.ringModSource, voice.hardSyncSource, Number(voice.bypassFilter),
 		...encodeBounds(voice.pitchSlideBounds), ...encodeBounds(voice.pulseWidthDeltaBounds),
+		...encodeLfo(voice.pitchOffsetLfo), ...encodeLfo(voice.pulseWidthLfo), ...encodeLfo(voice.gainLfo),
 	];
 }
 
@@ -34,7 +39,7 @@ export function encodeProgram(program: CheckedProgram): Float64Array {
 		grit.tickMultiplier, grit.steppingMode,
 		grit.pitchBits, grit.pulseWidthBits, grit.cutoffBits, grit.resonanceBits, grit.gainBits,
 		Number(grit.enableSidAdsrDelayBug), Number(grit.enableSidSustainNoRise), Number(grit.enableSidRingMod),
-		filter.modes, filter.cutoffHz, filter.resonanceQ, filter.saturation,
+		filter.modes, filter.cutoffHz, filter.resonanceQ, filter.saturation, ...encodeLfo(filter.cutoffLfo),
 		program.scale.length, ...program.scale,
 		...program.voices.flatMap(encodeVoice),
 		program.tables.length, ...program.tables.flatMap(encodeTable),

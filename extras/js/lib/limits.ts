@@ -20,7 +20,7 @@ export const subticksPerBaseTick = 16;
 export type LimitName =
 	| 'voices' | 'semitone' | 'cents' | 'outputGain' | 'tickMultiplier' | 'bitDepth'
 	| 'pulseWidth' | 'voiceGain' | 'attackSeconds' | 'decaySeconds' | 'sustainLevel'
-	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation'
+	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation' | 'lfoHz' | 'lfoCutoffOctaves'
 	| 'arpeggio' | 'pitchOffset' | 'pitchSlide' | 'pulseWidthDelta'
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
@@ -51,7 +51,12 @@ const range = (min: number, max: number): ValueRange => ({ min, max });
  * - `resonanceQ`: also the values of a resonance table, and the live resonance.
  * - `arpeggio`, `pitchOffset`, `pitchSlide`, and `pulseWidthDelta`: the values
  *   of the table of the same name.
- * - `subtick`: the time of a voice, a segment, or a loop.
+ * - `pitchOffset`, `pulseWidthDelta`, and `voiceGain`: also the depth of the
+ *   pitch, pulse width, and gain LFOs.
+ * - `lfoHz` and `lfoCutoffOctaves`: the rate of an LFO, and the depth of the
+ *   cutoff LFO.
+ * - `subtick`: the time of a voice, a segment, or a loop, and the delay and
+ *   fade-in of an LFO.
  * - `valuesPerTable`: counted over all segments of a table.
  * - `scaleLength`: the number of degrees in `scale`.
  * - `buses`: the number of output buses of a synth, and so one more than the
@@ -86,6 +91,8 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	cutoffHz: range(20, 20000),
 	resonanceQ: range(0.5, 20),
 	saturation: range(0, 1),
+	lfoHz: range(0.05, 20),
+	lfoCutoffOctaves: range(-10, 10),
 	arpeggio: range(-120, 120),
 	pitchOffset: range(-120, 120),
 	pitchSlide: range(-4800, 4800),
@@ -125,8 +132,8 @@ export const defaults: {
 	readonly basePitch: Required<Pitch>;
 	/** The defaults of `SoundProgram.grit`, with every one of its `bitDepths`. */
 	readonly grit: Required<Omit<GritProfile, 'bitDepths'>> & { readonly bitDepths: Required<BitDepths> };
-	/** The defaults of `SoundProgram.filter`, apart from its tables. */
-	readonly filter: Required<Omit<Filter, 'tables'>>;
+	/** The defaults of `SoundProgram.filter`, apart from its tables and LFOs. */
+	readonly filter: Required<Omit<Filter, 'tables' | 'lfos'>>;
 	/** The default of `SoundProgram.outputGain`. */
 	readonly outputGain: number;
 	/**
