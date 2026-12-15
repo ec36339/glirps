@@ -196,8 +196,16 @@ export interface StartOptions extends ScheduleOptions {
  * apply on top of them.
  */
 export interface VoiceControls {
-	/** Added to the voice's pitch, on top of `Controls.pitchCents`, -4800 to 4800 cents. */
+	/**
+	 * Added to the voice's pitch, on top of `Controls.pitchCents`, -4800 to 4800
+	 * cents. A change glides over the voice's `pitchGlideSeconds`.
+	 */
 	readonly pitchCents?: number;
+	/**
+	 * Replaces the voice's `Voice.pitchGlideSeconds` until it is reset, 0 to 10.
+	 * A change during a glide takes the rest of it from the current pitch.
+	 */
+	readonly pitchGlideSeconds?: number;
 	/**
 	 * Added to the voice's pulse width, -1 to 1. The sum is limited to the range
 	 * of a pulse width.
@@ -261,8 +269,18 @@ export interface VoiceControls {
 
 /** Live controls of one sound. An omitted control keeps its value. */
 export interface Controls {
-	/** Added to the pitch, -4800 to 4800 cents. */
+	/**
+	 * Added to the pitch, -4800 to 4800 cents. A change glides over the
+	 * sound's `pitchGlideSeconds`; the value a sound starts with applies at
+	 * once. A reset glides back to 0.
+	 */
 	readonly pitchCents?: number;
+	/**
+	 * Replaces the program's `SoundProgram.pitchGlideSeconds` until it is
+	 * reset, 0 to 10. A change during a glide takes the rest of it from the
+	 * current pitch.
+	 */
+	readonly pitchGlideSeconds?: number;
 	/** Replaces the filter's cutoff, 20 to 20000 Hz. */
 	readonly cutoffHz?: number;
 	/** Multiplies the program's `outputGain`, 0 to 4. */
@@ -487,6 +505,7 @@ const controlLimits = {
 	cutoffHz: 'cutoffHz',
 	gainMultiplier: 'gainMultiplier',
 	resonanceQ: 'resonanceQ',
+	pitchGlideSeconds: 'pitchGlideSeconds',
 } as const satisfies Partial<Record<keyof Controls, LimitName>>;
 const controlNames = [...Object.keys(controlLimits), 'filterModes', 'voices'] as readonly (keyof Controls)[];
 const voiceControlLimits = {
@@ -497,6 +516,7 @@ const voiceControlLimits = {
 	decaySeconds: 'decaySeconds',
 	sustainLevel: 'sustainLevel',
 	releaseSeconds: 'releaseSeconds',
+	pitchGlideSeconds: 'pitchGlideSeconds',
 } as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
 const voiceControlNames =
 	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate', 'ringMod', 'hardSync'] as readonly (keyof VoiceControls)[];
@@ -507,14 +527,15 @@ const maxVoices = limits.voices.max;
 function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, cutoffHz: 0, gainMultiplier: 1,
-		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, voices: [], ...changes,
+		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, pitchGlideSeconds: 0, voices: [], ...changes,
 	};
 }
 
 function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
-		bypassFilter: false, gate: true, ringMod: true, hardSync: true, ...defaults.envelope, ...changes,
+		bypassFilter: false, gate: true, ringMod: true, hardSync: true, pitchGlideSeconds: 0, ...defaults.envelope,
+		...changes,
 	};
 }
 
@@ -526,7 +547,9 @@ function changesControls(controls: CheckedControls, field: 'flags' | 'resetFlags
 function readControls(controls: Controls, name: string): CheckedControls {
 	checkOptions(controls, name, controlNames);
 	let flags = 0;
-	const values = { pitchCents: 0, cutoffHz: 0, gainMultiplier: 1, resonanceQ: defaults.filter.resonanceQ };
+	const values = {
+		pitchCents: 0, cutoffHz: 0, gainMultiplier: 1, resonanceQ: defaults.filter.resonanceQ, pitchGlideSeconds: 0,
+	};
 	for (const control of Object.keys(controlLimits) as (keyof typeof controlLimits)[]) {
 		const value: unknown = controls[control];
 		if (value === undefined) continue;
@@ -565,7 +588,7 @@ function readVoices(voices: unknown, name: string): (CheckedVoiceControls | unde
 function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceControls {
 	checkOptions(controls, name, voiceControlNames);
 	let flags = 0;
-	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, ...defaults.envelope };
+	const values = { pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, pitchGlideSeconds: 0, ...defaults.envelope };
 	for (const control of Object.keys(voiceControlLimits) as (keyof typeof voiceControlLimits)[]) {
 		const value: unknown = controls[control];
 		if (value === undefined) continue;

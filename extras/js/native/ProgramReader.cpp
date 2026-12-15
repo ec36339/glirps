@@ -13,14 +13,14 @@ namespace glirps_js
 	{
 		constexpr std::uint32_t all_control_flags = glirps::ControlFlag::pitch_cents | glirps::ControlFlag::cutoff_hz
 			| glirps::ControlFlag::gain_multiplier | glirps::ControlFlag::resonance_q
-			| glirps::ControlFlag::filter_modes;
+			| glirps::ControlFlag::filter_modes | glirps::ControlFlag::pitch_glide_seconds;
 		constexpr std::uint32_t all_voice_control_flags = glirps::VoiceControlFlag::pitch_cents
 			| glirps::VoiceControlFlag::pulse_width | glirps::VoiceControlFlag::gain_multiplier
 			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter
 			| glirps::VoiceControlFlag::gate | glirps::VoiceControlFlag::attack_seconds
 			| glirps::VoiceControlFlag::decay_seconds | glirps::VoiceControlFlag::sustain_level
 			| glirps::VoiceControlFlag::release_seconds | glirps::VoiceControlFlag::ring_mod
-			| glirps::VoiceControlFlag::hard_sync;
+			| glirps::VoiceControlFlag::hard_sync | glirps::VoiceControlFlag::pitch_glide_seconds;
 
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
@@ -297,6 +297,7 @@ namespace glirps_js
 			readLfo(reader, voice.lfos.pitch_offset);
 			readLfo(reader, voice.lfos.pulse_width);
 			readLfo(reader, voice.lfos.gain);
+			voice.pitch_glide_seconds = reader.real();
 		}
 	}
 
@@ -312,6 +313,7 @@ namespace glirps_js
 		const auto release = reader.integer<std::uint32_t>();
 		program.gate = glirps::GateProgram{.has_release_subtick = release != 0, .release_subtick = release};
 		program.output_gain = reader.real();
+		program.pitch_glide_seconds = reader.real();
 
 		program.grit.tick_multiplier = reader.integer<std::uint32_t>();
 		program.grit.stepping_mode = reader.choice(glirps::SteppingMode::round);
@@ -360,6 +362,7 @@ namespace glirps_js
 		controls.gain_multiplier = reader.real();
 		controls.resonance_q = reader.real();
 		controls.filter_modes = readFilterModes(reader);
+		controls.pitch_glide_seconds = reader.real();
 
 		for (glirps::VoiceControl& voice : controls.voices)
 		{
@@ -377,6 +380,7 @@ namespace glirps_js
 			voice.envelope.release_seconds = reader.real();
 			voice.ring_mod = reader.flag();
 			voice.hard_sync = reader.flag();
+			voice.pitch_glide_seconds = reader.real();
 		}
 		return reader.ok() && reader.atEnd();
 	}

@@ -42,6 +42,7 @@ describe('checkProgram', () => {
 			cents: 0,
 			releaseSubtick: 0,
 			outputGain: 1,
+			pitchGlideSeconds: 0,
 			grit: {
 				tickMultiplier: 1,
 				steppingMode: 0,
@@ -73,6 +74,7 @@ describe('checkProgram', () => {
 				pitchOffsetLfo: noLfo,
 				pulseWidthLfo: noLfo,
 				gainLfo: noLfo,
+				pitchGlideSeconds: 0,
 			}],
 			tables: [],
 		});
@@ -91,6 +93,8 @@ describe('checkProgram', () => {
 		['basePitch.semitone', 'semitone', true],
 		['basePitch.cents', 'cents', true],
 		['outputGain', 'outputGain'],
+		['pitchGlideSeconds', 'pitchGlideSeconds'],
+		['voices.0.pitchGlideSeconds', 'pitchGlideSeconds'],
 		['grit.tickMultiplier', 'tickMultiplier', true],
 		['grit.bitDepths.pitch', 'bitDepth', true],
 		['grit.bitDepths.pulseWidth', 'bitDepth', true],

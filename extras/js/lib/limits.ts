@@ -21,6 +21,7 @@ export type LimitName =
 	| 'voices' | 'semitone' | 'cents' | 'outputGain' | 'tickMultiplier' | 'bitDepth'
 	| 'pulseWidth' | 'voiceGain' | 'attackSeconds' | 'decaySeconds' | 'sustainLevel'
 	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation' | 'lfoHz' | 'lfoCutoffOctaves'
+	| 'pitchGlideSeconds'
 	| 'arpeggio' | 'pitchOffset' | 'pitchSlide' | 'pulseWidthDelta'
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
@@ -55,6 +56,8 @@ const range = (min: number, max: number): ValueRange => ({ min, max });
  *   pitch, pulse width, and gain LFOs.
  * - `lfoHz` and `lfoCutoffOctaves`: the rate of an LFO, and the depth of the
  *   cutoff LFO.
+ * - `pitchGlideSeconds`: of the sound and of a voice, in the program and as a
+ *   live control.
  * - `subtick`: the time of a voice, a segment, or a loop, and the delay and
  *   fade-in of an LFO.
  * - `valuesPerTable`: counted over all segments of a table.
@@ -93,6 +96,7 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	saturation: range(0, 1),
 	lfoHz: range(0.05, 20),
 	lfoCutoffOctaves: range(-10, 10),
+	pitchGlideSeconds: range(0, 10),
 	arpeggio: range(-120, 120),
 	pitchOffset: range(-120, 120),
 	pitchSlide: range(-4800, 4800),
@@ -116,11 +120,11 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 });
 
 type VoiceDefaults = Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startSubtick' | 'startTick'
-	| 'bypassFilter'>>;
+	| 'bypassFilter' | 'pitchGlideSeconds'>>;
 
 /** See `defaults.voice` for why `startSubtick` is not enumerable. */
 const voiceDefaults = Object.defineProperty(
-	{ waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false },
+	{ waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false, pitchGlideSeconds: 0 },
 	'startSubtick', { value: 0, enumerable: false }) as VoiceDefaults;
 
 /**
@@ -136,6 +140,8 @@ export const defaults: {
 	readonly filter: Required<Omit<Filter, 'tables' | 'lfos'>>;
 	/** The default of `SoundProgram.outputGain`. */
 	readonly outputGain: number;
+	/** The default of `SoundProgram.pitchGlideSeconds`. */
+	readonly pitchGlideSeconds: number;
 	/**
 	 * The defaults of a voice's fields, apart from its envelope.
 	 *
@@ -158,6 +164,7 @@ export const defaults: {
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
 	outputGain: 1,
+	pitchGlideSeconds: 0,
 	voice: voiceDefaults,
 	envelope: { attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1, releaseSeconds: 0.006 },
 });

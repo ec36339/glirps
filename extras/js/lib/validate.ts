@@ -32,6 +32,7 @@ export interface CheckedProgram {
 	/** 0 for a held sound. */
 	readonly releaseSubtick: number;
 	readonly outputGain: number;
+	readonly pitchGlideSeconds: number;
 	readonly grit: CheckedGrit;
 	readonly filter: CheckedFilter;
 	readonly scale: readonly number[];
@@ -98,6 +99,7 @@ export interface CheckedVoice {
 	readonly pitchOffsetLfo: CheckedLfo;
 	readonly pulseWidthLfo: CheckedLfo;
 	readonly gainLfo: CheckedLfo;
+	readonly pitchGlideSeconds: number;
 }
 
 /** @internal */
@@ -568,7 +570,7 @@ class Reader {
 		if (value === undefined) this.fail(path, 'must be an object');
 		const voice = this.object(value, path,
 			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', 'lfos', ...startNames, 'ringModSource',
-				'hardSyncSource', 'bypassFilter']);
+				'hardSyncSource', 'bypassFilter', 'pitchGlideSeconds']);
 		const lfosPath = `${path}.lfos`;
 		const lfos = this.object(voice.lfos, lfosPath, ['pitchOffset', 'pulseWidth', 'gain']);
 
@@ -617,6 +619,8 @@ class Reader {
 			pitchOffsetLfo: this.lfo(lfos.pitchOffset, `${lfosPath}.pitchOffset`, limits.pitchOffset),
 			pulseWidthLfo: this.lfo(lfos.pulseWidth, `${lfosPath}.pulseWidth`, limits.pulseWidthDelta),
 			gainLfo: this.lfo(lfos.gain, `${lfosPath}.gain`, limits.voiceGain),
+			pitchGlideSeconds: this.number(voice.pitchGlideSeconds, `${path}.pitchGlideSeconds`,
+				defaults.voice.pitchGlideSeconds, limits.pitchGlideSeconds),
 		};
 	}
 
@@ -635,7 +639,8 @@ export function checkProgram(input: unknown): CheckedProgram {
 	const reader = new Reader();
 	if (input === undefined) reader.fail('', 'must be an object');
 	const program = reader.object(input, '',
-		['formatVersion', 'basePitch', 'scale', 'gate', 'grit', 'filter', 'outputGain', 'voices']);
+		['formatVersion', 'basePitch', 'scale', 'gate', 'grit', 'filter', 'outputGain', 'pitchGlideSeconds',
+			'voices']);
 	// Without an object, the missing fields would only repeat the one error.
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
@@ -650,6 +655,8 @@ export function checkProgram(input: unknown): CheckedProgram {
 		cents: reader.integer(pitch.cents, 'basePitch.cents', defaults.basePitch.cents, limits.cents),
 		releaseSubtick: reader.gate(program.gate),
 		outputGain: reader.number(program.outputGain, 'outputGain', defaults.outputGain, limits.outputGain),
+		pitchGlideSeconds: reader.number(program.pitchGlideSeconds, 'pitchGlideSeconds', defaults.pitchGlideSeconds,
+			limits.pitchGlideSeconds),
 		grit,
 		scale: reader.scale(program.scale),
 		filter: reader.filter(program.filter),

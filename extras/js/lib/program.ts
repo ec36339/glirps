@@ -55,7 +55,8 @@ export interface SoundProgram {
 	/**
 	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
 	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`,
-	 * and version 4 `grit.enableSidRingMod`, `Voice.lfos`, and `Filter.lfos`.
+	 * and version 4 `grit.enableSidRingMod`, `Voice.lfos`, `Filter.lfos`, and
+	 * the `pitchGlideSeconds` of the sound and of a voice.
 	 * A program of any version is read the same way.
 	 */
 	readonly formatVersion?: 1 | 2 | 3 | 4;
@@ -75,6 +76,13 @@ export interface SoundProgram {
 	readonly filter?: Filter;
 	/** The level of the whole sound, 0 to 1. Default 1. */
 	readonly outputGain?: number;
+	/**
+	 * How long a change of the live `Controls.pitchCents` takes, 0 to 10
+	 * seconds: the pitch moves to the new value in equal steps, one per
+	 * effective tick. 0 changes it in one step. Default 0. New in format
+	 * version 4.
+	 */
+	readonly pitchGlideSeconds?: number;
 	/** 1 to 4 voices. */
 	readonly voices: readonly Voice[];
 }
@@ -198,6 +206,12 @@ export interface Voice {
 	 * filter's output. Default false.
 	 */
 	readonly bypassFilter?: boolean;
+	/**
+	 * How long a change of the voice's live `VoiceControls.pitchCents` takes, 0
+	 * to 10 seconds, as `SoundProgram.pitchGlideSeconds` does for the sound's.
+	 * Default 0. New in format version 4.
+	 */
+	readonly pitchGlideSeconds?: number;
 }
 
 /** An amplitude envelope. */

@@ -18,6 +18,7 @@ function encodeVoice(voice: CheckedVoice): number[] {
 		voice.startSubtick, voice.ringModSource, voice.hardSyncSource, Number(voice.bypassFilter),
 		...encodeBounds(voice.pitchSlideBounds), ...encodeBounds(voice.pulseWidthDeltaBounds),
 		...encodeLfo(voice.pitchOffsetLfo), ...encodeLfo(voice.pulseWidthLfo), ...encodeLfo(voice.gainLfo),
+		voice.pitchGlideSeconds,
 	];
 }
 
@@ -36,6 +37,7 @@ export function encodeProgram(program: CheckedProgram): Float64Array {
 	const { grit, filter } = program;
 	return Float64Array.from([
 		program.voices.length, program.semitone, program.cents, program.releaseSubtick, program.outputGain,
+		program.pitchGlideSeconds,
 		grit.tickMultiplier, grit.steppingMode,
 		grit.pitchBits, grit.pulseWidthBits, grit.cutoffBits, grit.resonanceBits, grit.gainBits,
 		Number(grit.enableSidAdsrDelayBug), Number(grit.enableSidSustainNoRise), Number(grit.enableSidRingMod),
@@ -62,6 +64,7 @@ export interface CheckedVoiceControls {
 	readonly releaseSeconds: number;
 	readonly ringMod: boolean;
 	readonly hardSync: boolean;
+	readonly pitchGlideSeconds: number;
 }
 
 /** A sound's live controls, checked. A value counts only if its bit is in `flags`. @internal */
@@ -73,6 +76,7 @@ export interface CheckedControls {
 	readonly gainMultiplier: number;
 	readonly resonanceQ: number;
 	readonly filterModes: number;
+	readonly pitchGlideSeconds: number;
 	/** At most one entry for each voice; a missing one changes nothing. */
 	readonly voices: readonly (CheckedVoiceControls | undefined)[];
 }
@@ -85,12 +89,12 @@ export function encodeControls(controls: CheckedControls): Float64Array {
 	const voices = Array.from({ length: controlVoiceCount }, (_, i) => controls.voices[i]);
 	return Float64Array.from([
 		controls.flags, controls.resetFlags, controls.pitchCents, controls.cutoffHz, controls.gainMultiplier,
-		controls.resonanceQ, controls.filterModes,
+		controls.resonanceQ, controls.filterModes, controls.pitchGlideSeconds,
 		...voices.flatMap((voice) => voice === undefined
-			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1]
+			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0]
 			: [voice.flags, voice.resetFlags, voice.pitchCents, voice.pulseWidth, voice.gainMultiplier,
 				voice.waveform, Number(voice.bypassFilter), Number(voice.gate),
 				voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
-				Number(voice.ringMod), Number(voice.hardSync)]),
+				Number(voice.ringMod), Number(voice.hardSync), voice.pitchGlideSeconds]),
 	]);
 }

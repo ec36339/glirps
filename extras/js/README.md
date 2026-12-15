@@ -116,9 +116,10 @@ Give each sound that needs its own position a bus of its own. With 16 buses, eve
 
 | Control | Effect |
 | --- | --- |
-| `pitchCents`, `gainMultiplier` | Added to the pitch of the sound, and a multiplier of its output gain |
+| `pitchCents`, `gainMultiplier` | Added to the pitch of the sound, and a multiplier of its output gain. A change of a pitch glides over the program's `pitchGlideSeconds`, or the voice's |
 | `cutoffHz`, `resonanceQ`, `filterModes` | Replace the shared filter's cutoff, resonance, and modes. No mode passes the sound through the filter unfiltered |
 | `voices[i].pitchCents` | Added to the pitch of voice `i`, on top of `pitchCents` |
+| `pitchGlideSeconds`, `voices[i].pitchGlideSeconds` | Replace the program's glide times of `pitchCents` and of `voices[i].pitchCents` |
 | `voices[i].pulseWidth` | Added to the pulse width of voice `i` |
 | `voices[i].gainMultiplier` | A multiplier of the gain of voice `i`, on top of `gainMultiplier`. 0 silences the voice without ending it |
 | `voices[i].waveform`, `voices[i].bypassFilter` | Replace the waveform and the filter routing of voice `i` |
