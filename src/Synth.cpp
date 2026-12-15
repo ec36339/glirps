@@ -413,11 +413,32 @@ namespace glirps::impl
 			bool gate_on = true;
 		};
 
+		// The clock of the filter tables that restart on one kind of gate-on
+		// edge: the scaled instance time of the last edge, and how many there
+		// have been.
+		struct FilterNoteClock
+		{
+			ScaledTime origin = 0;
+			std::uint64_t count = 0;
+
+			void restart(ScaledTime time) noexcept
+			{
+				origin = time;
+				++count;
+			}
+		};
+
 		// Per-chip filter table state.
 		struct FilterTableState
 		{
 			float cutoff_current = 20000.0f;
 			float resonance_current = 0.707f;
+			// For the tables that restart on the instance gate's edges.
+			FilterNoteClock instance_note;
+			// For the tables that restart on any voice's edges.
+			FilterNoteClock voice_note;
+			// The instance gate in the previous block, to find its edges.
+			bool instance_was_gated_on = false;
 		};
 
 		// Returns true when `table` is malformed, which `start` rejects with
@@ -502,12 +523,16 @@ namespace glirps::impl
 		//
 		// A voice table may restart on its voice's gate-on edge, except the
 		// `gate` table, which is part of that gate and would restart itself. A
-		// filter table never restarts.
+		// filter table may restart on the instance gate or on any voice's gate.
 		[[nodiscard]] bool hasInvalidTable(const SoundProgram& program) noexcept
 		{
 			const std::uint32_t multiplier = program.grit.tick_multiplier;
 			const FilterTables& filter = program.filter.tables;
-			const auto invalid_filter_restart = [](TableRestart restart) { return restart != TableRestart::never; };
+			const auto invalid_filter_restart = [](TableRestart restart)
+			{
+				return restart != TableRestart::never && restart != TableRestart::instance_gate_on
+					&& restart != TableRestart::any_voice_gate_on;
+			};
 			const auto invalid_voice_restart = [](TableRestart restart)
 			{ return restart != TableRestart::never && restart != TableRestart::voice_gate_on; };
 			if (filter.cutoff.enabled
@@ -629,6 +654,8 @@ namespace glirps::impl
 		// filter's tables at scaled instance time `time`, clamped to their
 		// stated ranges. The filter's tables use instance time directly: the
 		// filter is shared, so it has no per-voice `start_subtick` to offset by.
+		// A restarting table instead counts from the last gate-on edge it
+		// restarts on, which the caller has recorded in `filter_state`.
 		void advanceFilterAndChipGain(ParameterBlock& block,
 			FilterTableState& filter_state,
 			const FilterProgram& filter,
@@ -638,24 +665,27 @@ namespace glirps::impl
 			std::uint32_t multiplier,
 			std::uint64_t instance_table_seed) noexcept
 		{
+			const auto evaluate = [&](const Table<float>& table, TableSlot slot)
+			{
+				const FilterNoteClock* note = nullptr;
+				if (table.restart == TableRestart::instance_gate_on)
+					note = &filter_state.instance_note;
+				else if (table.restart == TableRestart::any_voice_gate_on)
+					note = &filter_state.voice_note;
+				return evaluateTable(table,
+					note != nullptr ? time - note->origin : time,
+					multiplier,
+					tableSeed(instance_table_seed, 0, slot),
+					note != nullptr ? note->count : 0);
+			};
 			// Before a table's first segment, on any pass, its parameter
 			// takes the base value, as for an absent table.
 			if (filter.tables.cutoff.enabled)
-			{
-				filter_state.cutoff_current = evaluateTable(filter.tables.cutoff,
-					time,
-					multiplier,
-					tableSeed(instance_table_seed, 0, TableSlot::cutoff))
-												  .value_or(filter.cutoff_hz);
-			}
+				filter_state.cutoff_current
+					= evaluate(filter.tables.cutoff, TableSlot::cutoff).value_or(filter.cutoff_hz);
 			if (filter.tables.resonance.enabled)
-			{
-				filter_state.resonance_current = evaluateTable(filter.tables.resonance,
-					time,
-					multiplier,
-					tableSeed(instance_table_seed, 0, TableSlot::resonance))
-													 .value_or(filter.resonance_q);
-			}
+				filter_state.resonance_current
+					= evaluate(filter.tables.resonance, TableSlot::resonance).value_or(filter.resonance_q);
 			block.filter_modes = filter.modes;
 			block.cutoff_hz = clampToRange(filter_state.cutoff_current, cutoff_hz_floor, cutoff_ceiling);
 			block.resonance_q = clampToRange(filter_state.resonance_current, resonance_q_floor, resonance_q_ceiling);
@@ -1677,25 +1707,20 @@ namespace glirps::impl
 			block.voice_count = program.voice_count;
 
 			const ScaledTime block_time = (blocks_before + t) * subticks_per_base_tick;
-			advanceFilterAndChipGain(block,
-				slot.filter_table_state,
-				program.filter,
-				slot.chip_output_gain,
-				cutoff_ceiling,
-				block_time,
-				multiplier,
-				slot.table_seed);
-			// External filter overrides replace the authored values for
-			// this tick, so a consumer can drive the filter from its own
-			// state instead of a time-based table. A flagged zero cutoff is a
-			// genuine override, so the active flag rather than a sign check
-			// gates each.
-			slot.applyFilterOverrides(block);
 
 			// Per-block, not per-voice: computed once here rather than
 			// inside the voice loop below, since every voice in a block
 			// shares the same chip-wide gate state.
 			chip_gate_on = computeGateOn(program.gate, block_time, multiplier, slot.gate_held);
+
+			// The instance gate's edges, for the filter tables. An instance
+			// gate held closed by the onset delay opens at the onset.
+			FilterTableState& filter_state = slot.filter_table_state;
+			const bool instance_gated_on = chip_gate_on && block_time >= onset_time;
+			if (instance_gated_on && !filter_state.instance_was_gated_on)
+				filter_state.instance_note.restart(block_time);
+			filter_state.instance_was_gated_on = instance_gated_on;
+			bool any_voice_gate_on_edge = false;
 
 			const std::span<const VoiceProgram> voices(program.voices, program.voice_count);
 			const std::span<VoiceParameters> block_voices(block.voices.data(), block.voice_count);
@@ -1737,7 +1762,10 @@ namespace glirps::impl
 				// this block, the one in which its envelope gates on.
 				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 				if (gate_on && !state.was_gated_on)
+				{
 					restartVoiceTables(state, voice, block_time);
+					any_voice_gate_on_edge = true;
+				}
 				state.was_gated_on = gate_on;
 
 				if (voice_active)
@@ -1773,6 +1801,24 @@ namespace glirps::impl
 					block_voice.release_seconds = envelope.release_seconds;
 				}
 			}
+
+			// After the voices, whose gate-on edges it may restart on.
+			if (any_voice_gate_on_edge)
+				filter_state.voice_note.restart(block_time);
+			advanceFilterAndChipGain(block,
+				filter_state,
+				program.filter,
+				slot.chip_output_gain,
+				cutoff_ceiling,
+				block_time,
+				multiplier,
+				slot.table_seed);
+			// External filter overrides replace the authored values for
+			// this tick, so a consumer can drive the filter from its own
+			// state instead of a time-based table. A flagged zero cutoff is a
+			// genuine override, so the active flag rather than a sign check
+			// gates each.
+			slot.applyFilterOverrides(block);
 
 			// Grit stage: quantizes every numeric field to the playing
 			// instance's grit profile, scaled by the global grit scale

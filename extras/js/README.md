@@ -150,7 +150,7 @@ For a clean sound, set the grit scale to 0, and use a higher tick multiplier for
 
 `grit.enableSidSustainNoRise` makes a live `sustainLevel` that is raised above a decaying or sustaining voice behave as on the reference chip: the level never climbs to it, but falls to silence in the decay time and stays there until the voice's next gate on. By default, the level rises to the new sustain. It is off by default, and the grit scale does not affect it. It is new in format version 3.
 
-A table's `restart` sends its time back to 0 each time a gate opens, so a shape written once plays again on every note of a held sound: `'gateOn'` for a voice table, on its voice's gate, which combines the sound's gate, the voice's `gate` table and its live `gate` control. A restart also draws random values anew and starts `pitchSlide` and `pulseWidthDelta` again from their base values. It is new in format version 4.
+A table's `restart` sends its time back to 0 each time a gate opens, so a shape written once plays again on every note of a held sound: `'gateOn'` for a voice table, on its voice's gate, which combines the sound's gate, the voice's `gate` table and its live `gate` control. A restart also draws random values anew and starts `pitchSlide` and `pulseWidthDelta` again from their base values. A filter table takes `'instanceGateOn'`, for the sound's own gate, or `'anyVoiceGateOn'`, for the gate of any of its voices. It is new in format version 4.
 
 ```ts
 const drum: SoundProgram = {

@@ -161,7 +161,7 @@ namespace glirps_js
 			const bool loops = reader.flag();
 			const auto loop_start = reader.integer<std::uint32_t>();
 			// `glirps::synthStart` checks that the table may restart so.
-			const auto restart = reader.choice(glirps::TableRestart::voice_gate_on);
+			const auto restart = reader.choice(glirps::TableRestart::any_voice_gate_on);
 			const std::uint32_t segment_count = reader.within(1, max_segments_per_table);
 			const std::uint32_t value_count = reader.within(1, max_values_per_table);
 			if (!reader.ok())

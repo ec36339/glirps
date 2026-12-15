@@ -459,13 +459,13 @@ class Reader {
 	/**
 	 * Reads when a table restarts, as an index into `tableRestarts`, which
 	 * follow the C++ `TableRestart`. A voice's `gate` table is part of the gate
-	 * whose edge restarts the others, so it cannot restart itself, and a filter
-	 * table has no gate of its own.
+	 * whose edge restarts the others, so it cannot restart itself.
 	 */
 	restart(value: unknown, path: string, name: TableName): number {
 		if (value === undefined) return 0;
 		const allowed: readonly TableRestart[] = (filterTableNames as readonly string[]).includes(name)
-			|| name === 'gate' ? ['never'] : ['never', 'gateOn'];
+			? ['never', 'instanceGateOn', 'anyVoiceGateOn']
+			: name === 'gate' ? ['never'] : ['never', 'gateOn'];
 		if (!(allowed as readonly unknown[]).includes(value)) {
 			this.fail(path, `must be one of ${allowed.join(', ')}`);
 			return 0;

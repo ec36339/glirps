@@ -31,6 +31,11 @@ namespace glirps
 		/// On every gate-on edge of the table's voice. Voice tables other than
 		/// `VoiceTables::gate` only.
 		voice_gate_on,
+		/// On every gate-on edge of the instance gate. Filter tables only.
+		instance_gate_on,
+		/// On every gate-on edge of any voice of the instance. Filter tables
+		/// only.
+		any_voice_gate_on,
 	};
 
 	/// A run of values at a regular interval, starting at one time. Independent

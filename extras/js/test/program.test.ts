@@ -449,12 +449,14 @@ describe('tables', () => {
 		assert.deepEqual(restartOf(withTable('gain', { values: [1], restart: 'never' })), [0]);
 		assert.deepEqual(restartOf(withTable('gain', { values: [1], restart: 'gateOn' })), [1]);
 		assert.deepEqual(restartOf(filterTable('never')), [0]);
-		for (const bad of ['instanceGateOn', 'always', true, null]) {
+		assert.deepEqual(restartOf(filterTable('instanceGateOn')), [2]);
+		assert.deepEqual(restartOf(filterTable('anyVoiceGateOn')), [3]);
+		for (const bad of ['instanceGateOn', 'anyVoiceGateOn', 'always', true, null]) {
 			assert.deepEqual(errorsOf(withTable('gain', { values: [1], restart: bad })),
 				['voices[0].tables.gain.restart: must be one of never, gateOn'], String(bad));
 		}
 		assert.deepEqual(errorsOf(filterTable('gateOn')),
-			['filter.tables.cutoff.restart: must be one of never']);
+			['filter.tables.cutoff.restart: must be one of never, instanceGateOn, anyVoiceGateOn']);
 		assert.deepEqual(errorsOf(withTable('gate', { values: [true], restart: 'never' })), []);
 		assert.deepEqual(errorsOf(withTable('gate', { values: [true], restart: 'gateOn' })),
 			['voices[0].tables.gate.restart: must be one of never']);

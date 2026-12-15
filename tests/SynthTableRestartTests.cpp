@@ -73,23 +73,39 @@ namespace
 	class Driver
 	{
 	public:
-		explicit Driver(const glirps::SoundProgram& program, std::uint64_t seed = 0, glirps::ControlParams params = {})
+		explicit Driver(const glirps::SoundProgram& program,
+			std::uint64_t seed = 0,
+			glirps::ControlParams params = {},
+			std::uint32_t onset_delay_base_ticks = 0)
 			: synth_(1, glirps::max_voices_per_instance)
 		{
 			synth_.configure(test_sample_rate_hz);
 			synth_.setGritScale(0.0f);
-			auto handle = synth_.start(program, seed, 0, params);
+			auto handle = synth_.start(program, seed, onset_delay_base_ticks, params);
 			EXPECT_TRUE(handle.has_value());
 			if (handle)
 				handle_ = *handle;
 		}
 
-		// Evaluates one base tick and returns voice 0 of its block.
-		glirps::VoiceParameters tick()
+		// Evaluates one base tick and returns its block.
+		glirps::ParameterBlock block()
 		{
 			std::vector<glirps::ParameterBlock> blocks(1);
 			EXPECT_EQ(synth_.evaluateTick(handle_, blocks), 1U);
-			return blocks.front().voices.front();
+			return blocks.front();
+		}
+
+		// Evaluates one base tick and returns voice 0 of its block.
+		glirps::VoiceParameters tick() { return block().voices.front(); }
+
+		// The cutoffs of the next `count` base ticks.
+		std::vector<float> cutoffs(std::uint32_t count)
+		{
+			std::vector<float> values;
+			values.reserve(count);
+			for (std::uint32_t i = 0; i < count; ++i)
+				values.push_back(block().cutoff_hz);
+			return values;
 		}
 
 		// The gains of the next `count` base ticks.
@@ -104,11 +120,11 @@ namespace
 
 		void setGate(bool gate_on) { synth_.setGate(handle_, gate_on); }
 
-		void setVoiceGate(bool gate_on)
+		void setVoiceGate(bool gate_on, std::uint32_t voice = 0)
 		{
 			glirps::ControlParams params;
-			params.voices.front().flags = glirps::VoiceControlFlag::gate;
-			params.voices.front().gate = gate_on;
+			params.voices.at(voice).flags = glirps::VoiceControlFlag::gate;
+			params.voices.at(voice).gate = gate_on;
 			synth_.updateControlParams(handle_, params);
 		}
 
@@ -116,6 +132,19 @@ namespace
 		glirps::impl::Synth synth_;
 		glirps::ChipInstanceHandle handle_;
 	};
+
+	// The cutoff table 1000, 2000, 3000, 4000 Hz, holding 4000, on a program
+	// of `voice_count` voices.
+	glirps::SoundProgram&
+	makeFilterProgram(TestProgramStorage& storage, TableRestart restart, std::uint32_t voice_count = 1)
+	{
+		storage.program.base_pitch = glirps::Pitch{.semitone = 36, .cents = 0};
+		glirps::test_support::setVoices(storage, std::vector<glirps::VoiceProgram>(voice_count));
+		storage.program.filter.tables.cutoff = makeStepTable(storage,
+			{makeFixed(1000.0f), makeFixed(2000.0f), makeFixed(3000.0f), makeFixed(4000.0f)},
+			restart);
+		return storage.program;
+	}
 
 	std::optional<glirps::StartError> startError(const glirps::SoundProgram& program)
 	{
@@ -414,6 +443,11 @@ TEST(SynthTableRestartTests, Start_InvalidRestarts_RejectedAsInvalidProgram)
 			editVoiceTables(storage).gate.enabled = true;
 			editVoiceTables(storage).gate.restart = TableRestart::voice_gate_on;
 		}));
+	// The instance gate and any voice's gate are for filter tables.
+	EXPECT_TRUE(rejects([](TestProgramStorage& storage)
+		{ editVoiceTables(storage).gain = makeGainRamp(storage, TableRestart::instance_gate_on); }));
+	EXPECT_TRUE(rejects([](TestProgramStorage& storage)
+		{ editVoiceTables(storage).gain = makeGainRamp(storage, TableRestart::any_voice_gate_on); }));
 	// A filter has no voice gate of its own.
 	EXPECT_TRUE(rejects([](TestProgramStorage& storage)
 		{ storage.program.filter.tables.cutoff = makeGainRamp(storage, TableRestart::voice_gate_on); }));
@@ -423,4 +457,117 @@ TEST(SynthTableRestartTests, Start_InvalidRestarts_RejectedAsInvalidProgram)
 	// A disabled table is not checked.
 	EXPECT_FALSE(rejects(
 		[](TestProgramStorage& storage) { editVoiceTables(storage).gate.restart = TableRestart::voice_gate_on; }));
+}
+
+// Filter tables
+
+TEST(SynthTableRestartTests, EvaluateTick_FilterOnInstanceGate_RestartsWhenInstanceGateReopens)
+{
+	// ARRANGE
+	TestProgramStorage storage;
+	const auto& program = makeFilterProgram(storage, TableRestart::instance_gate_on);
+	Driver driver(program);
+
+	// ACT
+	const auto first_note = driver.cutoffs(2);
+	driver.setGate(false);
+	const auto closed = driver.cutoffs(1);
+	driver.setGate(true);
+	const auto second_note = driver.cutoffs(2);
+
+	// ASSERT
+	EXPECT_THAT(first_note, testing::ElementsAre(1000.0f, 2000.0f));
+	EXPECT_THAT(closed, testing::ElementsAre(3000.0f));
+	EXPECT_THAT(second_note, testing::ElementsAre(1000.0f, 2000.0f));
+}
+
+TEST(SynthTableRestartTests, EvaluateTick_FilterOnInstanceGate_IgnoresVoiceGates)
+{
+	// ARRANGE
+	TestProgramStorage storage;
+	const auto& program = makeFilterProgram(storage, TableRestart::instance_gate_on);
+	Driver driver(program);
+
+	// ACT
+	std::ignore = driver.cutoffs(1);
+	driver.setVoiceGate(false);
+	std::ignore = driver.cutoffs(1);
+	driver.setVoiceGate(true);
+	const auto reopened = driver.cutoffs(1);
+
+	// ASSERT
+	EXPECT_THAT(reopened, testing::ElementsAre(3000.0f));
+}
+
+TEST(SynthTableRestartTests, EvaluateTick_FilterOnAnyVoiceGate_RestartsOnEachVoicesNote)
+{
+	// ARRANGE: two voices, whose notes start at different times.
+	TestProgramStorage storage;
+	const auto& program = makeFilterProgram(storage, TableRestart::any_voice_gate_on, 2);
+	Driver driver(program);
+
+	// ACT
+	const auto start = driver.cutoffs(2);
+	driver.setVoiceGate(false, 1);
+	const auto closed = driver.cutoffs(1);
+	driver.setVoiceGate(true, 1);
+	const auto voice_one = driver.cutoffs(2);
+	driver.setVoiceGate(false, 0);
+	std::ignore = driver.cutoffs(1);
+	driver.setVoiceGate(true, 0);
+	const auto voice_zero = driver.cutoffs(1);
+
+	// ASSERT
+	EXPECT_THAT(start, testing::ElementsAre(1000.0f, 2000.0f));
+	EXPECT_THAT(closed, testing::ElementsAre(3000.0f));
+	EXPECT_THAT(voice_one, testing::ElementsAre(1000.0f, 2000.0f));
+	EXPECT_THAT(voice_zero, testing::ElementsAre(1000.0f));
+}
+
+TEST(SynthTableRestartTests, EvaluateTick_FilterWithoutRestart_KeepsRunning)
+{
+	// ARRANGE
+	TestProgramStorage storage;
+	const auto& program = makeFilterProgram(storage, TableRestart::never);
+	Driver driver(program);
+
+	// ACT
+	std::ignore = driver.cutoffs(1);
+	driver.setGate(false);
+	std::ignore = driver.cutoffs(1);
+	driver.setGate(true);
+	const auto reopened = driver.cutoffs(1);
+
+	// ASSERT
+	EXPECT_THAT(reopened, testing::ElementsAre(3000.0f));
+}
+
+TEST(SynthTableRestartTests, EvaluateTick_FilterOnInstanceGateWithOnsetDelay_StartsAtOnset)
+{
+	// ARRANGE: the onset is the third base tick's first block.
+	TestProgramStorage storage;
+	const auto& restarting = makeFilterProgram(storage, TableRestart::instance_gate_on);
+	Driver delayed(restarting, 0, {}, 3);
+	TestProgramStorage plain_storage;
+	const auto& plain = makeFilterProgram(plain_storage, TableRestart::never);
+	Driver plain_delayed(plain, 0, {}, 3);
+
+	// ACT
+	const auto restarted = delayed.cutoffs(4);
+	const auto running = plain_delayed.cutoffs(4);
+
+	// ASSERT: a table that does not restart runs from the instance's start.
+	EXPECT_THAT(restarted, testing::ElementsAre(1000.0f, 2000.0f, 1000.0f, 2000.0f));
+	EXPECT_THAT(running, testing::ElementsAre(1000.0f, 2000.0f, 3000.0f, 4000.0f));
+}
+
+TEST(SynthTableRestartTests, Start_ValidFilterRestarts_Accepted)
+{
+	for (const TableRestart restart :
+		{TableRestart::never, TableRestart::instance_gate_on, TableRestart::any_voice_gate_on})
+	{
+		TestProgramStorage storage;
+		const auto& program = makeFilterProgram(storage, restart);
+		EXPECT_EQ(startError(program), std::nullopt);
+	}
 }

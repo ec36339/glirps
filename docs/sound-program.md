@@ -138,7 +138,7 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | `enabled` | boolean | none | `false` (the default): the table is ignored and need not be valid, and its parameter keeps its base value. `true`: the table drives its parameter |
 | `loops` | boolean | none | `false`: the last value holds once the last segment ends. `true`: evaluation wraps to `loop_start_subtick` |
 | `loop_start_subtick` | subticks of table time | below the table end; meaningful only when `loops` is true | Where evaluation wraps to |
-| `restart` | `TableRestart` | `never` or `voice_gate_on` for a voice table, only `never` for `VoiceTables::gate` and for a filter table | When table time goes back to 0. See [gate-on edges](#gate-on-edges) |
+| `restart` | `TableRestart` | `never` or `voice_gate_on` for a voice table, only `never` for `VoiceTables::gate`, and `never`, `instance_gate_on` or `any_voice_gate_on` for a filter table | When table time goes back to 0. See [gate-on edges](#gate-on-edges) |
 
 ### `Segment`
 
@@ -195,6 +195,8 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 A *gate-on edge* is a block whose gate is open while it was closed in the block before. A table with a `restart` other than `never` goes back to table time 0 on each edge of the gate it names, and is evaluated at time 0 in the block of the edge itself.
 
 - **A voice's gate** is open while the voice is active, the instance gate is open (held through `synthSetGate`, or before `release_subtick`), the voice's `gate` table is true, and its live `VoiceControl::gate` is true. It is the gate its envelope sees. A voice that becomes active with its gate open has an edge on its first block, where a restart changes nothing. The `gate` table is part of this gate, so it cannot restart itself; it is evaluated before the voice's other tables.
+- **The instance gate**, for a filter table with `instance_gate_on`, is open while the instance gate is open and the onset has passed. An instance with no onset delay has its first edge on its first block, one with an onset delay at the onset. Voice gates do not restart such a table.
+- **Any voice's gate**, for a filter table with `any_voice_gate_on`, has an edge in every block in which at least one voice's gate has one, whether or not that voice goes through the filter. Several voices' edges in one block restart the table once.
 - **No edge without a closed block.** A gate that stays open, such as a legato note, gives no edge.
 - **Before the first edge**, a restarting table runs from its usual time 0, as one that does not restart.
 - **A restart** goes to time 0, not to `loop_start_subtick`. It begins a new pass, so the table's random values draw anew, and the draws of each note are still a function of the seed. A restarting accumulate table (`pitch_slide`, `pulse_width_delta`) also starts again from its base value: 0 cents, or the voice's `pulse_width`. An accumulate table that does not restart keeps its accumulated value.

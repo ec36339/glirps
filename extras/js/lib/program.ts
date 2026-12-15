@@ -17,13 +17,16 @@ export const interpolationModes = ['step', 'linear', 'catmullRom'] as const;
 export type InterpolationMode = (typeof interpolationModes)[number];
 
 /** Every `TableRestart`. */
-export const tableRestarts = ['never', 'gateOn'] as const;
+export const tableRestarts = ['never', 'gateOn', 'instanceGateOn', 'anyVoiceGateOn'] as const;
 /**
  * When a table's time goes back to 0. New in format version 4.
  *
  * - `'never'`: the table runs on, as before.
  * - `'gateOn'`: on every gate-on edge of the table's voice. For voice tables,
- *   apart from `gate`. Filter tables never restart.
+ *   apart from `gate`.
+ * - `'instanceGateOn'`: on every gate-on edge of the sound's gate. For filter
+ *   tables.
+ * - `'anyVoiceGateOn'`: on every gate-on edge of any voice. For filter tables.
  */
 export type TableRestart = (typeof tableRestarts)[number];
 
@@ -341,7 +344,7 @@ export interface VoiceTables {
 	readonly gate?: Table<boolean, 'step'>;
 }
 
-/** The tables of the filter, which count from the start of the sound. */
+/** The tables of the filter, which count from the start of the sound unless they restart. */
 export interface FilterTables {
 	/** Replaces the cutoff, 20 to 20000 Hz. */
 	readonly cutoff?: Table<NumberValue>;
