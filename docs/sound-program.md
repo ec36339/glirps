@@ -11,7 +11,7 @@ A sound program is built from plain aggregates in namespace `glirps`. None has a
 
 | Header | Types |
 | --- | --- |
-| `SoundProgram.hpp` | `SoundProgram`, `Pitch`, `VoiceProgram`, `VoiceTables`, `FilterProgram`, `FilterTables`, `GateProgram` |
+| `SoundProgram.hpp` | `SoundProgram`, `Pitch`, `VoiceProgram`, `VoiceTables`, `FilterProgram`, `FilterTables`, `FilterKeyTracking`, `KeyTrackingSource`, `GateProgram` |
 | `EnvelopeSpec.hpp` | `EnvelopeSpec`, also used by `VoiceControl` for live changes |
 | `Table.hpp` | `Table<Row>`, `Segment`, `ValueRange<Row>`, `TableValue<Row>`, `InterpolationMode`, `AccumulateBounds` |
 | `GritProfile.hpp` | `GritProfile`, `BitDepths`, `SteppingMode` |
@@ -120,6 +120,25 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | `resonance_q` | dimensionless Q | `[0.5, 20]` | Base resonance |
 | `saturation` | normalized | `[0, 1]` | Amount of [filter saturation](chip-instance.md#the-shared-filter) |
 | `tables` | `FilterTables` | see below | Automation of the shared filter. Its time origin is instance time 0 |
+| `key_tracking` | `FilterKeyTracking` | see below | How the cutoff follows the pitch. Off by default |
+
+### `FilterKeyTracking`
+
+Key tracking moves the cutoff with the pitch, as a player computes the cutoff from the note. It is off by default.
+
+| Field | Unit | Range | Meaning |
+| --- | --- | --- | --- |
+| `amount` | octaves of cutoff per octave of pitch | finite. `[-2, 2]` in glirps-js | 1 follows the pitch, 0.5 moves half as far, a negative amount darkens as the pitch rises. 0 is off |
+| `reference_pitch` | `Pitch` | as `SoundProgram::base_pitch` | The pitch at which the cutoff is the program's own. Default C-3 |
+| `source` | `KeyTrackingSource` | `base_pitch` or `voice` | Which pitch the cutoff follows |
+| `voice` | index into `voices` | `[0, voice_count - 1]`; meaningful only when `source` is `voice` | The voice whose pitch the cutoff follows |
+
+Once per effective tick, after the cutoff table and before the [grit stage](#gritprofile), the cutoff becomes `cutoff * 2^(amount * (pitch - reference) / 1200)`, with both pitches in cents. `cutoff` is the `FilterTables::cutoff` value, or `cutoff_hz` without one, and the result is clamped and quantized like any cutoff. The pitch is:
+
+- **`base_pitch`:** `SoundProgram::base_pitch` with the seed's [pitch variation](chip-instance.md#frequency) and the live `ControlParams::pitch_cents`.
+- **`voice`:** the pitch that voice plays in the same tick: the base pitch with its variation, the voice's `arpeggio`, `pitch_slide` and `pitch_offset` tables, and the live pitch of the sound and of the voice. Before the voice starts, its tables have not run, so its base pitch with the live pitch.
+
+A live `ControlParams::cutoff_hz` replaces the tracked cutoff, as it replaces an untracked one.
 
 ### `GateProgram`
 
@@ -221,6 +240,7 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 9. A `grit.bit_depths` entry outside `[1, 24]`.
 10. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
 11. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
+12. A `filter.key_tracking` with a non-finite `amount`, a `source` that is not an enumerator, or a `voice` source outside `[0, voice_count - 1]`.
 
 **Every other range in the tables above is a precondition, not a check.** The library does not validate them, because a consumer's loader validates its authored content once already, and repeating that work on every start would duplicate it. A value outside a stated range still produces a defined result rather than undefined behavior: the emitted parameter block is clamped regardless of what the program held. A consumer that skips validation gets a wrong sound, never a crash.
 
