@@ -18,7 +18,7 @@ function encodeVoice(voice: CheckedVoice): number[] {
 
 function encodeTable(table: CheckedTable): number[] {
 	return [
-		table.target, table.voice, Number(table.loops), table.loopStartSubtick,
+		table.target, table.voice, Number(table.loops), table.loopStartSubtick, table.restart,
 		table.segments.length, table.values.length,
 		...table.segments.flatMap((segment) =>
 			[segment.startSubtick, segment.valueCount, segment.intervalSubticks, segment.mode]),

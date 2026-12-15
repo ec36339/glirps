@@ -6,6 +6,8 @@ import {
 	interpolationModes,
 	ProgramError,
 	steppingModes,
+	tableRestarts,
+	type TableRestart,
 	waveforms,
 	type SoundProgram,
 	type ValidationError,
@@ -112,6 +114,8 @@ export interface CheckedTable {
 	readonly voice: number;
 	readonly loops: boolean;
 	readonly loopStartSubtick: number;
+	/** The C++ `TableRestart`. */
+	readonly restart: number;
 	readonly segments: readonly CheckedSegment[];
 	/** Each value's minimum and maximum, which are equal unless it is random. */
 	readonly values: readonly (readonly [number, number])[];
@@ -366,7 +370,7 @@ class Reader {
 	table(value: unknown, path: string, name: TableName, voice: number): void {
 		if (value === undefined) return;
 		const segmentKeys = [...startNames, 'values', ...intervalNames, 'mode'] as const;
-		const table = this.object(value, path, [...segmentKeys, 'segments', 'loop']);
+		const table = this.object(value, path, [...segmentKeys, 'segments', 'loop', 'restart']);
 		if (!isObject(value)) return;
 		const errorsBefore = this.errors.length;
 		const segments: CheckedSegment[] = [];
@@ -407,6 +411,7 @@ class Reader {
 		}
 
 		const loop = this.loop(table.loop, `${path}.loop`);
+		const restart = this.restart(table.restart, `${path}.restart`, name);
 		// The end is only known if the segments are right.
 		if (this.errors.length > errorsBefore) return;
 		if (loop.loops && loop.startSubtick >= end) {
@@ -419,6 +424,7 @@ class Reader {
 			voice,
 			loops: loop.loops,
 			loopStartSubtick: loop.startSubtick,
+			restart,
 			segments,
 			values,
 		});
@@ -448,6 +454,23 @@ class Reader {
 			this.fail(join(path, name), `must be at least ${shown}, so that each step lasts an effective tick`);
 		}
 		return { startSubtick, valueCount: list.length, intervalSubticks, mode };
+	}
+
+	/**
+	 * Reads when a table restarts, as an index into `tableRestarts`, which
+	 * follow the C++ `TableRestart`. A voice's `gate` table is part of the gate
+	 * whose edge restarts the others, so it cannot restart itself, and a filter
+	 * table has no gate of its own.
+	 */
+	restart(value: unknown, path: string, name: TableName): number {
+		if (value === undefined) return 0;
+		const allowed: readonly TableRestart[] = (filterTableNames as readonly string[]).includes(name)
+			|| name === 'gate' ? ['never'] : ['never', 'gateOn'];
+		if (!(allowed as readonly unknown[]).includes(value)) {
+			this.fail(path, `must be one of ${allowed.join(', ')}`);
+			return 0;
+		}
+		return tableRestarts.indexOf(value as TableRestart);
 	}
 
 	/** `inTicks` is true if the loop's start is given in ticks. */
@@ -561,8 +584,8 @@ export function checkProgram(input: unknown): CheckedProgram {
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
 	if (program.formatVersion !== undefined && program.formatVersion !== 1 && program.formatVersion !== 2
-		&& program.formatVersion !== 3) {
-		reader.fail('formatVersion', 'must be 1, 2, or 3');
+		&& program.formatVersion !== 3 && program.formatVersion !== 4) {
+		reader.fail('formatVersion', 'must be 1, 2, 3, or 4');
 	}
 	const pitch = reader.object(program.basePitch, 'basePitch', ['semitone', 'cents']);
 	const grit = reader.grit(program.grit);

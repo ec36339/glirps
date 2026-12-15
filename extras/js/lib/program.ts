@@ -16,6 +16,17 @@ export const interpolationModes = ['step', 'linear', 'catmullRom'] as const;
 /** How a table segment gets from one value to the next. */
 export type InterpolationMode = (typeof interpolationModes)[number];
 
+/** Every `TableRestart`. */
+export const tableRestarts = ['never', 'gateOn'] as const;
+/**
+ * When a table's time goes back to 0. New in format version 4.
+ *
+ * - `'never'`: the table runs on, as before.
+ * - `'gateOn'`: on every gate-on edge of the table's voice. For voice tables,
+ *   apart from `gate`. Filter tables never restart.
+ */
+export type TableRestart = (typeof tableRestarts)[number];
+
 /** Every `SteppingMode`. */
 export const steppingModes = ['truncate', 'round'] as const;
 /** How the grit stage maps a value onto its steps. */
@@ -33,11 +44,12 @@ export type SteppingMode = (typeof steppingModes)[number];
  */
 export interface SoundProgram {
 	/**
-	 * The version of this format, 1, 2, or 3. Missing means 1. Version 2 adds
-	 * `grit.enableSidAdsrDelayBug`, and version 3 `grit.enableSidSustainNoRise`.
+	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
+	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
+	 * version 4 the `restart` of tables.
 	 * A program of any version is read the same way.
 	 */
-	readonly formatVersion?: 1 | 2 | 3;
+	readonly formatVersion?: 1 | 2 | 3 | 4;
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
 	/**
@@ -255,6 +267,12 @@ export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
  * Before the first segment starts, the parameter keeps its base value, and an
  * accumulating table adds nothing. After the last one ends, its last value
  * stays, unless the table loops.
+ *
+ * `restart` sends the table's time back to 0 on a gate-on edge: a gate that
+ * opens in one effective tick after being closed in the one before. Before the
+ * first such edge, the table runs as without it. A restart goes to time 0, not
+ * to the loop's start, draws random values anew, and starts an accumulating
+ * table again from its base value.
  */
 export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 	| (Segment<V, M> & { readonly segments?: never })
@@ -273,6 +291,11 @@ export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 	 * from 0 to 480000, which must be before the table's end.
 	 */
 	readonly loop?: boolean | Loop;
+	/**
+	 * When the table's time goes back to 0. Default `'never'`. Which values a
+	 * table may take depends on where it is; see `TableRestart`.
+	 */
+	readonly restart?: TableRestart;
 };
 
 /** Where a table repeats from. */
@@ -310,7 +333,11 @@ export interface VoiceTables {
 	readonly pulseWidth?: Table<NumberValue>;
 	/** Replaces the voice's gain, 0 to 1. */
 	readonly gain?: Table<NumberValue>;
-	/** While false, the voice's gate is closed even if the sound's gate is open. */
+	/**
+	 * While false, the voice's gate is closed even if the sound's gate is open.
+	 * As part of the gate whose edge restarts the other tables, it never
+	 * restarts itself: its `restart` can only be `'never'`.
+	 */
 	readonly gate?: Table<boolean, 'step'>;
 }
 

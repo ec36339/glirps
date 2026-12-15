@@ -26,10 +26,10 @@ namespace glirps_js
 	// minimum, minimum, has maximum, maximum.
 	inline constexpr std::uint32_t program_voice_size = 19;
 	// Table: target, voice (0 for a filter table), loops, loop start subtick,
-	// segment count, value count; then per segment: start subtick, value count,
-	// interval in subticks, interpolation mode; then per value: minimum,
-	// maximum.
-	inline constexpr std::uint32_t program_table_header_size = 6;
+	// restart (`glirps::TableRestart`), segment count, value count; then per
+	// segment: start subtick, value count, interval in subticks, interpolation
+	// mode; then per value: minimum, maximum.
+	inline constexpr std::uint32_t program_table_header_size = 7;
 	inline constexpr std::uint32_t program_segment_size = 4;
 	inline constexpr std::uint32_t program_value_size = 2;
 

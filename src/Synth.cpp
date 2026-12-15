@@ -317,16 +317,25 @@ namespace glirps::impl
 		// any other table. An interpolated value that is not finite, which
 		// only values near the float range can produce, is also
 		// `std::nullopt`, so the parameter takes its base value.
+		//
+		// `note` counts the restarts of a restarting table, and is 0 for any
+		// other: it is mixed into the pass a random value is drawn in, so each
+		// restart draws anew.
 		template<typename Row>
 		[[nodiscard]] std::optional<Row> evaluateTable(const Table<Row>& table,
 			ScaledTime time,
 			std::uint32_t multiplier,
-			std::uint64_t table_seed) noexcept
+			std::uint64_t table_seed,
+			std::uint64_t note = 0) noexcept
 		{
 			const std::optional<TablePosition> position = locate(table, time, multiplier);
 			if (!position)
 				return std::nullopt;
 			const Segment& segment = *position->segment;
+			// No table loops 2^32 times, so the passes of two notes never
+			// collide.
+			constexpr std::uint32_t note_pass_shift = 32;
+			const std::uint64_t pass = position->pass ^ (note << note_pass_shift);
 			const auto values = std::span<const TableValue<Row>>(table.values, table.value_count)
 									.subspan(segment.first_value, segment.value_count);
 			const auto value_at = [&](std::size_t i)
@@ -334,7 +343,7 @@ namespace glirps::impl
 				return resolveValue<Row>(values.subspan(i, 1).front(),
 					table_seed,
 					static_cast<std::uint64_t>(segment.first_value) + i,
-					position->pass);
+					pass);
 			};
 			const ScaledTime interval = static_cast<ScaledTime>(segment.interval_subticks) * multiplier;
 			const std::size_t last = values.size() - 1;
@@ -382,6 +391,14 @@ namespace glirps::impl
 			bool active = false;
 			// Scaled instance time of this voice's table time 0.
 			ScaledTime table_origin = 0;
+			// Scaled instance time of the voice's last gate-on edge, the time
+			// 0 of its restarting tables. `table_origin` until the first edge.
+			ScaledTime note_origin = 0;
+			// Gate-on edges seen so far. Mixed into the random draws of the
+			// restarting tables, so each note draws anew.
+			std::uint64_t note_count = 0;
+			// The voice's gate in the previous block, to find gate-on edges.
+			bool was_gated_on = false;
 			Waveform waveform_current = Waveform::pulse;
 			std::int32_t arpeggio_offset = 0;
 			float pitch_slide_accum_cents = 0.0f;
@@ -482,13 +499,23 @@ namespace glirps::impl
 		// interpolated step would change the accumulated sum rather than
 		// smooth it. Assumes a valid `tick_multiplier`, which `start` checks
 		// first.
+		//
+		// A voice table may restart on its voice's gate-on edge, except the
+		// `gate` table, which is part of that gate and would restart itself. A
+		// filter table never restarts.
 		[[nodiscard]] bool hasInvalidTable(const SoundProgram& program) noexcept
 		{
 			const std::uint32_t multiplier = program.grit.tick_multiplier;
 			const FilterTables& filter = program.filter.tables;
-			if (filter.cutoff.enabled && isInvalidTable(filter.cutoff, true, multiplier))
+			const auto invalid_filter_restart = [](TableRestart restart) { return restart != TableRestart::never; };
+			const auto invalid_voice_restart = [](TableRestart restart)
+			{ return restart != TableRestart::never && restart != TableRestart::voice_gate_on; };
+			if (filter.cutoff.enabled
+				&& (isInvalidTable(filter.cutoff, true, multiplier) || invalid_filter_restart(filter.cutoff.restart)))
 				return true;
-			if (filter.resonance.enabled && isInvalidTable(filter.resonance, true, multiplier))
+			if (filter.resonance.enabled
+				&& (isInvalidTable(filter.resonance, true, multiplier)
+					|| invalid_filter_restart(filter.resonance.restart)))
 				return true;
 			for (const VoiceProgram& voice : std::span<const VoiceProgram>(program.voices, program.voice_count))
 			{
@@ -503,6 +530,15 @@ namespace glirps::impl
 					|| (tables.pulse_width.enabled && isInvalidTable(tables.pulse_width, true, multiplier))
 					|| (tables.gain.enabled && isInvalidTable(tables.gain, true, multiplier))
 					|| (tables.gate.enabled && isInvalidTable(tables.gate, false, multiplier)))
+					return true;
+				if ((tables.waveform.enabled && invalid_voice_restart(tables.waveform.restart))
+					|| (tables.arpeggio.enabled && invalid_voice_restart(tables.arpeggio.restart))
+					|| (tables.pitch_slide.enabled && invalid_voice_restart(tables.pitch_slide.restart))
+					|| (tables.pitch_offset.enabled && invalid_voice_restart(tables.pitch_offset.restart))
+					|| (tables.pulse_width_delta.enabled && invalid_voice_restart(tables.pulse_width_delta.restart))
+					|| (tables.pulse_width.enabled && invalid_voice_restart(tables.pulse_width.restart))
+					|| (tables.gain.enabled && invalid_voice_restart(tables.gain.restart))
+					|| (tables.gate.enabled && tables.gate.restart != TableRestart::never))
 					return true;
 			}
 			return false;
@@ -642,9 +678,15 @@ namespace glirps::impl
 		// Where and how one voice's tables are evaluated for one block: its
 		// scaled table time, the multiplier the time is scaled by, and the
 		// instance's table seed and the voice's index for random values.
+		//
+		// `note_time` is the scaled time since the voice's last gate-on edge,
+		// which a restarting table reads instead of `time`, and `note` the
+		// number of that edge.
 		struct VoiceTableClock
 		{
 			ScaledTime time = 0;
+			ScaledTime note_time = 0;
+			std::uint64_t note = 0;
 			std::uint32_t multiplier = 1;
 			std::uint64_t instance_table_seed = 0;
 			std::uint32_t voice_index = 0;
@@ -664,11 +706,13 @@ namespace glirps::impl
 			const VoiceTables& tables = voice.tables;
 			const auto evaluate = [&clock](const auto& table, TableSlot slot)
 			{
+				const bool restarts = table.restart == TableRestart::voice_gate_on;
 				// Voice `v`'s tables seed as voice `v + 1`; the filter's use 0.
 				return evaluateTable(table,
-					clock.time,
+					restarts ? clock.note_time : clock.time,
 					clock.multiplier,
-					tableSeed(clock.instance_table_seed, clock.voice_index + 1, slot));
+					tableSeed(clock.instance_table_seed, clock.voice_index + 1, slot),
+					restarts ? clock.note : 0);
 			};
 			if (tables.waveform.enabled)
 				state.waveform_current = evaluate(tables.waveform, TableSlot::waveform).value_or(voice.waveform);
@@ -702,8 +746,34 @@ namespace glirps::impl
 					= evaluate(tables.pulse_width, TableSlot::pulse_width).value_or(voice.pulse_width);
 			if (tables.gain.enabled)
 				state.gain_current = evaluate(tables.gain, TableSlot::gain).value_or(voice.gain);
-			if (tables.gate.enabled)
-				state.gate_on = evaluate(tables.gate, TableSlot::gate).value_or(true);
+		}
+
+		// Evaluates one voice's `gate` table for one effective tick. It runs
+		// before the voice's other tables, since its value is part of the gate
+		// whose gate-on edge restarts them. It never restarts itself.
+		void
+		advanceVoiceGateTable(VoiceTableState& state, const VoiceProgram& voice, const VoiceTableClock& clock) noexcept
+		{
+			if (voice.tables.gate.enabled)
+				state.gate_on = evaluateTable(voice.tables.gate,
+					clock.time,
+					clock.multiplier,
+					tableSeed(clock.instance_table_seed, clock.voice_index + 1, TableSlot::gate))
+									.value_or(true);
+		}
+
+		// Restarts the voice's restarting tables at a gate-on edge at scaled
+		// time `time`: they count from it, and a restarting accumulate table
+		// starts again from its base value.
+		void restartVoiceTables(VoiceTableState& state, const VoiceProgram& voice, ScaledTime time) noexcept
+		{
+			state.note_origin = time;
+			++state.note_count;
+			if (voice.tables.pitch_slide.enabled && voice.tables.pitch_slide.restart == TableRestart::voice_gate_on)
+				state.pitch_slide_accum_cents = 0.0f;
+			if (voice.tables.pulse_width_delta.enabled
+				&& voice.tables.pulse_width_delta.restart == TableRestart::voice_gate_on)
+				state.pulse_width_current = voice.pulse_width;
 		}
 
 		// Resets `state` to the fresh state a newly-active voice has: every
@@ -1650,25 +1720,39 @@ namespace glirps::impl
 					resetVoiceTableState(state, voice);
 					state.active = true;
 					state.table_origin = activation_time;
+					state.note_origin = activation_time;
 				}
+				const ExternalVoiceControl& external = slot.external_voices.at(v);
+				VoiceTableClock clock{.time = block_time - state.table_origin,
+					.multiplier = multiplier,
+					.instance_table_seed = slot.table_seed,
+					.voice_index = v};
+				if (voice_active)
+					advanceVoiceGateTable(state, voice, clock);
+
+				// The voice's gate-on edge: its gate is open in this block and
+				// was closed in the previous one. A voice that becomes active
+				// with its gate open has one on its first block, where it
+				// changes nothing. Its restarting tables read their time 0 in
+				// this block, the one in which its envelope gates on.
+				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
+				if (gate_on && !state.was_gated_on)
+					restartVoiceTables(state, voice, block_time);
+				state.was_gated_on = gate_on;
+
 				if (voice_active)
 				{
-					advanceVoiceTables(state,
-						voice,
-						VoiceTableClock{.time = block_time - state.table_origin,
-							.multiplier = multiplier,
-							.instance_table_seed = slot.table_seed,
-							.voice_index = v});
+					clock.note_time = block_time - state.note_origin;
+					clock.note = state.note_count;
+					advanceVoiceTables(state, voice, clock);
 				}
 
-				const ExternalVoiceControl& external = slot.external_voices.at(v);
 				const float frequency = assembleVoiceFrequency(program.base_pitch.semitone,
 					slot.pitch_variation_semitones,
 					state.arpeggio_offset,
 					program.base_pitch.cents,
 					state.pitch_slide_accum_cents + slot.external_pitch_cents + state.pitch_offset_cents
 						+ external.pitch_cents);
-				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
 				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);

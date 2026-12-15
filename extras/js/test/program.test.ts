@@ -248,13 +248,14 @@ describe('checkProgram', () => {
 		assert.deepEqual(errorsOf(withTable('gain', 1)), ['voices[0].tables.gain: must be an object']);
 	});
 
-	test('accepts format versions 1, 2, and 3 only', () => {
+	test('accepts format versions 1 to 4 only', () => {
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 1 }), []);
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 2 }), []);
 		assert.deepEqual(errorsOf({ ...held, formatVersion: 3 }), []);
-		for (const bad of [0, 4, 1.5, '2', null]) {
+		assert.deepEqual(errorsOf({ ...held, formatVersion: 4 }), []);
+		for (const bad of [0, 5, 1.5, '2', null]) {
 			assert.deepEqual(errorsOf({ ...held, formatVersion: bad }),
-				['formatVersion: must be 1, 2, or 3'], String(bad));
+				['formatVersion: must be 1, 2, 3, or 4'], String(bad));
 		}
 	});
 
@@ -343,6 +344,7 @@ describe('tables', () => {
 			voice: 1,
 			loops: true,
 			loopStartSubtick: 24,
+			restart: 0,
 			segments: [
 				{ startSubtick: 0, valueCount: 1, intervalSubticks: 16, mode: 0 },
 				{ startSubtick: 32, valueCount: 2, intervalSubticks: 16, mode: 0 },
@@ -437,6 +439,25 @@ describe('tables', () => {
 		for (const bad of [{ fromSubtick: -1 }, { fromSubtick: 0.5 }, 1, null, 'yes']) {
 			assert.notDeepEqual(looped(bad), [], JSON.stringify(bad));
 		}
+	});
+
+	test('restart on the gate their place allows', () => {
+		const restartOf = (program: unknown) => checkProgram(program).tables.map((table) => table.restart);
+		const filterTable = (restart: unknown) =>
+			({ gate: 'held', voices: [{}], filter: { tables: { cutoff: { values: [1000], restart } } } });
+		assert.deepEqual(restartOf(withTable('gain', { values: [1] })), [0]);
+		assert.deepEqual(restartOf(withTable('gain', { values: [1], restart: 'never' })), [0]);
+		assert.deepEqual(restartOf(withTable('gain', { values: [1], restart: 'gateOn' })), [1]);
+		assert.deepEqual(restartOf(filterTable('never')), [0]);
+		for (const bad of ['instanceGateOn', 'always', true, null]) {
+			assert.deepEqual(errorsOf(withTable('gain', { values: [1], restart: bad })),
+				['voices[0].tables.gain.restart: must be one of never, gateOn'], String(bad));
+		}
+		assert.deepEqual(errorsOf(filterTable('gateOn')),
+			['filter.tables.cutoff.restart: must be one of never']);
+		assert.deepEqual(errorsOf(withTable('gate', { values: [true], restart: 'never' })), []);
+		assert.deepEqual(errorsOf(withTable('gate', { values: [true], restart: 'gateOn' })),
+			['voices[0].tables.gate.restart: must be one of never']);
 	});
 
 	test('cannot both set and accumulate the pulse width', () => {
