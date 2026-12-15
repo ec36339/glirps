@@ -201,6 +201,215 @@ TEST(SynthSegmentTableTests, EvaluateTick_CatmullRomEdge_RepeatsSegmentEnd)
 	EXPECT_THAT(gains, testing::Pointwise(testing::FloatNear(tolerance), std::vector<float>{0.0f, 0.4f}));
 }
 
+TEST(SynthSegmentTableTests, EvaluateTick_ExponentialSegment_MovesInEqualRatios)
+{
+	// ARRANGE: from 1/16 to 1 over four base ticks, so each tick doubles.
+	TestProgramStorage storage;
+	const auto& program = makeProgram(storage);
+	editVoiceTables(storage).gain = makeGainSegment(storage,
+		{makeFixed(0.0625f), makeFixed(1.0f)},
+		4 * base_tick,
+		InterpolationMode::exponential);
+	editVoiceTables(storage).gain.enabled = true;
+
+	// ACT
+	const auto gains = run(program, 6, readGain);
+
+	// ASSERT: the midpoint is the geometric mean of the ends, and the end
+	// value is exact and holds.
+	ASSERT_EQ(gains.size(), 6U);
+	EXPECT_THAT(gains,
+		testing::Pointwise(testing::FloatNear(tolerance),
+			std::vector<float>{0.0625f, 0.125f, 0.25f, 0.5f, 1.0f, 1.0f}));
+	EXPECT_NEAR(gains.at(2), std::sqrt(gains.at(0) * gains.at(4)), tolerance);
+	EXPECT_EQ(gains.at(4), 1.0f);
+}
+
+TEST(SynthSegmentTableTests, EvaluateTick_ExponentialCutoff_FallsEvenlyInOctaves)
+{
+	// ARRANGE: a cutoff closing from 5000 Hz to 500 Hz over two base ticks.
+	TestProgramStorage storage;
+	auto& program = makeProgram(storage);
+	program.filter.tables.cutoff = makeSegmentTable<float>(storage,
+		{Segment{.start_subtick = 0,
+			.first_value = 0,
+			.value_count = 2,
+			.interval_subticks = 2 * base_tick,
+			.interpolation_mode = InterpolationMode::exponential}},
+		{makeFixed(5000.0f), makeFixed(500.0f)});
+	program.filter.tables.cutoff.enabled = true;
+
+	// ACT
+	const auto cutoffs = run(program, 3, [](const glirps::ParameterBlock& block) { return block.cutoff_hz; });
+
+	// ASSERT: the midpoint is the geometric mean, sqrt(5000 * 500).
+	ASSERT_EQ(cutoffs.size(), 3U);
+	EXPECT_FLOAT_EQ(cutoffs.at(0), 5000.0f);
+	EXPECT_NEAR(cutoffs.at(1), std::sqrt(5000.0f * 500.0f), 1.0e-2f);
+	EXPECT_FLOAT_EQ(cutoffs.at(2), 500.0f);
+}
+
+TEST(SynthSegmentTableTests, EvaluateTick_ExponentialSegment_RisesAndFallsInOneSegment)
+{
+	// ARRANGE: three values, so the second pair falls after the first rises.
+	TestProgramStorage storage;
+	const auto& program = makeProgram(storage);
+	editVoiceTables(storage).gain = makeGainSegment(storage,
+		{makeFixed(0.25f), makeFixed(1.0f), makeFixed(0.25f)},
+		2 * base_tick,
+		InterpolationMode::exponential);
+	editVoiceTables(storage).gain.enabled = true;
+
+	// ACT
+	const auto gains = run(program, 5, readGain);
+
+	// ASSERT
+	ASSERT_EQ(gains.size(), 5U);
+	EXPECT_THAT(gains,
+		testing::Pointwise(testing::FloatNear(tolerance), std::vector<float>{0.25f, 0.5f, 1.0f, 0.5f, 0.25f}));
+}
+
+TEST(SynthSegmentTableTests, Start_ExponentialOnAllowedTables_Accepted)
+{
+	// ARRANGE: one exponential table at a time, on each table that allows it.
+	const std::vector<std::function<void(TestProgramStorage&)>> cases{
+		[](TestProgramStorage& case_storage)
+		{
+			editVoiceTables(case_storage).gain = makeGainSegment(case_storage,
+				{makeFixed(0.001f), makeFixed(1.0f)},
+				base_tick,
+				InterpolationMode::exponential);
+			editVoiceTables(case_storage).gain.enabled = true;
+		},
+		[](TestProgramStorage& case_storage)
+		{
+			editVoiceTables(case_storage).pulse_width = makeGainSegment(case_storage,
+				{makeFixed(0.1f), ValueRange<float>{.min = 0.4f, .max = 0.9f}},
+				base_tick,
+				InterpolationMode::exponential);
+			editVoiceTables(case_storage).pulse_width.enabled = true;
+		},
+		[](TestProgramStorage& case_storage)
+		{
+			case_storage.program.filter.tables.cutoff = makeGainSegment(case_storage,
+				{makeFixed(20.0f), makeFixed(20000.0f)},
+				base_tick,
+				InterpolationMode::exponential);
+			case_storage.program.filter.tables.cutoff.enabled = true;
+		},
+		[](TestProgramStorage& case_storage)
+		{
+			case_storage.program.filter.tables.resonance = makeGainSegment(case_storage,
+				{makeFixed(0.5f), makeFixed(20.0f)},
+				base_tick,
+				InterpolationMode::exponential);
+			case_storage.program.filter.tables.resonance.enabled = true;
+		},
+	};
+
+	// ACT
+	std::vector<std::optional<glirps::StartError>> errors;
+	for (const auto& make_table : cases)
+	{
+		TestProgramStorage storage;
+		const auto& program = makeProgram(storage);
+		make_table(storage);
+		errors.push_back(startError(program));
+	}
+
+	// ASSERT
+	ASSERT_EQ(errors.size(), cases.size());
+	EXPECT_THAT(errors, testing::Each(testing::Eq(std::nullopt)));
+}
+
+TEST(SynthSegmentTableTests, Start_InvalidExponentialSegments_RejectedAsInvalidProgram)
+{
+	// ARRANGE: a value at or below zero, fixed or as the lower bound of a
+	// random one, and exponential on tables that do not allow it.
+	const auto exponential_gain = [](std::vector<ValueRange<float>> values)
+	{
+		return [values = std::move(values)](TestProgramStorage& case_storage)
+		{
+			editVoiceTables(case_storage).gain
+				= makeGainSegment(case_storage, values, base_tick, InterpolationMode::exponential);
+			editVoiceTables(case_storage).gain.enabled = true;
+		};
+	};
+	const std::vector<std::function<void(TestProgramStorage&)>> cases{
+		exponential_gain({makeFixed(1.0f), makeFixed(0.0f)}),
+		exponential_gain({makeFixed(0.0f)}),
+		exponential_gain({makeFixed(0.5f), ValueRange<float>{.min = 0.0f, .max = 1.0f}}),
+		exponential_gain({makeFixed(-0.5f), makeFixed(-0.25f)}),
+		exponential_gain({makeFixed(-0.5f), makeFixed(0.5f)}),
+		[](TestProgramStorage& case_storage)
+		{
+			editVoiceTables(case_storage).pitch_offset = makeGainSegment(case_storage,
+				{makeFixed(1.0f), makeFixed(2.0f)},
+				base_tick,
+				InterpolationMode::exponential);
+			editVoiceTables(case_storage).pitch_offset.enabled = true;
+		},
+		[](TestProgramStorage& case_storage)
+		{
+			editVoiceTables(case_storage).pitch_slide = makeGainSegment(case_storage,
+				{makeFixed(1.0f), makeFixed(2.0f)},
+				base_tick,
+				InterpolationMode::exponential);
+			editVoiceTables(case_storage).pitch_slide.enabled = true;
+		},
+		[](TestProgramStorage& case_storage)
+		{
+			editVoiceTables(case_storage).arpeggio = makeSegmentTable<std::int32_t>(case_storage,
+				{Segment{.start_subtick = 0,
+					.first_value = 0,
+					.value_count = 2,
+					.interval_subticks = base_tick,
+					.interpolation_mode = InterpolationMode::exponential}},
+				{ValueRange<std::int32_t>{.min = 1, .max = 1}, ValueRange<std::int32_t>{.min = 2, .max = 2}});
+			editVoiceTables(case_storage).arpeggio.enabled = true;
+		},
+	};
+
+	// ACT
+	std::vector<std::optional<glirps::StartError>> errors;
+	for (const auto& make_malformed : cases)
+	{
+		TestProgramStorage storage;
+		const auto& program = makeProgram(storage);
+		make_malformed(storage);
+		errors.push_back(startError(program));
+	}
+
+	// ASSERT
+	ASSERT_EQ(errors.size(), cases.size());
+	EXPECT_THAT(errors, testing::Each(testing::Optional(glirps::StartError::invalid_program)));
+}
+
+TEST(SynthSegmentTableTests, Start_ZeroInOtherSegment_DoesNotRejectExponential)
+{
+	// ARRANGE: a step segment at 0, then an exponential one above zero. The
+	// sign check reads only the exponential segment's own values.
+	TestProgramStorage storage;
+	const auto& program = makeProgram(storage);
+	editVoiceTables(storage).gain = makeSegmentTable<float>(storage,
+		{Segment{.start_subtick = 0, .first_value = 0, .value_count = 1, .interval_subticks = base_tick},
+			Segment{.start_subtick = base_tick,
+				.first_value = 1,
+				.value_count = 2,
+				.interval_subticks = base_tick,
+				.interpolation_mode = InterpolationMode::exponential}},
+		{makeFixed(0.0f), makeFixed(0.25f), makeFixed(1.0f)});
+	editVoiceTables(storage).gain.enabled = true;
+
+	// ACT
+	const auto error = startError(program);
+	const auto gains = run(program, 4, readGain);
+
+	// ASSERT
+	EXPECT_EQ(error, std::nullopt);
+	EXPECT_THAT(gains, testing::Pointwise(testing::FloatNear(tolerance), std::vector<float>{0.0f, 0.25f, 1.0f, 1.0f}));
+}
+
 // Time model
 
 TEST(SynthSegmentTableTests, EvaluateTick_NonPowerOfTwoMultiplier_ExactBlockTimes)
@@ -363,6 +572,27 @@ TEST(SynthSegmentTableTests, EvaluateTick_RandomNeighbours_ShareDraw)
 	// the end value holds without a redraw.
 	ASSERT_EQ(gains.size(), 6U);
 	EXPECT_NEAR(gains.at(2), (gains.at(0) + gains.at(4)) * 0.5f, tolerance);
+	EXPECT_EQ(gains.at(4), gains.at(5));
+}
+
+TEST(SynthSegmentTableTests, EvaluateTick_RandomExponentialEnds_CurveThroughDraws)
+{
+	// ARRANGE: an exponential segment between two random values.
+	TestProgramStorage storage;
+	const auto& program = makeProgram(storage);
+	editVoiceTables(storage).gain = makeGainSegment(storage,
+		{ValueRange<float>{.min = 0.05f, .max = 1.0f}, ValueRange<float>{.min = 0.05f, .max = 1.0f}},
+		4 * base_tick,
+		InterpolationMode::exponential);
+	editVoiceTables(storage).gain.enabled = true;
+
+	// ACT
+	const auto gains = runSeeded(program, 6, 99, readGain);
+
+	// ASSERT: the draws come first, and the curve runs through them.
+	ASSERT_EQ(gains.size(), 6U);
+	EXPECT_NE(gains.at(0), gains.at(4));
+	EXPECT_NEAR(gains.at(2), std::sqrt(gains.at(0) * gains.at(4)), tolerance);
 	EXPECT_EQ(gains.at(4), gains.at(5));
 }
 
