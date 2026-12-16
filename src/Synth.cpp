@@ -443,6 +443,18 @@ namespace glirps::impl
 			bool instance_was_gated_on = false;
 		};
 
+		// The clock that a filter table or LFO with `restart` counts on, or
+		// null for one that never restarts.
+		[[nodiscard]] const FilterNoteClock* filterNoteClock(const FilterTableState& state,
+			TableRestart restart) noexcept
+		{
+			if (restart == TableRestart::instance_gate_on)
+				return &state.instance_note;
+			if (restart == TableRestart::any_voice_gate_on)
+				return &state.voice_note;
+			return nullptr;
+		}
+
 		// The interpolation modes a table allows: `step` only, also `linear`
 		// and `catmull_rom`, or every mode.
 		enum class AllowedInterpolation : std::uint8_t
@@ -614,19 +626,30 @@ namespace glirps::impl
 		// Returns true when an enabled LFO of `program` has a shape that is not
 		// an `LfoShape` enumerator, a rate that is not positive and finite, a
 		// phase outside `[0, 1)`, or a depth that is not finite, or for the
-		// gain outside `[0, 1]`, which `start` rejects with
+		// gain outside `[0, 1]`, or a restart its target has no gate-on edge
+		// for, as for a table of the same target, which `start` rejects with
 		// `StartError::invalid_program`.
 		[[nodiscard]] bool hasInvalidLfo(const SoundProgram& program) noexcept
 		{
 			constexpr float unbounded = std::numeric_limits<float>::max();
-			if (!isValidLfo(program.filter.lfos.cutoff, -unbounded, unbounded))
+			const Lfo& cutoff = program.filter.lfos.cutoff;
+			if (!isValidLfo(cutoff, -unbounded, unbounded)
+				|| (cutoff.enabled && cutoff.restart != TableRestart::never
+					&& cutoff.restart != TableRestart::instance_gate_on
+					&& cutoff.restart != TableRestart::any_voice_gate_on))
 				return true;
+			const auto valid_voice_lfo = [](const Lfo& lfo, float depth_floor, float depth_ceiling)
+			{
+				return isValidLfo(lfo, depth_floor, depth_ceiling)
+					&& (!lfo.enabled || lfo.restart == TableRestart::never
+						|| lfo.restart == TableRestart::voice_gate_on);
+			};
 			return !std::ranges::all_of(std::span<const VoiceProgram>(program.voices, program.voice_count),
-				[](const VoiceProgram& voice)
+				[&valid_voice_lfo](const VoiceProgram& voice)
 				{
-					return isValidLfo(voice.lfos.pitch_offset, -unbounded, unbounded)
-						&& isValidLfo(voice.lfos.pulse_width, -unbounded, unbounded)
-						&& isValidLfo(voice.lfos.gain, gain_floor, gain_authored_ceiling);
+					return valid_voice_lfo(voice.lfos.pitch_offset, -unbounded, unbounded)
+						&& valid_voice_lfo(voice.lfos.pulse_width, -unbounded, unbounded)
+						&& valid_voice_lfo(voice.lfos.gain, gain_floor, gain_authored_ceiling);
 				});
 		}
 
@@ -765,11 +788,7 @@ namespace glirps::impl
 		{
 			const auto evaluate = [&](const Table<float>& table, TableSlot slot)
 			{
-				const FilterNoteClock* note = nullptr;
-				if (table.restart == TableRestart::instance_gate_on)
-					note = &filter_state.instance_note;
-				else if (table.restart == TableRestart::any_voice_gate_on)
-					note = &filter_state.voice_note;
+				const FilterNoteClock* note = filterNoteClock(filter_state, table.restart);
 				return evaluateTable(table,
 					note != nullptr ? note->tableTime(time) : time + table_offset,
 					multiplier,
@@ -1810,9 +1829,15 @@ namespace glirps::impl
 					clock.note_time = block_time - state.note_origin + state.note_offset;
 					clock.note = state.note_count;
 					advanceVoiceTables(state, voice, clock);
-					// The LFOs count from the voice's start, as its tables
-					// do.
-					lfo_values = evaluateVoiceLfos(voice.lfos, clock.time, multiplier, slot.table_seed, v);
+					// The LFOs count from the voice's start, or its last
+					// gate-on edge, as its tables do.
+					lfo_values = evaluateVoiceLfos(voice.lfos,
+						VoiceLfoClock{.time = clock.time,
+							.note_time = clock.note_time,
+							.note = clock.note,
+							.multiplier = multiplier},
+						slot.table_seed,
+						v);
 				}
 
 				const float voice_pitch_cents = slot.voice_pitch_glides.at(v).advance(external.pitch_cents,
@@ -1877,13 +1902,17 @@ namespace glirps::impl
 			// gates each. A live cutoff replaces the tracked one.
 			slot.applyFilterOverrides(block);
 			// The cutoff LFO applies on top of an override too: the override
-			// moves the center it wobbles around.
-			if (program.filter.lfos.cutoff.enabled)
+			// moves the center it wobbles around. It counts as the filter's
+			// tables do, from the instance's start or the last gate-on edge it
+			// restarts on.
+			if (const Lfo& cutoff_lfo = program.filter.lfos.cutoff; cutoff_lfo.enabled)
 			{
-				const LfoSample sample = evaluateLfo(program.filter.lfos.cutoff,
-					block_time,
+				const FilterNoteClock* note = filterNoteClock(filter_state, cutoff_lfo.restart);
+				const LfoSample sample = evaluateLfo(cutoff_lfo,
+					note != nullptr ? note->tableTime(block_time) : block_time + table_offset,
 					multiplier,
-					lfoSeed(slot.table_seed, 0, LfoSlot::cutoff));
+					lfoSeed(slot.table_seed, 0, LfoSlot::cutoff),
+					note != nullptr ? note->count : 0);
 				block.cutoff_hz = clampToRange(block.cutoff_hz * std::exp2(sample.depth * sample.value),
 					cutoff_hz_floor,
 					cutoff_ceiling);

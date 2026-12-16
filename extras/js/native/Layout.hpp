@@ -11,8 +11,8 @@
 namespace glirps_js
 {
 	// LFO: enabled, shape, rate in hertz, depth, phase, delay in subticks,
-	// fade-in in subticks.
-	inline constexpr std::uint32_t program_lfo_size = 7;
+	// fade-in in subticks, restart (`glirps::TableRestart`).
+	inline constexpr std::uint32_t program_lfo_size = 8;
 
 	// A sound program arrives as a flat array of numbers: the header, the scale
 	// degrees, one record per voice, the number of tables, and each table.

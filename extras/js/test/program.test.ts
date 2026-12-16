@@ -34,7 +34,7 @@ const withVoice = (fields: object, grit: object = {}) => ({ gate: 'held', grit, 
 const withTable = (name: string, table: unknown, grit: object = {}) => withVoice({ tables: { [name]: table } }, grit);
 const withFilterTable = (name: string, table: unknown) => ({ ...held, filter: { tables: { [name]: table } } });
 const withLfo = (name: string, lfo: unknown) => withVoice({ lfos: { [name]: lfo } });
-const noLfo = { enabled: false, shape: 0, hz: 1, depth: 0, phase: 0, delaySubticks: 0, fadeInSubticks: 0 };
+const noLfo = { enabled: false, shape: 0, hz: 1, depth: 0, phase: 0, delaySubticks: 0, fadeInSubticks: 0, restart: 0 };
 
 describe('checkProgram', () => {
 	test('fills in every default', () => {
@@ -671,13 +671,31 @@ describe('tables', () => {
 
 describe('LFOs', () => {
 	test('are encoded with every field, and with indices for shapes', () => {
-		const lfo = { shape: 'saw', hz: 6.8, depth: -0.5, phase: 0.25, delaySubticks: 112, fadeInSubticks: 96 };
+		const lfo = {
+			shape: 'saw', hz: 6.8, depth: -0.5, phase: 0.25, delaySubticks: 112, fadeInSubticks: 96, restart: 'gateOn',
+		};
 		const checked = checkProgram({ ...withLfo('pitchOffset', lfo), filter: { lfos: { cutoff: { hz: 2, depth: 3 } } } });
-		assert.deepEqual(checked.voices[0]?.pitchOffsetLfo,
-			{ enabled: true, shape: 3, hz: 6.8, depth: -0.5, phase: 0.25, delaySubticks: 112, fadeInSubticks: 96 });
+		assert.deepEqual(checked.voices[0]?.pitchOffsetLfo, {
+			enabled: true, shape: 3, hz: 6.8, depth: -0.5, phase: 0.25, delaySubticks: 112, fadeInSubticks: 96, restart: 1,
+		});
 		assert.deepEqual(checked.voices[0]?.pulseWidthLfo, noLfo);
 		assert.deepEqual(checked.filter.cutoffLfo,
-			{ enabled: true, shape: 0, hz: 2, depth: 3, phase: 0, delaySubticks: 0, fadeInSubticks: 0 });
+			{ enabled: true, shape: 0, hz: 2, depth: 3, phase: 0, delaySubticks: 0, fadeInSubticks: 0, restart: 0 });
+	});
+
+	test('restart on the gates of their parameter\'s tables', () => {
+		const voiceRestart = (restart: unknown) => withLfo('gain', { hz: 1, depth: 1, restart });
+		const cutoffRestart = (restart: unknown) => ({ ...held, filter: { lfos: { cutoff: { hz: 1, depth: 1, restart } } } });
+		assert.equal(checkProgram(voiceRestart('never')).voices[0]?.gainLfo.restart, 0);
+		assert.equal(checkProgram(voiceRestart('gateOn')).voices[0]?.gainLfo.restart, 1);
+		assert.equal(checkProgram(cutoffRestart('instanceGateOn')).filter.cutoffLfo.restart, 2);
+		assert.equal(checkProgram(cutoffRestart('anyVoiceGateOn')).filter.cutoffLfo.restart, 3);
+		for (const bad of ['instanceGateOn', 'anyVoiceGateOn', 'always', true, null]) {
+			assert.deepEqual(errorsOf(voiceRestart(bad)),
+				['voices[0].lfos.gain.restart: must be one of never, gateOn'], String(bad));
+		}
+		assert.deepEqual(errorsOf(cutoffRestart('gateOn')),
+			['filter.lfos.cutoff.restart: must be one of never, instanceGateOn, anyVoiceGateOn']);
 	});
 
 	test('take each shape', () => {

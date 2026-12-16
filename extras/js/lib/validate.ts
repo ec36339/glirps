@@ -90,11 +90,16 @@ export interface CheckedLfo {
 	readonly phase: number;
 	readonly delaySubticks: number;
 	readonly fadeInSubticks: number;
+	/** Index into `tableRestarts`. */
+	readonly restart: number;
 }
 
 /** The engine's LFO when there is none. */
 const noLfo: CheckedLfo = Object.freeze(
-	{ enabled: false, shape: 0, hz: 1, depth: 0, phase: 0, delaySubticks: 0, fadeInSubticks: 0 });
+	{ enabled: false, shape: 0, hz: 1, depth: 0, phase: 0, delaySubticks: 0, fadeInSubticks: 0, restart: 0 });
+
+/** The restarts a voice's LFO allows: on its voice's gate, as its tables. */
+const voiceLfoRestarts: readonly TableRestart[] = ['never', 'gateOn'];
 
 /** @internal */
 export interface CheckedVoice {
@@ -421,18 +426,23 @@ class Reader {
 			saturation: this.number(filter.saturation, 'filter.saturation', defaults.filter.saturation,
 				limits.saturation),
 			keyTracking: this.keyTracking(filter.keyTracking, voiceCount),
-			cutoffLfo: this.lfo(lfos.cutoff, 'filter.lfos.cutoff', limits.lfoCutoffOctaves),
+			cutoffLfo: this.lfo(lfos.cutoff, 'filter.lfos.cutoff', limits.lfoCutoffOctaves,
+				['never', 'instanceGateOn', 'anyVoiceGateOn']),
 		};
 	}
 
-	/** An LFO, if there is one, with `depth` within `depthRange`. */
-	lfo(value: unknown, path: string, depthRange: ValueRange): CheckedLfo {
+	/**
+	 * An LFO, if there is one, with `depth` within `depthRange` and a `restart`
+	 * of `restarts`, those of the tables of its target.
+	 */
+	lfo(value: unknown, path: string, depthRange: ValueRange, restarts: readonly TableRestart[]): CheckedLfo {
 		if (value === undefined) return noLfo;
 		if (!isObject(value)) {
 			this.fail(path, 'must be an object');
 			return noLfo;
 		}
-		const lfo = this.object(value, path, ['shape', 'hz', 'depth', 'phase', 'delaySubticks', 'fadeInSubticks']);
+		const lfo = this.object(value, path,
+			['shape', 'hz', 'depth', 'phase', 'delaySubticks', 'fadeInSubticks', 'restart']);
 		const required = (name: 'hz' | 'depth', range: ValueRange) => {
 			if (lfo[name] !== undefined) return this.number(lfo[name], `${path}.${name}`, 0, range);
 			this.fail(`${path}.${name}`, 'is required');
@@ -455,6 +465,7 @@ class Reader {
 			phase,
 			delaySubticks: this.integer(lfo.delaySubticks, `${path}.delaySubticks`, 0, limits.subtick),
 			fadeInSubticks: this.integer(lfo.fadeInSubticks, `${path}.fadeInSubticks`, 0, limits.subtick),
+			restart: this.restartOf(lfo.restart, `${path}.restart`, restarts),
 		};
 	}
 
@@ -654,10 +665,14 @@ class Reader {
 	 * whose edge restarts the others, so it cannot restart itself.
 	 */
 	restart(value: unknown, path: string, name: TableName): number {
-		if (value === undefined) return 0;
-		const allowed: readonly TableRestart[] = (filterTableNames as readonly string[]).includes(name)
+		return this.restartOf(value, path, (filterTableNames as readonly string[]).includes(name)
 			? ['never', 'instanceGateOn', 'anyVoiceGateOn']
-			: name === 'gate' ? ['never'] : ['never', 'gateOn'];
+			: name === 'gate' ? ['never'] : voiceLfoRestarts);
+	}
+
+	/** Reads a restart of `allowed`, as an index into `tableRestarts`. */
+	restartOf(value: unknown, path: string, allowed: readonly TableRestart[]): number {
+		if (value === undefined) return 0;
 		if (!(allowed as readonly unknown[]).includes(value)) {
 			this.fail(path, `must be one of ${allowed.join(', ')}`);
 			return 0;
@@ -757,9 +772,11 @@ class Reader {
 				tables['pitchSlide'] !== undefined, 'pitchSlide', { min: -Number.MAX_VALUE, max: Number.MAX_VALUE }),
 			pulseWidthDeltaBounds: this.bounds(tables['pulseWidthDeltaBounds'], `${tablesPath}.pulseWidthDeltaBounds`,
 				tables['pulseWidthDelta'] !== undefined, 'pulseWidthDelta', limits.pulseWidth),
-			pitchOffsetLfo: this.lfo(lfos.pitchOffset, `${lfosPath}.pitchOffset`, limits.pitchOffset),
-			pulseWidthLfo: this.lfo(lfos.pulseWidth, `${lfosPath}.pulseWidth`, limits.pulseWidthDelta),
-			gainLfo: this.lfo(lfos.gain, `${lfosPath}.gain`, limits.voiceGain),
+			pitchOffsetLfo: this.lfo(lfos.pitchOffset, `${lfosPath}.pitchOffset`, limits.pitchOffset,
+				voiceLfoRestarts),
+			pulseWidthLfo: this.lfo(lfos.pulseWidth, `${lfosPath}.pulseWidth`, limits.pulseWidthDelta,
+				voiceLfoRestarts),
+			gainLfo: this.lfo(lfos.gain, `${lfosPath}.gain`, limits.voiceGain, voiceLfoRestarts),
 			pitchGlideSeconds: this.number(voice.pitchGlideSeconds, `${path}.pitchGlideSeconds`,
 				defaults.voice.pitchGlideSeconds, limits.pitchGlideSeconds),
 		};

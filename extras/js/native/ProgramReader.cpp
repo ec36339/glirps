@@ -271,6 +271,8 @@ namespace glirps_js
 			lfo.phase = reader.real();
 			lfo.delay_subticks = reader.integer<std::uint32_t>();
 			lfo.fade_in_subticks = reader.integer<std::uint32_t>();
+			// `glirps::synthStart` checks that the LFO may restart so.
+			lfo.restart = reader.choice(glirps::TableRestart::any_voice_gate_on);
 		}
 
 		void readVoice(Reader& reader, glirps::VoiceProgram& voice, std::uint32_t voice_count)
