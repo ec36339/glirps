@@ -218,3 +218,24 @@ TEST(GlirpsOscillatorTests, ZeroFrequency_HoldsPhaseAndNoise)
 		advanced = oscillator.advance() > 0 || advanced;
 	EXPECT_TRUE(advanced);
 }
+
+TEST(GlirpsOscillatorTests, SetPhase_FractionOfCycle_SetsPhase)
+{
+	// ARRANGE
+	glirps::impl::Oscillator oscillator(48000);
+
+	// ACT and ASSERT: the sawtooth is 2 * phase - 1.
+	oscillator.setPhase(0.25f);
+	EXPECT_FLOAT_EQ(oscillator.sawtooth(), -0.5f);
+	oscillator.setPhase(0.75f);
+	EXPECT_FLOAT_EQ(oscillator.sawtooth(), 0.5f);
+	// A whole cycle wraps to 0, and the range is clamped.
+	oscillator.setPhase(1.0f);
+	EXPECT_FLOAT_EQ(oscillator.sawtooth(), -1.0f);
+	oscillator.setPhase(-0.5f);
+	EXPECT_FLOAT_EQ(oscillator.sawtooth(), -1.0f);
+	oscillator.setPhase(2.0f);
+	EXPECT_FLOAT_EQ(oscillator.sawtooth(), -1.0f);
+	oscillator.setPhase(std::numeric_limits<float>::quiet_NaN());
+	EXPECT_FLOAT_EQ(oscillator.sawtooth(), -1.0f);
+}

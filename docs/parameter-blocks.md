@@ -28,6 +28,7 @@ As a result:
 | Voice ring modulation | none | on or off | On: the voice is ring-modulated against the source voice that the block renderer has for it. Off: not, and the source stays. A voice with no source is not modulated either way. A block the consumer builds starts out on |
 | Voice hard sync | none | on or off | On: the voice is hard-synced to the source voice that the block renderer has for it. Off: not, and the source stays. A voice with no source is not synced either way. A block the consumer builds starts out on |
 | Voice filter bypass | none | on or off | On: the voice [bypasses the shared filter](chip-instance.md#filter-routing). Off: it goes through it. A block the consumer builds starts out off |
+| Voice phase restart | none | on or off, and a start phase from 0 to 1 | On: a block that opens the voice's gate after it was closed first sets the oscillator's phase to `start_phase`, a fraction of a cycle. See [oscillator phase](chip-instance.md#oscillator-phase). Off: the phase runs on. A block the consumer builds starts out off |
 
 The ranges are what the library guarantees for every block it emits. For a block the consumer builds itself, for the block renderer or `synthApplyBlock`, they are preconditions: applying a block does not clamp, and a voice count above 4 reads past the voice array.
 

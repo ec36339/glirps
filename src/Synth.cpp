@@ -326,16 +326,25 @@ namespace glirps::impl
 		// any other table. An interpolated value that is not finite, which
 		// only values near the float range can produce, is also
 		// `std::nullopt`, so the parameter takes its base value.
+		//
+		// `note` counts the restarts of a restarting table, and is 0 for any
+		// other: it is mixed into the pass a random value is drawn in, so each
+		// restart draws anew.
 		template<typename Row>
 		[[nodiscard]] std::optional<Row> evaluateTable(const Table<Row>& table,
 			ScaledTime time,
 			std::uint32_t multiplier,
-			std::uint64_t table_seed) noexcept
+			std::uint64_t table_seed,
+			std::uint64_t note = 0) noexcept
 		{
 			const std::optional<TablePosition> position = locate(table, time, multiplier);
 			if (!position)
 				return std::nullopt;
 			const Segment& segment = *position->segment;
+			// No table loops 2^32 times, so the passes of two notes never
+			// collide.
+			constexpr std::uint32_t note_pass_shift = 32;
+			const std::uint64_t pass = position->pass ^ (note << note_pass_shift);
 			const auto values = std::span<const TableValue<Row>>(table.values, table.value_count)
 									.subspan(segment.first_value, segment.value_count);
 			const auto value_at = [&](std::size_t i)
@@ -343,7 +352,7 @@ namespace glirps::impl
 				return resolveValue<Row>(values.subspan(i, 1).front(),
 					table_seed,
 					static_cast<std::uint64_t>(segment.first_value) + i,
-					position->pass);
+					pass);
 			};
 			const ScaledTime interval = static_cast<ScaledTime>(segment.interval_subticks) * multiplier;
 			const std::size_t last = values.size() - 1;
@@ -395,6 +404,17 @@ namespace glirps::impl
 			bool active = false;
 			// Scaled instance time of this voice's table time 0.
 			ScaledTime table_origin = 0;
+			// Scaled instance time of the voice's last gate-on edge, the time
+			// 0 of its restarting tables. `table_origin` until the first edge.
+			ScaledTime note_origin = 0;
+			// Gate-on edges seen so far. Mixed into the random draws of the
+			// restarting tables, so each note draws anew.
+			std::uint64_t note_count = 0;
+			// Scaled table time the restarting tables start at, until the
+			// second edge: the instance's table start offset.
+			ScaledTime note_offset = 0;
+			// The voice's gate in the previous block, to find gate-on edges.
+			bool was_gated_on = false;
 			Waveform waveform_current = Waveform::pulse;
 			std::int32_t arpeggio_offset = 0;
 			float pitch_slide_accum_cents = 0.0f;
@@ -409,11 +429,42 @@ namespace glirps::impl
 			bool gate_on = true;
 		};
 
+		// The clock of the filter tables that restart on one kind of gate-on
+		// edge: the scaled instance time of the last edge, and how many there
+		// have been.
+		struct FilterNoteClock
+		{
+			ScaledTime origin = 0;
+			std::uint64_t count = 0;
+			// Scaled table time the tables start at, until the second edge:
+			// the instance's table start offset.
+			ScaledTime offset = 0;
+
+			void restart(ScaledTime time) noexcept
+			{
+				// The first note starts as far in as the other tables.
+				if (count > 0)
+					offset = 0;
+				origin = time;
+				++count;
+			}
+
+			// The table time of a table on this clock at scaled instance time
+			// `time`.
+			[[nodiscard]] ScaledTime tableTime(ScaledTime time) const noexcept { return time - origin + offset; }
+		};
+
 		// Per-chip filter table state.
 		struct FilterTableState
 		{
 			float cutoff_current = 20000.0f;
 			float resonance_current = 0.707f;
+			// For the tables that restart on the instance gate's edges.
+			FilterNoteClock instance_note;
+			// For the tables that restart on any voice's edges.
+			FilterNoteClock voice_note;
+			// The instance gate in the previous block, to find its edges.
+			bool instance_was_gated_on = false;
 		};
 
 		// The interpolation modes a table allows: `step` only, also `linear`
@@ -532,6 +583,10 @@ namespace glirps::impl
 		// interpolated step would change the accumulated sum rather than
 		// smooth it. Assumes a valid `tick_multiplier`, which `start` checks
 		// first.
+		//
+		// A voice table may restart on its voice's gate-on edge, except the
+		// `gate` table, which is part of that gate and would restart itself. A
+		// filter table may restart on the instance gate or on any voice's gate.
 		[[nodiscard]] bool hasInvalidTable(const SoundProgram& program) noexcept
 		{
 			const std::uint32_t multiplier = program.grit.tick_multiplier;
@@ -539,9 +594,19 @@ namespace glirps::impl
 			constexpr auto step = AllowedInterpolation::step;
 			constexpr auto smooth = AllowedInterpolation::smooth;
 			constexpr auto any = AllowedInterpolation::any;
-			if (filter.cutoff.enabled && isInvalidTable(filter.cutoff, any, multiplier))
+			const auto invalid_filter_restart = [](TableRestart restart)
+			{
+				return restart != TableRestart::never && restart != TableRestart::instance_gate_on
+					&& restart != TableRestart::any_voice_gate_on;
+			};
+			const auto invalid_voice_restart = [](TableRestart restart)
+			{ return restart != TableRestart::never && restart != TableRestart::voice_gate_on; };
+			if (filter.cutoff.enabled
+				&& (isInvalidTable(filter.cutoff, any, multiplier) || invalid_filter_restart(filter.cutoff.restart)))
 				return true;
-			if (filter.resonance.enabled && isInvalidTable(filter.resonance, any, multiplier))
+			if (filter.resonance.enabled
+				&& (isInvalidTable(filter.resonance, any, multiplier)
+					|| invalid_filter_restart(filter.resonance.restart)))
 				return true;
 			for (const VoiceProgram& voice : std::span<const VoiceProgram>(program.voices, program.voice_count))
 			{
@@ -556,6 +621,15 @@ namespace glirps::impl
 					|| (tables.pulse_width.enabled && isInvalidTable(tables.pulse_width, any, multiplier))
 					|| (tables.gain.enabled && isInvalidTable(tables.gain, any, multiplier))
 					|| (tables.gate.enabled && isInvalidTable(tables.gate, step, multiplier)))
+					return true;
+				if ((tables.waveform.enabled && invalid_voice_restart(tables.waveform.restart))
+					|| (tables.arpeggio.enabled && invalid_voice_restart(tables.arpeggio.restart))
+					|| (tables.pitch_slide.enabled && invalid_voice_restart(tables.pitch_slide.restart))
+					|| (tables.pitch_offset.enabled && invalid_voice_restart(tables.pitch_offset.restart))
+					|| (tables.pulse_width_delta.enabled && invalid_voice_restart(tables.pulse_width_delta.restart))
+					|| (tables.pulse_width.enabled && invalid_voice_restart(tables.pulse_width.restart))
+					|| (tables.gain.enabled && invalid_voice_restart(tables.gain.restart))
+					|| (tables.gate.enabled && tables.gate.restart != TableRestart::never))
 					return true;
 			}
 			return false;
@@ -668,34 +742,41 @@ namespace glirps::impl
 		// its clamp; `filter_state` keeps it unscaled, so the factor never
 		// compounds. The filter's tables use instance time directly: the
 		// filter is shared, so it has no per-voice `start_subtick` to offset by.
+		// A restarting table instead counts from the last gate-on edge it
+		// restarts on, which the caller has recorded in `filter_state`.
+		// `table_offset` is the scaled table start offset of the instance.
 		void advanceFilterAndChipGain(ParameterBlock& block,
 			FilterTableState& filter_state,
 			const FilterProgram& filter,
 			float output_gain,
 			float cutoff_ceiling,
 			ScaledTime time,
+			ScaledTime table_offset,
 			std::uint32_t multiplier,
 			std::uint64_t instance_table_seed,
 			float key_tracking_factor) noexcept
 		{
+			const auto evaluate = [&](const Table<float>& table, TableSlot slot)
+			{
+				const FilterNoteClock* note = nullptr;
+				if (table.restart == TableRestart::instance_gate_on)
+					note = &filter_state.instance_note;
+				else if (table.restart == TableRestart::any_voice_gate_on)
+					note = &filter_state.voice_note;
+				return evaluateTable(table,
+					note != nullptr ? note->tableTime(time) : time + table_offset,
+					multiplier,
+					tableSeed(instance_table_seed, 0, slot),
+					note != nullptr ? note->count : 0);
+			};
 			// Before a table's first segment, on any pass, its parameter
 			// takes the base value, as for an absent table.
 			if (filter.tables.cutoff.enabled)
-			{
-				filter_state.cutoff_current = evaluateTable(filter.tables.cutoff,
-					time,
-					multiplier,
-					tableSeed(instance_table_seed, 0, TableSlot::cutoff))
-												  .value_or(filter.cutoff_hz);
-			}
+				filter_state.cutoff_current
+					= evaluate(filter.tables.cutoff, TableSlot::cutoff).value_or(filter.cutoff_hz);
 			if (filter.tables.resonance.enabled)
-			{
-				filter_state.resonance_current = evaluateTable(filter.tables.resonance,
-					time,
-					multiplier,
-					tableSeed(instance_table_seed, 0, TableSlot::resonance))
-													 .value_or(filter.resonance_q);
-			}
+				filter_state.resonance_current
+					= evaluate(filter.tables.resonance, TableSlot::resonance).value_or(filter.resonance_q);
 			block.filter_modes = filter.modes;
 			block.cutoff_hz
 				= clampToRange(filter_state.cutoff_current * key_tracking_factor, cutoff_hz_floor, cutoff_ceiling);
@@ -719,9 +800,15 @@ namespace glirps::impl
 		// Where and how one voice's tables are evaluated for one block: its
 		// scaled table time, the multiplier the time is scaled by, and the
 		// instance's table seed and the voice's index for random values.
+		//
+		// `note_time` is the scaled time since the voice's last gate-on edge,
+		// which a restarting table reads instead of `time`, and `note` the
+		// number of that edge.
 		struct VoiceTableClock
 		{
 			ScaledTime time = 0;
+			ScaledTime note_time = 0;
+			std::uint64_t note = 0;
 			std::uint32_t multiplier = 1;
 			std::uint64_t instance_table_seed = 0;
 			std::uint32_t voice_index = 0;
@@ -741,11 +828,13 @@ namespace glirps::impl
 			const VoiceTables& tables = voice.tables;
 			const auto evaluate = [&clock](const auto& table, TableSlot slot)
 			{
+				const bool restarts = table.restart == TableRestart::voice_gate_on;
 				// Voice `v`'s tables seed as voice `v + 1`; the filter's use 0.
 				return evaluateTable(table,
-					clock.time,
+					restarts ? clock.note_time : clock.time,
 					clock.multiplier,
-					tableSeed(clock.instance_table_seed, clock.voice_index + 1, slot));
+					tableSeed(clock.instance_table_seed, clock.voice_index + 1, slot),
+					restarts ? clock.note : 0);
 			};
 			if (tables.waveform.enabled)
 				state.waveform_current = evaluate(tables.waveform, TableSlot::waveform).value_or(voice.waveform);
@@ -779,8 +868,37 @@ namespace glirps::impl
 					= evaluate(tables.pulse_width, TableSlot::pulse_width).value_or(voice.pulse_width);
 			if (tables.gain.enabled)
 				state.gain_current = evaluate(tables.gain, TableSlot::gain).value_or(voice.gain);
-			if (tables.gate.enabled)
-				state.gate_on = evaluate(tables.gate, TableSlot::gate).value_or(true);
+		}
+
+		// Evaluates one voice's `gate` table for one effective tick. It runs
+		// before the voice's other tables, since its value is part of the gate
+		// whose gate-on edge restarts them. It never restarts itself.
+		void
+		advanceVoiceGateTable(VoiceTableState& state, const VoiceProgram& voice, const VoiceTableClock& clock) noexcept
+		{
+			if (voice.tables.gate.enabled)
+				state.gate_on = evaluateTable(voice.tables.gate,
+					clock.time,
+					clock.multiplier,
+					tableSeed(clock.instance_table_seed, clock.voice_index + 1, TableSlot::gate))
+									.value_or(true);
+		}
+
+		// Restarts the voice's restarting tables at a gate-on edge at scaled
+		// time `time`: they count from it, and a restarting accumulate table
+		// starts again from its base value.
+		void restartVoiceTables(VoiceTableState& state, const VoiceProgram& voice, ScaledTime time) noexcept
+		{
+			// The first note starts as far in as the voice's other tables.
+			if (state.note_count > 0)
+				state.note_offset = 0;
+			state.note_origin = time;
+			++state.note_count;
+			if (voice.tables.pitch_slide.enabled && voice.tables.pitch_slide.restart == TableRestart::voice_gate_on)
+				state.pitch_slide_accum_cents = 0.0f;
+			if (voice.tables.pulse_width_delta.enabled
+				&& voice.tables.pulse_width_delta.restart == TableRestart::voice_gate_on)
+				state.pulse_width_current = voice.pulse_width;
 		}
 
 		// Resets `state` to the fresh state a newly-active voice has: every
@@ -957,6 +1075,13 @@ namespace glirps::impl
 			// program's sources set, are on. True is the authored state.
 			bool ring_mod = true;
 			bool hard_sync = true;
+			// Replaces the program's `restart_phase_on_gate` for the voice
+			// while `restart_phase_on_gate_active` is true.
+			bool restart_phase_on_gate = false;
+			bool restart_phase_on_gate_active = false;
+			// The oscillator phase at the start and at every restart. Set by
+			// `start` only.
+			float start_phase = 0.0f;
 			// Replace the voice's authored envelope times and sustain level.
 			EnvelopeOverride attack{.value = attack_seconds_floor};
 			EnvelopeOverride decay{.value = fall_seconds_floor};
@@ -1012,6 +1137,13 @@ namespace glirps::impl
 					hard_sync = true;
 				else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
 					hard_sync = control.hard_sync;
+				if ((resets & VoiceControlFlag::restart_phase_on_gate) != 0)
+					restart_phase_on_gate_active = false;
+				else if ((control.flags & VoiceControlFlag::restart_phase_on_gate) != 0)
+				{
+					restart_phase_on_gate = control.restart_phase_on_gate;
+					restart_phase_on_gate_active = true;
+				}
 				const auto changes = [&](std::uint32_t flag, float floor, float ceiling, float value)
 				{
 					return EnvelopeOverrideChange{.flag = flag,
@@ -1065,6 +1197,14 @@ namespace glirps::impl
 			[[nodiscard]] bool bypassFilterOr(bool authored) const noexcept
 			{
 				return bypass_filter_active ? bypass_filter : authored;
+			}
+
+			// Writes the voice's phase restart, given its authored one, into
+			// `voice_block`.
+			void writePhaseRestart(VoiceParameters& voice_block, bool authored) const noexcept
+			{
+				voice_block.restart_phase_on_gate = restart_phase_on_gate_active ? restart_phase_on_gate : authored;
+				voice_block.start_phase = start_phase;
 			}
 		};
 
@@ -1126,6 +1266,9 @@ namespace glirps::impl
 			// (`gate.has_release_subtick` false), set through `Synth::setGate`.
 			// Ignored by a one-shot program.
 			bool gate_held = true;
+			// How far into their tables the instance's tables start, in
+			// subticks. Set by `start` only.
+			std::uint32_t table_start_subticks = 0;
 			// Seeded per-instance pitch variation, fixed for the instance's
 			// whole life.
 			std::int64_t pitch_variation_semitones = 0;
@@ -1507,6 +1650,15 @@ namespace glirps::impl
 		// written, so the first evaluated block already carries them.
 		control.resetExternalControls();
 		control.applyControlParams(params, false);
+		// The controls only a start reads.
+		control.table_start_subticks
+			= (params.flags & ControlFlag::table_start_subticks) != 0 ? params.table_start_subticks : 0;
+		for (std::uint32_t v = 0; v < program.voice_count; ++v)
+		{
+			const VoiceControl& voice_control = params.voices.at(v);
+			if ((voice_control.flags & VoiceControlFlag::start_phase) != 0)
+				control.external_voices.at(v).start_phase = clampToRange(voice_control.start_phase, 0.0f, 1.0f);
+		}
 
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
@@ -1541,6 +1693,7 @@ namespace glirps::impl
 			VoiceParameters& base_voice = base_voices.subspan(i, 1).front();
 			const ExternalVoiceControl& external = control.external_voices.at(i);
 			base_voice.waveform = external.waveformOr(voice.waveform);
+			external.writePhaseRestart(base_voice, voice.restart_phase_on_gate);
 			base_voice.frequency_hz = assembleVoiceFrequency(program.base_pitch.semitone,
 				control.pitch_variation_semitones,
 				0,
@@ -1572,6 +1725,7 @@ namespace glirps::impl
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
 			render_slot.renderer->seedVoiceNoise(i, instance_seed);
+			render_slot.renderer->setVoicePhase(i, control.external_voices.at(i).start_phase);
 
 			// Applies ring-mod/hard-sync routing before the
 			// instance's first `evaluateTick`, so every render of the instance,
@@ -1590,6 +1744,10 @@ namespace glirps::impl
 			++i;
 		}
 		control.filter_table_state = FilterTableState{};
+		const ScaledTime table_offset
+			= static_cast<ScaledTime>(control.table_start_subticks) * program.grit.tick_multiplier;
+		control.filter_table_state.instance_note.offset = table_offset;
+		control.filter_table_state.voice_note.offset = table_offset;
 		control.filter_table_state.cutoff_current = program.filter.cutoff_hz;
 		control.filter_table_state.resonance_current = program.filter.resonance_q;
 
@@ -1720,6 +1878,7 @@ namespace glirps::impl
 
 		// Scaled time at which this instance's onset delay elapses. Zero for an instance that gated on at `start`.
 		const ScaledTime onset_time = onsetActivationTime(slot.onset_delay_base_ticks, multiplier);
+		const ScaledTime table_offset = static_cast<ScaledTime>(slot.table_start_subticks) * multiplier;
 
 		// Only constructed to fill `sub_block_spans` below; unused work when
 		// the caller passes none.
@@ -1741,6 +1900,14 @@ namespace glirps::impl
 			// shares the same chip-wide gate state.
 			chip_gate_on = computeGateOn(program.gate, block_time, multiplier, slot.gate_held);
 
+			// The instance gate's edges, for the filter tables. An instance
+			// gate held closed by the onset delay opens at the onset.
+			FilterTableState& filter_state = slot.filter_table_state;
+			const bool instance_gated_on = chip_gate_on && block_time >= onset_time;
+			if (instance_gated_on && !filter_state.instance_was_gated_on)
+				filter_state.instance_note.restart(block_time);
+			filter_state.instance_was_gated_on = instance_gated_on;
+			bool any_voice_gate_on_edge = false;
 			// The pitch key tracking follows in this block: the sound's base
 			// pitch with its live pitch, unless the voice loop below replaces
 			// it with the tracked voice's pitch.
@@ -1774,18 +1941,37 @@ namespace glirps::impl
 					resetVoiceTableState(state, voice);
 					state.active = true;
 					state.table_origin = activation_time;
+					state.note_origin = activation_time;
+					state.note_offset = table_offset;
 				}
+				const ExternalVoiceControl& external = slot.external_voices.at(v);
+				VoiceTableClock clock{.time = block_time - state.table_origin + table_offset,
+					.multiplier = multiplier,
+					.instance_table_seed = slot.table_seed,
+					.voice_index = v};
+				if (voice_active)
+					advanceVoiceGateTable(state, voice, clock);
+
+				// The voice's gate-on edge: its gate is open in this block and
+				// was closed in the previous one. A voice that becomes active
+				// with its gate open has one on its first block, where it
+				// changes nothing. Its restarting tables read their time 0 in
+				// this block, the one in which its envelope gates on.
+				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
+				if (gate_on && !state.was_gated_on)
+				{
+					restartVoiceTables(state, voice, block_time);
+					any_voice_gate_on_edge = true;
+				}
+				state.was_gated_on = gate_on;
+
 				if (voice_active)
 				{
-					advanceVoiceTables(state,
-						voice,
-						VoiceTableClock{.time = block_time - state.table_origin,
-							.multiplier = multiplier,
-							.instance_table_seed = slot.table_seed,
-							.voice_index = v});
+					clock.note_time = block_time - state.note_origin + state.note_offset;
+					clock.note = state.note_count;
+					advanceVoiceTables(state, voice, clock);
 				}
 
-				const ExternalVoiceControl& external = slot.external_voices.at(v);
 				const float offset_cents = state.pitch_slide_accum_cents + slot.external_pitch_cents
 					+ state.pitch_offset_cents + external.pitch_cents;
 				const float frequency = assembleVoiceFrequency(program.base_pitch.semitone,
@@ -1801,13 +1987,13 @@ namespace glirps::impl
 						program.base_pitch.cents,
 						offset_cents);
 				}
-				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
 				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
 				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
 				block_voice.ring_mod_on = external.ring_mod;
 				block_voice.hard_sync_on = external.hard_sync;
+				external.writePhaseRestart(block_voice, voice.restart_phase_on_gate);
 				// A changed envelope goes out on every block of the call, so a
 				// consumer that applies only the last block due in a sub-block
 				// still applies it. The renderer keeps it until the next change,
@@ -1823,14 +2009,18 @@ namespace glirps::impl
 				}
 			}
 
-			// After the voices, so that key tracking follows the pitch of this
-			// block rather than the one before.
+			// After the voices, whose gate-on edges it may restart on, and so
+			// that key tracking follows the pitch of this block rather than the
+			// one before.
+			if (any_voice_gate_on_edge)
+				filter_state.voice_note.restart(block_time);
 			advanceFilterAndChipGain(block,
-				slot.filter_table_state,
+				filter_state,
 				program.filter,
 				slot.chip_output_gain,
 				cutoff_ceiling,
 				block_time,
+				table_offset,
 				multiplier,
 				slot.table_seed,
 				keyTrackingFactor(key_tracking, tracked_pitch_cents));

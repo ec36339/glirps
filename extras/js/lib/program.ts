@@ -24,6 +24,20 @@ export const interpolationModes = ['step', 'linear', 'catmullRom', 'exponential'
  */
 export type InterpolationMode = (typeof interpolationModes)[number];
 
+/** Every `TableRestart`. */
+export const tableRestarts = ['never', 'gateOn', 'instanceGateOn', 'anyVoiceGateOn'] as const;
+/**
+ * When a table's time goes back to 0. New in format version 4.
+ *
+ * - `'never'`: the table runs on, as before.
+ * - `'gateOn'`: on every gate-on edge of the table's voice. For voice tables,
+ *   apart from `gate`.
+ * - `'instanceGateOn'`: on every gate-on edge of the sound's gate. For filter
+ *   tables.
+ * - `'anyVoiceGateOn'`: on every gate-on edge of any voice. For filter tables.
+ */
+export type TableRestart = (typeof tableRestarts)[number];
+
 /** Every `SteppingMode`. */
 export const steppingModes = ['truncate', 'round'] as const;
 /** How the grit stage maps a value onto its steps. */
@@ -57,8 +71,9 @@ export interface SoundProgram {
 	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
 	 * version 4 `grit.enableSidDecayRate`, `grit.raisedSustain`,
 	 * `grit.snapSustainChanges`, `grit.releaseFromSustainLevel`, the interpolation
-	 * mode `'exponential'`, `filter.keyTracking`, and `Segment.durationsSubticks`.
-	 * A program of any version is read the same way.
+	 * mode `'exponential'`, `filter.keyTracking`, the `restart` of tables,
+	 * `Voice.restartPhaseOnGate`, and `Segment.durationsSubticks`. A program of
+	 * any version is read the same way.
 	 */
 	readonly formatVersion?: 1 | 2 | 3 | 4;
 	/** The pitch every voice starts from. */
@@ -217,6 +232,14 @@ export interface Voice {
 	 * filter's output. Default false.
 	 */
 	readonly bypassFilter?: boolean;
+	/**
+	 * Whether the voice's oscillator starts again at its start phase each time
+	 * the voice's gate opens, so that every note, and every voice doubled with
+	 * it, starts alike. The start phase is 0 unless `StartOptions.startPhases`
+	 * gives one. Default false: the phase runs on, as on the reference chip. New
+	 * in format version 4.
+	 */
+	readonly restartPhaseOnGate?: boolean;
 }
 
 /** An amplitude envelope. */
@@ -341,6 +364,12 @@ export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
  * Before the first segment starts, the parameter keeps its base value, and an
  * accumulating table adds nothing. After the last one ends, its last value
  * stays, unless the table loops.
+ *
+ * `restart` sends the table's time back to 0 on a gate-on edge: a gate that
+ * opens in one effective tick after being closed in the one before. Before the
+ * first such edge, the table runs as without it. A restart goes to time 0, not
+ * to the loop's start, draws random values anew, and starts an accumulating
+ * table again from its base value.
  */
 export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 	| (Segment<V, M> & { readonly segments?: never })
@@ -360,6 +389,11 @@ export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 	 * from 0 to 480000, which must be before the table's end.
 	 */
 	readonly loop?: boolean | Loop;
+	/**
+	 * When the table's time goes back to 0. Default `'never'`. Which values a
+	 * table may take depends on where it is; see `TableRestart`.
+	 */
+	readonly restart?: TableRestart;
 };
 
 /** Where a table repeats from. */
@@ -397,11 +431,15 @@ export interface VoiceTables {
 	readonly pulseWidth?: Table<NumberValue>;
 	/** Replaces the voice's gain, 0 to 1. */
 	readonly gain?: Table<NumberValue>;
-	/** While false, the voice's gate is closed even if the sound's gate is open. */
+	/**
+	 * While false, the voice's gate is closed even if the sound's gate is open.
+	 * As part of the gate whose edge restarts the other tables, it never
+	 * restarts itself: its `restart` can only be `'never'`.
+	 */
 	readonly gate?: Table<boolean, 'step'>;
 }
 
-/** The tables of the filter, which count from the start of the sound. */
+/** The tables of the filter, which count from the start of the sound unless they restart. */
 export interface FilterTables {
 	/** Replaces the cutoff, 20 to 20000 Hz. */
 	readonly cutoff?: Table<NumberValue>;

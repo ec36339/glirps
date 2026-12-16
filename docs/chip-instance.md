@@ -143,6 +143,12 @@ A sustain level of 0.001 or less, including 0, is silent. Every such level **cou
 - Releasing the note during the attack or the decay releases it from its level then, as from any other sustain level.
 - With `GritProfile::release_from_sustain_level`, releasing the note cuts it off, even during the attack or the decay, as before GLIRPS 0.3.
 
+### Oscillator phase
+
+Every voice's oscillator starts at its *start phase* when the instance starts, 0 unless `VoiceControl::start_phase` passed to `synthStart` gives another, as a fraction of a cycle from 0 to 1. The gate never touches the phase, as on the reference chip, so the notes of a sustained sound start wherever the phase has run to.
+
+A voice whose `VoiceProgram::restart_phase_on_gate` is true restarts its phase at its start phase on every gate-on edge: the block that opens the voice's gate after it was closed, the same edge on which its envelope starts a new attack. Every note then starts alike, and voices doubled at one pitch start in step. The voice's `restart_phase_on_gate` [control](#per-voice-control) switches it while the sound plays. A restart is a jump in the waveform, which can click, as a hard restart on the reference chip does. It does not reset the noise register.
+
 ## Ring modulation
 
 A voice whose `VoiceProgram::ring_mod_source` is set has its own output sample multiplied, every sample, by the **raw oscillator output** of the source voice. The source's envelope, its gain, and its own ring modulation are not part of that product.
@@ -254,7 +260,16 @@ The routing can be switched live, without a retrigger:
 
 - **`ring_mod`** and **`hard_sync`** turn the voice's [ring modulation](#ring-modulation) and [hard sync](#hard-sync) on or off, against the source voice that the program names in `VoiceProgram::ring_mod_source` and `hard_sync_source`. A voice whose program names no source has nothing to turn on, so true has no effect. The sources themselves cannot be changed, only switched. A switch takes effect at once, with no smoothing, so it can click.
 
-A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate`, `ring_mod` and `hard_sync` to true, and `waveform`, `bypass_filter` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+The [phase restart](#oscillator-phase) can be switched too:
+
+- **`restart_phase_on_gate`** replaces `VoiceProgram::restart_phase_on_gate` until a reset.
+
+Two values are read only by `synthStart`, and `synthUpdateControlParams` ignores them and cannot reset them:
+
+- **`start_phase`** of a voice, its [start phase](#oscillator-phase).
+- **`table_start_subticks`** of the instance, under `ControlFlag::table_start_subticks`, starts all its tables that far in, as if the sound had been playing that long: to stagger several instances of one program for a chorus or a flanger, for example. A restarting table keeps the offset for its first note only. Accumulate tables start from their base values all the same, and the start times of the voices, the release of the gate and the onset are not moved.
+
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate`, `ring_mod` and `hard_sync` to true, and `waveform`, `bypass_filter`, `restart_phase_on_gate` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
 
 ## Instance determinism
 

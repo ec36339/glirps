@@ -25,6 +25,14 @@ namespace glirps::impl
 			return chip.voices_.at(voice_index).noise;
 		}
 
+		// One voice's oscillator as a sawtooth, which is `2 * phase - 1` for
+		// its phase as a fraction of a cycle.
+		// NOLINTNEXTLINE(bugprone-exception-escape): a bad index throws and ends the test run, as intended
+		[[nodiscard]] static float voiceSawtooth(const ChipInstance& chip, std::uint32_t voice_index) noexcept
+		{
+			return chip.voices_.at(voice_index).oscillator.sawtooth();
+		}
+
 		// One voice's currently smoothed gain.
 		// NOLINTNEXTLINE(bugprone-exception-escape): a bad index throws and ends the test run, as intended
 		[[nodiscard]] static float voiceGain(const ChipInstance& chip, std::uint32_t voice_index) noexcept

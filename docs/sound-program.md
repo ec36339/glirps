@@ -16,7 +16,7 @@ The ranges below are what the library accepts. A consumer's authored format may 
 Every time in a sound program, except the envelope times in seconds, is in *subticks*: one subtick is `1 / subticks_per_base_tick`, that is 1/16, of a base tick.
 
 - **Instance time.** The parameter block with zero-based index `n`, counting every block emitted for the instance from the first, sits at instance time `n * 16 / tick_multiplier` subticks. Comparisons against program times are exact integer arithmetic, so a multiplier that is not a power of two is evaluated at its exact fractional time.
-- **Table time.** A `VoiceTables` table's time 0 is the later of its voice's `start_subtick` and the [onset](#time) set by the onset delay. The voice activates at the first block at or after that time. A `FilterTables` table runs on instance time directly.
+- **Table time.** A `VoiceTables` table's time 0 is the later of its voice's `start_subtick` and the [onset](#time) set by the onset delay. The voice activates at the first block at or after that time. A `FilterTables` table runs on instance time directly. A table whose `restart` is not `never` goes back to time 0 on each [gate-on edge](#gate-on-edges) it restarts on.
 - **Independence from the tick rate.** Table timing does not depend on `tick_multiplier`, which sets only how often tables are sampled. The exception is the accumulate tables, `pitch_slide` and `pulse_width_delta`, which add their current value once per effective tick.
 - **Onset delay.** The onset delay given when an instance starts is not part of the program and stays in base ticks, so onset lands on the base grid. It counts from 1: a delay of 0 gates the voices at start, and a delay of N ≥ 1 gates them on the first block of the Nth base tick. A voice with both an onset delay and a `start_subtick` activates at the later of the two.
 
@@ -109,6 +109,7 @@ The release runs at a fixed rate, as on the reference chip: `release_seconds` is
 | `ring_mod_source` | voice index | absent (`has_ring_mod_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice ring-modulates against |
 | `hard_sync_source` | voice index | absent (`has_hard_sync_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice hard-syncs to |
 | `bypass_filter` | boolean | none | `false` (the default): the voice goes through the shared filter. `true`: it bypasses it. See [filter routing](chip-instance.md#filter-routing) |
+| `restart_phase_on_gate` | boolean | none | `false` (the default): the oscillator's phase runs on across notes. `true`: it restarts at the voice's start phase on every [gate-on edge](#gate-on-edges) of the voice. See [oscillator phase](chip-instance.md#oscillator-phase) |
 
 ### `EnvelopeSpec`
 
@@ -169,6 +170,7 @@ A live `ControlParams::cutoff_hz` replaces the tracked cutoff, as it replaces an
 | `enabled` | boolean | none | `false` (the default): the table is ignored and need not be valid, and its parameter keeps its base value. `true`: the table drives its parameter |
 | `loops` | boolean | none | `false`: the last value holds once the last segment ends. `true`: evaluation wraps to `loop_start_subtick` |
 | `loop_start_subtick` | subticks of table time | below the table end; meaningful only when `loops` is true | Where evaluation wraps to |
+| `restart` | `TableRestart` | `never` or `voice_gate_on` for a voice table, only `never` for `VoiceTables::gate`, and `never`, `instance_gate_on` or `any_voice_gate_on` for a filter table | When table time goes back to 0. See [gate-on edges](#gate-on-edges) |
 
 ### `Segment`
 
@@ -221,6 +223,18 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 8. Tables are **evaluated independently** and may differ in segment layout, length, and loop point. Nothing aligns them.
 9. Table length **does not govern how long a sound lasts**. `GateProgram` does, and there is no sound-level loop or length concept.
 
+### Gate-on edges
+
+A *gate-on edge* is a block whose gate is open while it was closed in the block before. A table with a `restart` other than `never` goes back to table time 0 on each edge of the gate it names, and is evaluated at time 0 in the block of the edge itself.
+
+- **A voice's gate** is open while the voice is active, the instance gate is open (held through `synthSetGate`, or before `release_subtick`), the voice's `gate` table is true, and its live `VoiceControl::gate` is true. It is the gate its envelope sees. A voice that becomes active with its gate open has an edge on its first block, where a restart changes nothing. The `gate` table is part of this gate, so it cannot restart itself; it is evaluated before the voice's other tables.
+- **The instance gate**, for a filter table with `instance_gate_on`, is open while the instance gate is open and the onset has passed. An instance with no onset delay has its first edge on its first block, one with an onset delay at the onset. Voice gates do not restart such a table.
+- **Any voice's gate**, for a filter table with `any_voice_gate_on`, has an edge in every block in which at least one voice's gate has one, whether or not that voice goes through the filter. Several voices' edges in one block restart the table once.
+- **No edge without a closed block.** A gate that stays open, such as a legato note, gives no edge.
+- **Before the first edge**, a restarting table runs from its usual time 0, as one that does not restart.
+- **A restart** goes to time 0, not to `loop_start_subtick`. It begins a new pass, so the table's random values draw anew, and the draws of each note are still a function of the seed. A restarting accumulate table (`pitch_slide`, `pulse_width_delta`) also starts again from its base value: 0 cents, or the voice's `pulse_width`. An accumulate table that does not restart keeps its accumulated value.
+- **Applying only some blocks.** A consumer that applies only the last block due in a sub-block can skip a gate that is closed for only one effective tick. The tables then restart, but the envelope sees no edge.
+
 ## What a sound program does not carry
 
 | Value | Why it is elsewhere |
@@ -253,6 +267,7 @@ A table is evaluated at table time `t`, per [Time](#time), by these rules:
 10. A `ring_mod_source` or `hard_sync_source` outside `[0, voice_count - 1]`, or equal to its own voice's index.
 11. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
 12. A `filter.key_tracking` with a non-finite `amount`, a `source` that is not an enumerator, or a `voice` source outside `[0, voice_count - 1]`.
+13. A table whose `restart` its place does not allow, or that is not an enumerator. See `Table<Row>`.
 
 **Every other range in the tables above is a precondition, not a check.** The library does not validate them, because a consumer's loader validates its authored content once already, and repeating that work on every start would duplicate it. A value outside a stated range still produces a defined result rather than undefined behavior: the emitted parameter block is clamped regardless of what the program held. A consumer that skips validation gets a wrong sound, never a crash.
 

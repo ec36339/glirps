@@ -13,12 +13,13 @@ function encodeVoice(voice: CheckedVoice): number[] {
 		voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
 		voice.startSubtick, voice.ringModSource, voice.hardSyncSource, Number(voice.bypassFilter),
 		...encodeBounds(voice.pitchSlideBounds), ...encodeBounds(voice.pulseWidthDeltaBounds),
+		Number(voice.restartPhaseOnGate),
 	];
 }
 
 function encodeTable(table: CheckedTable): number[] {
 	return [
-		table.target, table.voice, Number(table.loops), table.loopStartSubtick,
+		table.target, table.voice, Number(table.loops), table.loopStartSubtick, table.restart,
 		table.segments.length, table.values.length,
 		...table.segments.flatMap((segment) =>
 			[segment.startSubtick, segment.valueCount, segment.intervalSubticks, segment.mode]),
@@ -60,6 +61,9 @@ export interface CheckedVoiceControls {
 	readonly releaseSeconds: number;
 	readonly ringMod: boolean;
 	readonly hardSync: boolean;
+	readonly restartPhaseOnGate: boolean;
+	/** Read only when the sound starts. */
+	readonly startPhase: number;
 }
 
 /** A sound's live controls, checked. A value counts only if its bit is in `flags`. @internal */
@@ -73,6 +77,8 @@ export interface CheckedControls {
 	readonly filterModes: number;
 	/** At most one entry for each voice; a missing one changes nothing. */
 	readonly voices: readonly (CheckedVoiceControls | undefined)[];
+	/** Read only when the sound starts. */
+	readonly tableStartSubticks: number;
 }
 
 /** The number of voices that the controls address, as in `Layout.hpp`. */
@@ -85,10 +91,11 @@ export function encodeControls(controls: CheckedControls): Float64Array {
 		controls.flags, controls.resetFlags, controls.pitchCents, controls.cutoffHz, controls.gainMultiplier,
 		controls.resonanceQ, controls.filterModes,
 		...voices.flatMap((voice) => voice === undefined
-			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1]
+			? [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0]
 			: [voice.flags, voice.resetFlags, voice.pitchCents, voice.pulseWidth, voice.gainMultiplier,
 				voice.waveform, Number(voice.bypassFilter), Number(voice.gate),
 				voice.attackSeconds, voice.decaySeconds, voice.sustainLevel, voice.releaseSeconds,
-				Number(voice.ringMod), Number(voice.hardSync)]),
+				Number(voice.ringMod), Number(voice.hardSync), Number(voice.restartPhaseOnGate), voice.startPhase]),
+		controls.tableStartSubticks,
 	]);
 }

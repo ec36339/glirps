@@ -7,6 +7,8 @@ import {
 	ProgramError,
 	raisedSustainModes,
 	steppingModes,
+	tableRestarts,
+	type TableRestart,
 	waveforms,
 	type SoundProgram,
 	type ValidationError,
@@ -88,6 +90,7 @@ export interface CheckedVoice {
 	readonly ringModSource: number;
 	readonly hardSyncSource: number;
 	readonly bypassFilter: boolean;
+	readonly restartPhaseOnGate: boolean;
 	readonly pitchSlideBounds: CheckedBounds;
 	readonly pulseWidthDeltaBounds: CheckedBounds;
 }
@@ -126,6 +129,8 @@ export interface CheckedTable {
 	readonly voice: number;
 	readonly loops: boolean;
 	readonly loopStartSubtick: number;
+	/** The C++ `TableRestart`. */
+	readonly restart: number;
 	readonly segments: readonly CheckedSegment[];
 	/** Each value's minimum and maximum, which are equal unless it is random. */
 	readonly values: readonly (readonly [number, number])[];
@@ -441,7 +446,7 @@ class Reader {
 	table(value: unknown, path: string, name: TableName, voice: number): void {
 		if (value === undefined) return;
 		const segmentKeys = [...startNames, 'values', ...intervalNames, 'durationsSubticks', 'mode'] as const;
-		const table = this.object(value, path, [...segmentKeys, 'segments', 'loop']);
+		const table = this.object(value, path, [...segmentKeys, 'segments', 'loop', 'restart']);
 		if (!isObject(value)) return;
 		const errorsBefore = this.errors.length;
 		const segments: CheckedSegment[] = [];
@@ -479,6 +484,7 @@ class Reader {
 		}
 
 		const loop = this.loop(table.loop, `${path}.loop`);
+		const restart = this.restart(table.restart, `${path}.restart`, name);
 		// The end is only known if the segments are right.
 		if (this.errors.length > errorsBefore) return;
 		if (loop.loops && loop.startSubtick >= end) {
@@ -491,6 +497,7 @@ class Reader {
 			voice,
 			loops: loop.loops,
 			loopStartSubtick: loop.startSubtick,
+			restart,
 			segments,
 			values,
 		});
@@ -579,6 +586,23 @@ class Reader {
 		});
 	}
 
+	/**
+	 * Reads when a table restarts, as an index into `tableRestarts`, which
+	 * follow the C++ `TableRestart`. A voice's `gate` table is part of the gate
+	 * whose edge restarts the others, so it cannot restart itself.
+	 */
+	restart(value: unknown, path: string, name: TableName): number {
+		if (value === undefined) return 0;
+		const allowed: readonly TableRestart[] = (filterTableNames as readonly string[]).includes(name)
+			? ['never', 'instanceGateOn', 'anyVoiceGateOn']
+			: name === 'gate' ? ['never'] : ['never', 'gateOn'];
+		if (!(allowed as readonly unknown[]).includes(value)) {
+			this.fail(path, `must be one of ${allowed.join(', ')}`);
+			return 0;
+		}
+		return tableRestarts.indexOf(value as TableRestart);
+	}
+
 	/** `inTicks` is true if the loop's start is given in ticks. */
 	loop(value: unknown, path: string): { loops: boolean; startSubtick: number; inTicks: boolean } {
 		if (value === undefined || value === false) return { loops: false, startSubtick: 0, inTicks: false };
@@ -623,7 +647,7 @@ class Reader {
 		if (value === undefined) this.fail(path, 'must be an object');
 		const voice = this.object(value, path,
 			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', ...startNames, 'ringModSource', 'hardSyncSource',
-				'bypassFilter']);
+				'bypassFilter', 'restartPhaseOnGate']);
 
 		const at = `${path}.envelope`;
 		const envelope = this.object(voice.envelope, at,
@@ -663,6 +687,8 @@ class Reader {
 			ringModSource: source('ringModSource'),
 			hardSyncSource: source('hardSyncSource'),
 			bypassFilter: this.boolean(voice.bypassFilter, `${path}.bypassFilter`, defaults.voice.bypassFilter),
+			restartPhaseOnGate: this.boolean(voice.restartPhaseOnGate, `${path}.restartPhaseOnGate`,
+				defaults.voice.restartPhaseOnGate),
 			pitchSlideBounds: this.bounds(tables['pitchSlideBounds'], `${tablesPath}.pitchSlideBounds`,
 				tables['pitchSlide'] !== undefined, 'pitchSlide', { min: -Number.MAX_VALUE, max: Number.MAX_VALUE }),
 			pulseWidthDeltaBounds: this.bounds(tables['pulseWidthDeltaBounds'], `${tablesPath}.pulseWidthDeltaBounds`,

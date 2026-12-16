@@ -99,6 +99,15 @@ namespace glirps::impl
 		// whose sync source overflowed.
 		void resetPhase() noexcept { phase_ = 0; }
 
+		// Sets the phase to `cycles`, a fraction of a cycle clamped to
+		// `[0, 1]`, where 1 wraps to 0. NaN counts as zero.
+		void setPhase(float cycles) noexcept
+		{
+			const float clamped = std::isnan(cycles) ? 0.0f : std::clamp(cycles, 0.0f, 1.0f);
+			phase_ = static_cast<std::uint32_t>(std::lround(clamped * static_cast<float>(oscillator_phase_span)))
+				& (oscillator_phase_span - 1);
+		}
+
 		// Resets for slot reuse.
 		void reset() noexcept
 		{
