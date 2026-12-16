@@ -97,7 +97,7 @@ By default, a change never makes the level jump. A lowered sustain is reached by
 | `RaisedSustain::hold` | stays where it is; the raised sustain applies from the next gate on |
 | `RaisedSustain::sid_fall` | falls to silence in the decay time and stays there until the next gate on, as on the reference chip |
 
-On the chip, the envelope stops falling when its level equals the sustain level. A sustain raised above the level of a voice that decays or sustains is never equalled: the level keeps falling at the decay rate until it reaches silence, and stays there until the next gate on.[^reSID-sustain] `sid_fall` does the same, and the voice stays gated on. A sustain that is later put at or below the level ends the fall.
+On the chip, the envelope stops falling when its level equals the sustain level. A sustain raised above the level of a voice that decays or sustains is never equalled: the level keeps falling at the decay rate until it reaches silence, and stays there until the next gate on.[^reSID-sustain] `sid_fall` does the same, in the time of the decay. The voice stays gated on, so it does not count as finished. A sustain that is later put at or below the level ends the fall.
 
 `snap_sustain_changes` restores the behavior of GLIRPS 0.2, for sounds written for it: the level jumps to a lowered sustain, and under `rise` to a raised one. Together with `sid_fall`, it reproduces the former setting `enable_sid_sustain_no_rise`. The grit scale affects none of these settings.
 

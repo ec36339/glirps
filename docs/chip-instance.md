@@ -103,34 +103,32 @@ Read only under `Waveform::pulse`, and ignored otherwise, though it always carri
 
 A voice's level is its envelope multiplied by its gain. The envelope is the primary control; gain is for balancing voices against each other.
 
-The envelope has six phases:
+The envelope has the following phases:
 
-- **`idle`:** before the first gate on.
-  - Silent and stationary.
-  - Distinct from an attack that has only just started.
-- **`attack`:** **linear** rise from the current level to full.
-  - `EnvelopeSpec::attack_seconds` is the time to reach 99% of full.
-- **`decay`:** **exponential** fall from full to the sustain level.
-  - `EnvelopeSpec::decay_seconds` is the time to come within 1% of `EnvelopeSpec::sustain_level`.
-  - With `GritProfile::enable_sid_decay_rate`, the decay runs at a fixed rate instead, as on the reference chip: `decay_seconds` is the time from full level to 0.001 of it, and the decay stops when it reaches the sustain level. A decay to a high sustain level then ends early: one to 0.5 takes about a tenth of `decay_seconds`.
-  - With a [silent sustain level](#silent-sustain-levels), it is the time to reach 0.001 of full level.
-- **`sustain`:** held at `EnvelopeSpec::sustain_level` for as long as the gate is on.
-- **`rise`:** **linear** rise to a sustain level that a live control raised, at the attack rate. See below.
-- **`release`:** **exponential** fall to zero from wherever the level was, in any phase.
-  - The release runs at a fixed rate, as on the reference chip: `EnvelopeSpec::release_seconds` is the time to fall from full level to 0.001 of it (-60 dB), where the voice counts as silent. From a lower level it takes less: from 0.5, about nine tenths of it.
-  - With `GritProfile::release_from_sustain_level`, `release_seconds` is instead the time to fall from the sustain level to 0.001, as before GLIRPS 0.3. With a [silent sustain level](#silent-sustain-levels), the release is then immediate.
+- **`idle`:** silent and stationary, before the first gate on. Distinct from an attack that has only just started.
+- **`attack`:** a **linear** rise to full level, after a gate on.
+- **`decay`:** an **exponential** fall from full level to the sustain level.
+- **`sustain`:** the level held at the sustain level for as long as the gate is on.
+- **`rise`:** a **linear** rise to a sustain level that a [live change](#live-envelope-changes) raised.
+- **`release`:** an **exponential** fall to zero, after a gate off.
 
-The envelope's times and sustain level can change while it runs. A change keeps the phase and the level, and [`ControlParams`](#per-voice-control) makes it. A phase that has begun goes on at its new rate from where it is. A change of the sustain level never makes the level jump:
+#### Envelope timing
+
+- `EnvelopeSpec::attack_seconds` is the time to reach 99% of full level, from silence. An attack from a higher level is shorter.
+- `EnvelopeSpec::decay_seconds` is the time to come within 1% of `EnvelopeSpec::sustain_level`, or, with a [silent sustain level](#silent-sustain-levels), to reach 0.001 of full level. With `GritProfile::enable_sid_decay_rate`, the decay runs at a fixed rate instead: see [the SID decay rate](sound-program.md#the-sid-decay-rate).
+- `EnvelopeSpec::release_seconds` is the time to fall from full level to 0.001 of it (-60 dB), where the voice counts as silent. A gate off in any phase releases from the current level at that rate, so from a lower level the release is shorter: from 0.5, about nine tenths of it. `GritProfile::release_from_sustain_level` measures it from the sustain level instead: see [the release rate](sound-program.md#the-release-rate).
+- A rise runs at the attack rate.
+
+#### Live envelope changes
+
+The envelope's times and sustain level can change while it runs. A change keeps the phase and the level, and [`ControlParams`](#per-voice-control) makes it. A phase that has begun goes on at its new rate from where it is. By default, a change of the sustain level never makes the level jump:
 
 - Lowered below the level, in the decay, sustain, or rise phase, the level decays to the new sustain, along the decay curve computed for it. From 1 to 0.25, it comes within 1% of it after `decay_seconds`.
 - Raised, but still below the level, during the decay: the decay goes on and stops at the new level, as on the reference chip.
-- Raised above the level, in the decay or the sustain phase: `GritProfile::raised_sustain` says what happens.
-  - `RaisedSustain::rise`, the default: the level rises to the new sustain at the attack rate. With a short attack this is nearly a jump, but a ramped one.
-  - `RaisedSustain::hold`: the level stays where it is. The raised sustain applies from the next gate on. A sustain later lowered below the level is reached by decaying, as above.
-  - `RaisedSustain::sid_fall`: as on the reference chip. The chip's envelope stops once its level equals the sustain level, and a raised sustain is never equalled, so it keeps falling. Here the level falls to silence in the time of the decay, as a decay to a silent sustain level does, and stays silent until the next gate on. The voice is still gated on, so it does not count as finished. A later change that puts the sustain at or below the level ends the fall: the level then decays to it, or holds, as usual.
+- Raised above the level, in the decay or the sustain phase: the level rises to the new sustain at the attack rate. With a short attack this is nearly a jump, but a ramped one. `GritProfile::raised_sustain` can instead hold the level or let it fall as on the reference chip.
 - In the attack and the release, a changed sustain level has no effect until the decay.
 
-With `GritProfile::snap_sustain_changes`, a change of the sustain level takes effect at once instead, as before GLIRPS 0.3: in the sustain phase, the next sample takes the new level. With `RaisedSustain::hold`, a raised level is still held; with `RaisedSustain::sid_fall`, the level still falls, as the former `enable_sid_sustain_no_rise` did.
+`GritProfile::raised_sustain` and `GritProfile::snap_sustain_changes` are described in [live sustain changes](sound-program.md#live-sustain-changes).
 
 The gate is **edge-triggered**: repeating the same gate value does nothing. Closing a gate that never opened leaves the voice idle rather than starting a release from silence.
 
