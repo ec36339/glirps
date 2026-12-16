@@ -24,13 +24,13 @@ namespace glirps_js
 	// Voice: waveform, pulse width, gain, attack, decay, sustain, release,
 	// start subtick, ring mod source and hard sync source (-1 for none),
 	// bypass filter, then for the pitch slide and for the pulse width delta: has
-	// minimum, minimum, has maximum, maximum.
-	inline constexpr std::uint32_t program_voice_size = 19;
+	// minimum, minimum, has maximum, maximum; then restart phase on gate.
+	inline constexpr std::uint32_t program_voice_size = 20;
 	// Table: target, voice (0 for a filter table), loops, loop start subtick,
-	// segment count, value count; then per segment: start subtick, value count,
-	// interval in subticks, interpolation mode; then per value: minimum,
-	// maximum.
-	inline constexpr std::uint32_t program_table_header_size = 6;
+	// restart (`glirps::TableRestart`), segment count, value count; then per
+	// segment: start subtick, value count, interval in subticks, interpolation
+	// mode; then per value: minimum, maximum.
+	inline constexpr std::uint32_t program_table_header_size = 7;
 	inline constexpr std::uint32_t program_segment_size = 4;
 	inline constexpr std::uint32_t program_value_size = 2;
 
@@ -46,10 +46,12 @@ namespace glirps_js
 	// flags, reset flags (`glirps::VoiceControlFlag` bits), pitch in cents,
 	// pulse width offset, gain multiplier, waveform, bypass filter, gate, attack
 	// seconds, decay seconds, sustain level, release seconds, ring modulation,
-	// hard sync.
-	inline constexpr std::uint32_t controls_voice_size = 14;
-	inline constexpr std::size_t controls_size
-		= controls_shared_size + std::size_t{glirps::max_voices_per_instance} * controls_voice_size;
+	// hard sync, restart phase on gate, start phase.
+	inline constexpr std::uint32_t controls_voice_size = 16;
+	// Then the table start in subticks, which only a start reads.
+	inline constexpr std::uint32_t controls_tail_size = 1;
+	inline constexpr std::size_t controls_size = controls_shared_size
+		+ std::size_t{glirps::max_voices_per_instance} * controls_voice_size + controls_tail_size;
 
 	// What a table drives: the tables of `VoiceTables` in their order, then
 	// those of `FilterTables`.

@@ -26,6 +26,8 @@ namespace glirps
 		inline static constexpr std::uint32_t resonance_q = 1U << 3;
 		/// `filter_modes` is applied: overrides the authored filter modes.
 		inline static constexpr std::uint32_t filter_modes = 1U << 4;
+		/// `table_start_subticks` is applied. Read only by `synthStart`.
+		inline static constexpr std::uint32_t table_start_subticks = 1U << 5;
 	};
 
 	/// The flags that name which fields of a `VoiceControl` a call carries.
@@ -61,6 +63,11 @@ namespace glirps
 		inline static constexpr std::uint32_t ring_mod = 1U << 10;
 		/// `hard_sync` is applied: turns this voice's hard sync on or off.
 		inline static constexpr std::uint32_t hard_sync = 1U << 11;
+		/// `restart_phase_on_gate` is applied: overrides whether this voice's
+		/// oscillator restarts on gate on.
+		inline static constexpr std::uint32_t restart_phase_on_gate = 1U << 12;
+		/// `start_phase` is applied. Read only by `synthStart`.
+		inline static constexpr std::uint32_t start_phase = 1U << 13;
 	};
 
 	/// External control of one voice, as one entry of `ControlParams::voices`.
@@ -117,6 +124,15 @@ namespace glirps
 		/// source has none to turn on: true then has no effect. A reset
 		/// restores true, the authored state.
 		bool hard_sync = true;
+		/// Replaces the program's `VoiceProgram::restart_phase_on_gate` until a
+		/// reset: true restarts the voice's oscillator at its start phase on
+		/// every gate-on edge of the voice, false leaves its phase running.
+		bool restart_phase_on_gate = false;
+		/// The value of the voice's oscillator phase at the sound's start and
+		/// at every restart, as a fraction of a cycle from 0 to 1, where 1 is
+		/// the same as 0. Clamped to that range. Read only by `synthStart`: a
+		/// later `synthUpdateControlParams` ignores it, and it cannot be reset.
+		float start_phase = 0.0f;
 		/// Envelope override. Each member replaces the authored member of
 		/// `VoiceProgram::envelope` until a reset, under its own flag, such as
 		/// `VoiceControlFlag::attack_seconds`. The times are clamped to the range
@@ -164,5 +180,13 @@ namespace glirps
 		/// Per-voice control: entry `i` applies to voice `i` of the program.
 		/// Entries at or past the program's `voice_count` are ignored.
 		shims::Array<VoiceControl, max_voices_per_instance> voices{};
+		/// How far into its tables the sound starts, in subticks: every table
+		/// starts as if it had been playing that long, and a restarting table
+		/// keeps the offset until its second restart, so that the first note
+		/// starts part-way in. Accumulate tables start from their base value
+		/// all the same. The start times of the voices, the gate's release, and
+		/// the onset are not moved. Read only by `synthStart`: a later
+		/// `synthUpdateControlParams` ignores it, and it cannot be reset.
+		std::uint32_t table_start_subticks = 0;
 	};
 }

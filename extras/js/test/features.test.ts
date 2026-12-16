@@ -124,6 +124,22 @@ describe('voice tables', () => {
 		assert.equal(peak(between(tail, 0.65, 0.79)), 0);
 	});
 
+	test('a table restarts on each gate on of its voice', async () => {
+		// Checks that the voice falls silent. Notes of 0.2 s, 0.2 s apart, each
+		// loud for its first 0.1 s if the gain table restarts.
+		const notes = (restart: 'never' | 'gateOn') => render(tabled({
+			gate: { values: [true, false], intervalSubticks: 160, loop: true },
+			gain: { values: [1, 0], intervalSubticks: 80, restart },
+		}), { seconds: 1, ...exact });
+		const restarted = await notes('gateOn');
+		assert.ok(peak(between(restarted, 0.02, 0.08)) > 0.1);
+		assert.equal(peak(between(restarted, 0.15, 0.19)), 0);
+		assert.ok(peak(between(restarted, 0.42, 0.48)) > 0.1);
+		assert.ok(peak(between(restarted, 0.82, 0.88)) > 0.1);
+		const running = await notes('never');
+		assert.equal(peak(between(running, 0.42, 0.48)), 0);
+	});
+
 	test('segments follow each other', async () => {
 		// Checks that the voice falls silent.
 		const samples = await render(tabled({

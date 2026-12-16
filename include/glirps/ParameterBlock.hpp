@@ -92,6 +92,13 @@ namespace glirps
 		/// Envelope release time in seconds, within `[fall_seconds_floor,
 		/// fall_seconds_ceiling]`. Read only under `has_envelope`.
 		float release_seconds = fall_seconds_floor;
+		/// Whether the voice's oscillator restarts at `start_phase` when this
+		/// block opens the voice's gate after it was closed. A block the
+		/// consumer builds starts out false, which leaves the phase running.
+		bool restart_phase_on_gate = false;
+		/// The phase, as a fraction of a cycle in `[0, 1]`, that a restart sets.
+		/// Read only under `restart_phase_on_gate`.
+		float start_phase = 0.0f;
 	};
 
 	/// The evaluated and quantized parameters of one chip instance at one

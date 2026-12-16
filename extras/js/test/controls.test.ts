@@ -22,6 +22,7 @@ import {
 	type CreateOptions,
 	type OutputStage,
 	type SoundProgram,
+	type StartOptions,
 } from '../lib/glirps.js';
 
 const rate = 48000;
@@ -572,6 +573,90 @@ describe('controls for a sound that has yet to start', () => {
 		near(frequency(between(samples, 0.1, 0.5)), 220, 5);
 		assert.deepEqual(warnings, []);
 		synth.close();
+	});
+});
+
+describe('phase and table start controls', () => {
+	/** A sawtooth whose cycles do not fit a whole number of times into a base tick. */
+	const saw46 = (restartPhaseOnGate?: boolean): SoundProgram => ({
+		gate: 'held', basePitch: { semitone: 46 },
+		voices: [{ waveform: 'sawtooth', ...(restartPhaseOnGate === undefined ? {} : { restartPhaseOnGate }) }],
+	});
+	/** Two notes of `program`, on its voice's gate: the first 0.1 s of each, from its first sound. */
+	async function twoNotes(program: SoundProgram, start: StartOptions = {}, live?: Controls) {
+		const { context, synth, warnings } = await createSynth({}, exact);
+		const sound = synth.start(await synth.loadProgram(program), start);
+		const first = await context.render(0.3);
+		if (live) sound.updateControls(live);
+		// Closing the sound's own gate would end it.
+		sound.updateControls({ voices: [{ gate: false }] });
+		await context.render(0.3);
+		sound.updateControls({ voices: [{ gate: true }] });
+		const second = await context.render(0.3);
+		assert.deepEqual(warnings, []);
+		synth.close();
+		const note = (samples: Float32Array) => samples.subarray(firstSound(samples), firstSound(samples) + 0.1 * rate);
+		return [note(first), note(second)] as const;
+	}
+	const difference = (a: Float32Array, b: Float32Array) =>
+		a.reduce((most, sample, i) => Math.max(most, Math.abs(sample - (b[i] as number))), 0);
+	/**
+	 * Two notes that start at the same phase still differ a little: the
+	 * envelope's rate counter and the filter's state do not restart.
+	 */
+	const alike = (a: Float32Array, b: Float32Array, what: string) =>
+		assert.ok(difference(a, b) < 2e-3, `${what}: they differ by ${difference(a, b)}`);
+	const unlike = (a: Float32Array, b: Float32Array, what: string) =>
+		assert.ok(difference(a, b) > 0.05, `${what}: they differ by only ${difference(a, b)}`);
+
+	test('a voice that restarts its phase starts every note alike', async () => {
+		const [first, second] = await twoNotes(saw46(true));
+		alike(first, second, 'the notes');
+		const [free, freeSecond] = await twoNotes(saw46(false));
+		unlike(free, freeSecond, 'without the restart, the phase runs on');
+	});
+
+	test('the restart of the phase, as a live control', async () => {
+		const [first, second] = await twoNotes(saw46(), {}, { voices: [{ restartPhaseOnGate: true }] });
+		alike(first, second, 'the notes');
+	});
+
+	test('the start phase of a voice', async () => {
+		const [zero, zeroSecond] = await twoNotes(saw46(true));
+		const [half, halfSecond] = await twoNotes(saw46(true), { startPhases: [0.5] });
+		unlike(zero, half, 'the start phase changes the sound');
+		alike(half, halfSecond, 'a restart goes to the start phase');
+		unlike(zeroSecond, halfSecond, 'a restart goes to the start phase');
+		const [whole] = await twoNotes(saw46(true), { startPhases: [1] });
+		assert.deepEqual(whole, zero);
+	});
+
+	test('a sound that starts part-way into its tables', async () => {
+		const gain = held({ tables: { gain: { values: [1, 0], intervalSubticks: 160 } } });
+		const late = await play(gain, { seconds: 0.4, outputStage: 'none', tableStartSubticks: 160 });
+		// The gain ramps in from the voice's own over the first block.
+		assert.equal(peak(between(late.samples, 0.01, 0.4)), 0);
+		const early = await play(gain, { seconds: 0.4, outputStage: 'none', tableStartSubticks: 80 });
+		assert.ok(peak(between(early.samples, 0.03, 0.08)) > 0.1);
+		assert.equal(peak(between(early.samples, 0.15, 0.4)), 0);
+	});
+
+	test('are checked', async () => {
+		const { synth, program, sound, close } = await playing(tone);
+		for (const options of [
+			{ startPhases: [1.5] }, { startPhases: [-0.1] }, { startPhases: [NaN] }, { startPhases: [0, 0, 0, 0, 0] },
+			{ tableStartSubticks: -1 }, { tableStartSubticks: 0.5 }, { tableStartSubticks: 480001 },
+		]) {
+			assert.throws(() => synth.start(program, options), RangeError, JSON.stringify(options));
+		}
+		for (const options of [{ startPhases: 0.5 }, { startPhases: ['0'] }, { tableStartSubticks: '1' }]) {
+			assert.throws(() => synth.start(program, options as never), TypeError, JSON.stringify(options));
+		}
+		assert.throws(() => sound.updateControls({ voices: [{ restartPhaseOnGate: 1 as never }] }),
+			/controls.voices\[0\].restartPhaseOnGate must be a boolean/);
+		assert.throws(() => sound.updateControls({ voices: [{ startPhase: 0 }] } as never), TypeError);
+		synth.start(program, { startPhases: [undefined, 0.5], tableStartSubticks: 16 });
+		close();
 	});
 });
 

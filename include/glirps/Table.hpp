@@ -26,6 +26,23 @@ namespace glirps
 		exponential,
 	};
 
+	/// When a table's time goes back to 0. A table that never restarts runs
+	/// on its own clock from its voice's start, or from the instance's start
+	/// for a filter table.
+	enum class TableRestart : std::uint8_t
+	{
+		/// Never: today's behavior.
+		never,
+		/// On every gate-on edge of the table's voice. Voice tables other than
+		/// `VoiceTables::gate` only.
+		voice_gate_on,
+		/// On every gate-on edge of the instance gate. Filter tables only.
+		instance_gate_on,
+		/// On every gate-on edge of any voice of the instance. Filter tables
+		/// only.
+		any_voice_gate_on,
+	};
+
 	/// A run of values at a regular interval, starting at one time. Independent
 	/// of the row type, so every table shares it.
 	struct Segment
@@ -91,6 +108,14 @@ namespace glirps
 		/// Table time evaluation wraps to on reaching the table's end.
 		/// Meaningful only when `loops` is true.
 		std::uint32_t loop_start_subtick = 0;
+		/// When the table's time goes back to 0: on a gate-on edge, a block
+		/// whose gate is open after one in which it was closed. Before the
+		/// first such edge, the table runs from its usual origin. A restart
+		/// goes to time 0, not to `loop_start_subtick`, and begins a new pass,
+		/// so random values draw again. A restarting accumulate table also
+		/// starts again from its base value. `docs/sound-program.md` defines
+		/// the edges.
+		TableRestart restart = TableRestart::never;
 	};
 
 	/// Optional bounds on the accumulated value.

@@ -48,6 +48,7 @@ export interface PlayOptions {
 	readonly quantumFrames?: number;
 	readonly gritScale?: number;
 	readonly controls?: StartOptions['controls'];
+	readonly tableStartSubticks?: StartOptions['tableStartSubticks'];
 	readonly outputStage?: OutputStage;
 }
 
@@ -56,7 +57,8 @@ export async function play(program: SoundProgram, options: PlayOptions = {}) {
 	const { seconds = 0.5, seed = 0, gritScale, controls = {}, outputStage = testOutputStage } = options;
 	const { context, synth, warnings } = await createSynth(options, { outputStage });
 	if (gritScale !== undefined) synth.setGritScale(gritScale);
-	const sound = synth.start(await synth.loadProgram(program), { seed, controls });
+	const start = options.tableStartSubticks === undefined ? {} : { tableStartSubticks: options.tableStartSubticks };
+	const sound = synth.start(await synth.loadProgram(program), { seed, controls, ...start });
 	const samples = await context.render(seconds);
 	assert.deepEqual(warnings, []);
 	assert.notEqual(sound.result?.reason, 'rejected', String(sound.result?.message));

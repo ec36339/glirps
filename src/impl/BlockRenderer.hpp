@@ -93,6 +93,10 @@ namespace glirps::impl
 		// Gates one voice's envelope.
 		void setGate(std::uint32_t voice_index, bool gate_on) noexcept;
 
+		// Sets one voice's oscillator phase, as a fraction of a cycle in
+		// `[0, 1]`.
+		void setVoicePhase(std::uint32_t voice_index, float cycles) noexcept;
+
 		// Sets one voice's oscillator frequency (used for sweeps).
 		void setVoiceFrequency(std::uint32_t voice_index, float frequency_hz) noexcept;
 
