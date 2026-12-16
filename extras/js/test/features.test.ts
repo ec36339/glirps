@@ -11,6 +11,7 @@ import {
 	type Filter,
 	type GritProfile,
 	type InterpolationMode,
+	type KeyTracking,
 	type NumberValue,
 	type SoundProgram,
 	type Table,
@@ -213,6 +214,36 @@ describe('the filter', () => {
 		}
 		// Without a mode, the cutoff does not matter.
 		assert.deepEqual(renders[0], await render(filtered({ modes: [], cutoffHz: 20 })));
+	});
+
+	test('key tracking moves the cutoff with the pitch', async () => {
+		// A sawtooth two octaves above the default reference, through a low cutoff.
+		const tracked = (keyTracking?: KeyTracking): SoundProgram => ({ gate: 'held', basePitch: { semitone: 60 },
+			filter: { cutoffHz: 200, ...(keyTracking && { keyTracking }) }, voices: [{ waveform: 'sawtooth' }] });
+		const off = await render(tracked());
+		const window = (samples: Float32Array) => rms(between(samples, 0.1, 0.5));
+		assert.deepEqual(await render(tracked({ amount: 0 })), off);
+		// Up two octaves, from 200 to 800 Hz, lets more through.
+		assert.ok(window(await render(tracked({ amount: 1 }))) > window(off) * 1.2);
+		assert.ok(window(await render(tracked({ amount: -1 }))) < window(off));
+		// At the reference pitch, nothing moves.
+		assert.deepEqual(await render(tracked({ amount: 1, referencePitch: { semitone: 60 } })), off);
+	});
+
+	test('key tracking follows the base pitch or one voice', async () => {
+		// Voice 1 is silent, and its arpeggio leaps two octaves and back.
+		const tracked = (source: NonNullable<KeyTracking['source']>): SoundProgram => ({
+			gate: 'held', basePitch: { semitone: 48 },
+			filter: { cutoffHz: 300, keyTracking: { amount: 1, referencePitch: { semitone: 48 }, source } },
+			voices: [
+				{ waveform: 'sawtooth' },
+				{ gain: 0, tables: { arpeggio: { values: [0, 24], intervalSubticks: 80, loop: true } } },
+			],
+		});
+		const base = await render(tracked('basePitch'));
+		// Voice 0 plays the base pitch.
+		assert.deepEqual(await render(tracked({ voice: 0 })), base);
+		assert.notDeepEqual(await render(tracked({ voice: 1 })), base);
 	});
 
 	test('a voice can bypass it', async () => {
@@ -543,6 +574,11 @@ describe('what the checks accept, the engine plays', () => {
 					cutoffHz: within(limits.cutoffHz),
 					resonanceQ: within(limits.resonanceQ),
 					saturation: within(limits.saturation),
+					...(next() < 0.3 && { keyTracking: {
+						amount: within(limits.keyTrackingAmount),
+						referencePitch: { semitone: integer(0, 119), cents: integer(-1200, 1200) },
+						source: next() < 0.5 ? 'basePitch' as const : { voice: integer(0, voiceCount - 1) },
+					} }),
 					tables: JSON.parse(JSON.stringify({
 						cutoff: next() < 0.3 ? table(numberValue(limits.cutoffHz), true, tickMultiplier, true) : undefined,
 						resonance: next() < 0.3

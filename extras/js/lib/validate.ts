@@ -60,6 +60,16 @@ export interface CheckedFilter {
 	readonly cutoffHz: number;
 	readonly resonanceQ: number;
 	readonly saturation: number;
+	readonly keyTracking: CheckedKeyTracking;
+}
+
+/** @internal */
+export interface CheckedKeyTracking {
+	readonly amount: number;
+	readonly referenceSemitone: number;
+	readonly referenceCents: number;
+	/** -1 for the base pitch, otherwise the index of the voice. */
+	readonly voice: number;
 }
 
 /** @internal */
@@ -346,8 +356,9 @@ class Reader {
 		});
 	}
 
-	filter(value: unknown): CheckedFilter {
-		const filter = this.object(value, 'filter', ['modes', 'cutoffHz', 'resonanceQ', 'saturation', 'tables']);
+	filter(value: unknown, voiceCount: number): CheckedFilter {
+		const filter = this.object(value, 'filter',
+			['modes', 'cutoffHz', 'resonanceQ', 'saturation', 'tables', 'keyTracking']);
 		const tables = this.object(filter.tables, 'filter.tables', filterTableNames);
 		for (const name of filterTableNames) this.table(tables[name], `filter.tables.${name}`, name, 0);
 		return {
@@ -357,7 +368,39 @@ class Reader {
 				limits.resonanceQ),
 			saturation: this.number(filter.saturation, 'filter.saturation', defaults.filter.saturation,
 				limits.saturation),
+			keyTracking: this.keyTracking(filter.keyTracking, voiceCount),
 		};
+	}
+
+	keyTracking(value: unknown, voiceCount: number): CheckedKeyTracking {
+		const path = 'filter.keyTracking';
+		const tracking = this.object(value, path, ['amount', 'referencePitch', 'source']);
+		const pitch = this.object(tracking.referencePitch, `${path}.referencePitch`, ['semitone', 'cents']);
+		const { referencePitch } = defaults.keyTracking;
+		return {
+			amount: this.number(tracking.amount, `${path}.amount`, defaults.keyTracking.amount,
+				limits.keyTrackingAmount),
+			referenceSemitone: this.integer(pitch.semitone, `${path}.referencePitch.semitone`,
+				referencePitch.semitone, limits.semitone),
+			referenceCents: this.integer(pitch.cents, `${path}.referencePitch.cents`, referencePitch.cents,
+				limits.cents),
+			voice: this.keyTrackingSource(tracking.source, `${path}.source`, voiceCount),
+		};
+	}
+
+	/** Returns -1 for the base pitch, otherwise the index of the voice. */
+	keyTrackingSource(value: unknown, path: string, voiceCount: number): number {
+		if (value === undefined || value === 'basePitch') return -1;
+		const message = `must be 'basePitch' or { voice } with the index of a voice`;
+		if (!isObject(value)) {
+			this.fail(path, message);
+			return -1;
+		}
+		const source = this.object(value, path, ['voice']);
+		const { voice } = source;
+		if (typeof voice === 'number' && Number.isInteger(voice) && voice >= 0 && voice < voiceCount) return voice;
+		this.fail(`${path}.voice`, 'must be the index of a voice');
+		return -1;
 	}
 
 	modes(value: unknown): number {
@@ -600,8 +643,7 @@ export function checkProgram(input: unknown): CheckedProgram {
 	// Without an object, the missing fields would only repeat the one error.
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
-	if (program.formatVersion !== undefined && program.formatVersion !== 1 && program.formatVersion !== 2
-		&& program.formatVersion !== 3 && program.formatVersion !== 4) {
+	if (program.formatVersion !== undefined && ![1, 2, 3, 4].includes(program.formatVersion as number)) {
 		reader.fail('formatVersion', 'must be 1, 2, 3, or 4');
 	}
 	const pitch = reader.object(program.basePitch, 'basePitch', ['semitone', 'cents']);
@@ -613,7 +655,7 @@ export function checkProgram(input: unknown): CheckedProgram {
 		outputGain: reader.number(program.outputGain, 'outputGain', defaults.outputGain, limits.outputGain),
 		grit,
 		scale: reader.scale(program.scale),
-		filter: reader.filter(program.filter),
+		filter: reader.filter(program.filter, Array.isArray(program.voices) ? program.voices.length : 0),
 		voices: reader.voices(program.voices),
 		tables: reader.tables,
 	};
