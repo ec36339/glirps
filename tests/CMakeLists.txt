@@ -58,6 +58,7 @@ set(glirps_test_sources
 	SynthConcurrencyTests.cpp
 	SynthControlParamsTests.cpp
 	SynthEnvelopeSubBlockTests.cpp
+	SynthKeyTrackingTests.cpp
 	SynthVoiceControlTests.cpp
 	SynthExternalControlOneShotTests.cpp
 	SynthLifecycleTests.cpp

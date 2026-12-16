@@ -1,6 +1,6 @@
 // The numeric ranges and the defaults of the API.
 
-import type { BitDepths, Envelope, Filter, GritProfile, Pitch, Voice } from './program.js';
+import type { BitDepths, Envelope, Filter, GritProfile, KeyTracking, Pitch, Voice } from './program.js';
 
 /** Both ends are included. */
 export interface ValueRange {
@@ -20,7 +20,7 @@ export const subticksPerBaseTick = 16;
 export type LimitName =
 	| 'voices' | 'semitone' | 'cents' | 'outputGain' | 'tickMultiplier' | 'bitDepth'
 	| 'pulseWidth' | 'voiceGain' | 'attackSeconds' | 'decaySeconds' | 'sustainLevel'
-	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation'
+	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation' | 'keyTrackingAmount'
 	| 'arpeggio' | 'pitchOffset' | 'pitchSlide' | 'pulseWidthDelta'
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
@@ -86,6 +86,7 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	cutoffHz: range(20, 20000),
 	resonanceQ: range(0.5, 20),
 	saturation: range(0, 1),
+	keyTrackingAmount: range(-2, 2),
 	arpeggio: range(-120, 120),
 	pitchOffset: range(-120, 120),
 	pitchSlide: range(-4800, 4800),
@@ -130,8 +131,10 @@ export const defaults: {
 	 */
 	readonly grit: Required<Omit<GritProfile, 'bitDepths' | 'enableSidSustainNoRise'>>
 		& { readonly bitDepths: Required<BitDepths> };
-	/** The defaults of `SoundProgram.filter`, apart from its tables. */
-	readonly filter: Required<Omit<Filter, 'tables'>>;
+	/** The defaults of `SoundProgram.filter`, apart from its tables and its key tracking. */
+	readonly filter: Required<Omit<Filter, 'tables' | 'keyTracking'>>;
+	/** The defaults of `Filter.keyTracking`, with those of its reference pitch. */
+	readonly keyTracking: Required<Omit<KeyTracking, 'referencePitch'>> & { readonly referencePitch: Required<Pitch> };
 	/** The default of `SoundProgram.outputGain`. */
 	readonly outputGain: number;
 	/**
@@ -157,6 +160,7 @@ export const defaults: {
 		releaseFromSustainLevel: false,
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
+	keyTracking: { amount: 0, referencePitch: { semitone: 36, cents: 0 }, source: 'basePitch' as const },
 	outputGain: 1,
 	voice: voiceDefaults,
 	envelope: { attackSeconds: 0.002, decaySeconds: 0.006, sustainLevel: 1, releaseSeconds: 0.006 },

@@ -146,8 +146,10 @@ namespace glirps
 		std::uint32_t reset_flags = 0;
 		/// Pitch offset in cents added to the instance's assembled pitch.
 		float pitch_cents = 0.0f;
-		/// Filter cutoff override in hertz. A flagged zero overrides to the
-		/// cutoff floor rather than restoring the authored cutoff.
+		/// Filter cutoff override in hertz. It replaces the program's cutoff
+		/// after key tracking, so a tracked cutoff is replaced too. A flagged
+		/// zero overrides to the cutoff floor rather than restoring the
+		/// authored cutoff.
 		float cutoff_hz = 0.0f;
 		/// Multiplies the program's `output_gain`; a new value replaces the
 		/// previous multiplier. A flagged 1 leaves the level unchanged, 0 silences

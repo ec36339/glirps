@@ -17,8 +17,9 @@ namespace glirps_js
 	// held sound), output gain; tick multiplier, stepping mode, and the bit
 	// depths of pitch, pulse width, cutoff, resonance, and gain, and the
 	// SID ADSR delay bug flag, and the SID sustain no-rise flag; filter mode bits, cutoff, resonance,
-	// saturation; scale degree count.
-	inline constexpr std::uint32_t program_header_size = 19;
+	// saturation; key tracking amount, reference semitone, reference cents, and
+	// tracked voice (-1 for the base pitch); scale degree count.
+	inline constexpr std::uint32_t program_header_size = 23;
 	inline constexpr std::uint32_t program_max_scale_size = 12;
 	// Voice: waveform, pulse width, gain, attack, decay, sustain, release,
 	// start subtick, ring mod source and hard sync source (-1 for none),
