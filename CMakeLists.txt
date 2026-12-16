@@ -47,7 +47,10 @@ set(glirps_sources
 	src/Synth.cpp
 	src/glirps.cpp
 	src/glirps_render.cpp
-	src/impl/DenormalGuard.cpp)
+	src/impl/DenormalGuard.cpp
+	src/impl/ExternalVoiceControl.cpp
+	src/impl/LfoEvaluation.cpp
+	src/impl/PitchGlide.cpp)
 
 add_library(glirps STATIC ${glirps_sources})
 add_library(glirps::glirps ALIAS glirps)
@@ -95,17 +98,22 @@ target_sources(glirps
 		src/impl/Decimator.hpp
 		src/impl/DenormalGuard.hpp
 		src/impl/Envelope.hpp
+		src/impl/ExternalVoiceControl.hpp
 		src/impl/GritStage.hpp
+		src/impl/LfoEvaluation.hpp
 		src/impl/LfsrNoise.hpp
 		src/impl/Logger.hpp
 		src/impl/Mixer.hpp
 		src/impl/Oscillator.hpp
 		src/impl/OutputStage.hpp
+		src/impl/PitchGlide.hpp
 		src/impl/ParameterStage.hpp
 		src/impl/QueryStage.hpp
+		src/impl/ScaledTime.hpp
 		src/impl/StateVariableFilter.hpp
 		src/impl/SumToMonoMixer.hpp
 		src/impl/Synth.hpp
+		src/impl/ValueChecks.hpp
 		src/impl/VariationRng.hpp)
 
 # Consumers include public headers as "glirps/<Header>.hpp" through the public
