@@ -74,7 +74,9 @@ namespace glirps_js
 	inline constexpr std::uint32_t filter_table_target_count
 		= static_cast<std::uint32_t>(TableTarget::count) - voice_table_target_count;
 
-	inline constexpr std::uint32_t max_segments_per_table = 256;
+	// As many as values: `durationsSubticks` in `lib/program.ts` gives each
+	// value a segment of its own.
+	inline constexpr std::uint32_t max_segments_per_table = 1024;
 	inline constexpr std::uint32_t max_values_per_table = 1024;
 	inline constexpr std::uint32_t max_tables
 		= glirps::max_voices_per_instance * voice_table_target_count + filter_table_target_count;
