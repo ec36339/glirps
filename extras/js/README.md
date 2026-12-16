@@ -120,9 +120,10 @@ Give each sound that needs its own position a bus of its own. With 16 buses, eve
 
 | Control | Effect |
 | --- | --- |
-| `pitchCents`, `gainMultiplier` | Added to the pitch of the sound, and a multiplier of its output gain |
+| `pitchCents`, `gainMultiplier` | Added to the pitch of the sound, and a multiplier of its output gain. A change of a pitch glides over the program's `pitchGlideSeconds`, or the voice's |
 | `cutoffHz`, `resonanceQ`, `filterModes` | Replace the shared filter's cutoff, resonance, and modes. No mode passes the sound through the filter unfiltered |
 | `voices[i].pitchCents` | Added to the pitch of voice `i`, on top of `pitchCents` |
+| `pitchGlideSeconds`, `voices[i].pitchGlideSeconds` | Replace the program's glide times of `pitchCents` and of `voices[i].pitchCents` |
 | `voices[i].pulseWidth` | Added to the pulse width of voice `i` |
 | `voices[i].gainMultiplier` | A multiplier of the gain of voice `i`, on top of `gainMultiplier`. 0 silences the voice without ending it |
 | `voices[i].waveform`, `voices[i].bypassFilter` | Replace the waveform and the filter routing of voice `i` |
@@ -176,6 +177,8 @@ The release time is the time from full level to silence, and a gate off in any p
 Two settings restore the envelope of format version 3 and earlier, for sounds written for it. `grit.snapSustainChanges` makes a live `sustainLevel` take effect at once; with `raisedSustain: 'sidFall'`, it reproduces the former `enableSidSustainNoRise`. `grit.releaseFromSustainLevel` measures the release time from the sustain level, which cuts off a voice with a sustain level of 0 as soon as its gate closes.
 
 None of these settings is affected by the grit scale. They are new in format version 4. `grit.enableSidSustainNoRise`, from format version 3, is deprecated: `true` is `raisedSustain: 'sidFall'`.
+
+`grit.enableSidRingMod` makes ring modulation work as on the reference chip: a triangle voice has its sign flipped while the oscillator of its `ringModSource` is in the second half of its cycle, whatever that voice's waveform, and a voice of any other waveform is not modulated. By default, the voice is multiplied by its source's output. It is off by default, and the grit scale does not affect it. It is new in format version 4.
 
 A table's `restart` sends its time back to 0 each time a gate opens, so a shape written once plays again on every note of a held sound: `'gateOn'` for a voice table, on its voice's gate, which combines the sound's gate, the voice's `gate` table and its live `gate` control. A restart also draws random values anew and starts `pitchSlide` and `pulseWidthDelta` again from their base values. A filter table takes `'instanceGateOn'`, for the sound's own gate, or `'anyVoiceGateOn'`, for the gate of any of its voices. It is new in format version 4.
 

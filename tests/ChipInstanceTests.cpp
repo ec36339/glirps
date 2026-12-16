@@ -194,6 +194,24 @@ TEST(ChipInstanceTests, Advance_SeveralNoiseEdgesPerStep_ShiftsOncePerEdge)
 	EXPECT_EQ(actual.shift(), expected.shift());
 }
 
+// Slot reuse starts from the multiply, as a new instance does.
+TEST(ChipInstanceTests, ResetState_SidRingModOn_TurnsItOff)
+{
+	// ARRANGE
+	glirps::impl::ChipInstance chip(48000, 2, 0x5a5au);
+	const bool on_when_new = chip.isSidRingModOn();
+	chip.setSidRingMod(true);
+	const bool on_when_set = chip.isSidRingModOn();
+
+	// ACT
+	chip.resetState();
+
+	// ASSERT
+	EXPECT_FALSE(on_when_new);
+	EXPECT_TRUE(on_when_set);
+	EXPECT_FALSE(chip.isSidRingModOn());
+}
+
 TEST(ChipInstanceTests, GateVoice_GateOnEdgeWithRestart_SetsStartPhase)
 {
 	// ARRANGE

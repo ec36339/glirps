@@ -4,9 +4,14 @@
 #include "impl/BlockRenderer.hpp"
 #include "impl/ControlGrid.hpp"
 #include "impl/DenormalGuard.hpp"
+#include "impl/ExternalVoiceControl.hpp"
 #include "impl/GritStage.hpp"
+#include "impl/LfoEvaluation.hpp"
 #include "impl/OutputStage.hpp"
+#include "impl/PitchGlide.hpp"
+#include "impl/ScaledTime.hpp"
 #include "impl/SumToMonoMixer.hpp"
+#include "impl/ValueChecks.hpp"
 #include "impl/VariationRng.hpp"
 
 #include <algorithm>
@@ -67,14 +72,6 @@ namespace glirps::impl
 		constexpr std::uint64_t variation_step_count = 3;
 		constexpr std::int32_t variation_step_bias = 1;
 
-		// Clamps `value` to `[floor, ceiling]`, taking NaN to `floor`, which
-		// `std::clamp` would return unchanged. Every clamp of a value that can
-		// come from a sound program goes through here.
-		[[nodiscard]] float clampToRange(float value, float floor, float ceiling) noexcept
-		{
-			return std::isnan(value) ? floor : std::clamp(value, floor, ceiling);
-		}
-
 		// The highest cutoff a block may carry at `sample_rate_hz`. `std::max`
 		// keeps it from falling below `cutoff_hz_floor`, which would be an
 		// invalid bounds pair for a clamp. The Nyquist frequency needs no
@@ -89,20 +86,6 @@ namespace glirps::impl
 		{
 			constexpr float nyquist_fraction = 0.5f;
 			return static_cast<float>(sample_rate_hz) * nyquist_fraction;
-		}
-
-		// Returns true when `waveform` is a `Waveform` enumerator.
-		[[nodiscard]] bool isWaveformEnumerator(Waveform waveform) noexcept
-		{
-			switch (waveform)
-			{
-			case Waveform::triangle:
-			case Waveform::sawtooth:
-			case Waveform::pulse:
-			case Waveform::noise:
-				return true;
-			}
-			return false;
 		}
 
 		// Returns `waveform`, or `Waveform::pulse` if it is not an enumerator.
@@ -147,13 +130,6 @@ namespace glirps::impl
 			return static_cast<std::int64_t>(scale.subspan(chosen_index, 1).front())
 				- scale.subspan(zero_index, 1).front();
 		}
-
-		// A time scaled by the tick multiplier: subticks times `tick_multiplier`. The
-		// block with zero-based index `n` sits at exactly `n * subticks_per_base_tick`
-		// in this unit, so comparing a block time against a program time needs no
-		// division and is exact for every multiplier, including one that is not a
-		// power of two. 64 bits, so no instance lives long enough to overflow it.
-		using ScaledTime = std::uint64_t;
 
 		// One table's slot within its voice, or within the filter. Mixed into
 		// the seed of every random value the table draws, so two tables
@@ -635,6 +611,37 @@ namespace glirps::impl
 			return false;
 		}
 
+		// Returns true when an enabled LFO of `program` has a shape that is not
+		// an `LfoShape` enumerator, a rate that is not positive and finite, a
+		// phase outside `[0, 1)`, or a depth that is not finite, or for the
+		// gain outside `[0, 1]`, which `start` rejects with
+		// `StartError::invalid_program`.
+		[[nodiscard]] bool hasInvalidLfo(const SoundProgram& program) noexcept
+		{
+			constexpr float unbounded = std::numeric_limits<float>::max();
+			if (!isValidLfo(program.filter.lfos.cutoff, -unbounded, unbounded))
+				return true;
+			return !std::ranges::all_of(std::span<const VoiceProgram>(program.voices, program.voice_count),
+				[](const VoiceProgram& voice)
+				{
+					return isValidLfo(voice.lfos.pitch_offset, -unbounded, unbounded)
+						&& isValidLfo(voice.lfos.pulse_width, -unbounded, unbounded)
+						&& isValidLfo(voice.lfos.gain, gain_floor, gain_authored_ceiling);
+				});
+		}
+
+		// Returns true when `program`'s or a voice's `pitch_glide_seconds` is
+		// not within `[0, pitch_glide_seconds_ceiling]`, NaN included, which
+		// `start` rejects with `StartError::invalid_program`.
+		[[nodiscard]] bool hasInvalidPitchGlide(const SoundProgram& program) noexcept
+		{
+			const auto invalid
+				= [](float seconds) { return !(seconds >= 0.0f && seconds <= pitch_glide_seconds_ceiling); };
+			return invalid(program.pitch_glide_seconds)
+				|| std::ranges::any_of(std::span<const VoiceProgram>(program.voices, program.voice_count),
+					[&](const VoiceProgram& voice) { return invalid(voice.pitch_glide_seconds); });
+		}
+
 		// Returns true when `program`'s `voices` list is empty, as a null one is,
 		// or longer than `max_voices_per_instance`, which `start` rejects with
 		// `StartError::invalid_program`, since the count would exceed the
@@ -1003,217 +1010,13 @@ namespace glirps::impl
 			return block_time < static_cast<ScaledTime>(gate.release_subtick) * multiplier;
 		}
 
-		// What an envelope override needs to apply a flagged value or a reset.
-		struct EnvelopeOverrideChange
-		{
-			std::uint32_t flag;
-			float floor;
-			float ceiling;
-			float control;
-			std::uint32_t flags;
-			std::uint32_t resets;
-		};
-
-		// An override of one authored envelope value, which replaces it while
-		// `active` is true. The value is clamped on storing.
-		struct EnvelopeOverride
-		{
-			float value;
-			bool active = false;
-
-			// Applies or resets the value as `change` says, ignoring a
-			// non-finite one. Returns whether the override changed.
-			bool update(const EnvelopeOverrideChange& change) noexcept
-			{
-				if ((change.resets & change.flag) != 0)
-				{
-					active = false;
-					return true;
-				}
-				if ((change.flags & change.flag) != 0 && std::isfinite(change.control))
-				{
-					value = clampToRange(change.control, change.floor, change.ceiling);
-					active = true;
-					return true;
-				}
-				return false;
-			}
-
-			// The value, given the authored one, clamped to the legal range
-			// like an authored value.
-			[[nodiscard]] float valueOr(float authored, float floor, float ceiling) const noexcept
-			{
-				return active ? value : clampToRange(authored, floor, ceiling);
-			}
-		};
-
-		// One voice's external control, set through `start` or
-		// `Synth::updateControlParams` from a `VoiceControl`. Each value
-		// applies on top of the voice's evaluated value and is never written
-		// into its `VoiceTableState`, so its tables and accumulators run on
-		// unchanged, and a reset returns their current values.
-		struct ExternalVoiceControl
-		{
-			// Added to the voice's assembled pitch.
-			float pitch_cents = 0.0f;
-			// Added to the voice's evaluated pulse width before the clamp.
-			float pulse_width_offset = 0.0f;
-			// Multiplies the voice's evaluated gain.
-			float gain_multiplier = 1.0f;
-			// Replaces the voice's evaluated waveform while
-			// `waveform_active` is true.
-			Waveform waveform = Waveform::pulse;
-			bool waveform_active = false;
-			// Replaces the program's `bypass_filter` for the voice while
-			// `bypass_filter_active` is true.
-			bool bypass_filter = false;
-			bool bypass_filter_active = false;
-			// ANDed with the voice's other gates. True is the authored state:
-			// the instance gate and the `gate` table decide alone.
-			bool gate = true;
-			// Whether the voice's ring modulation and hard sync, which the
-			// program's sources set, are on. True is the authored state.
-			bool ring_mod = true;
-			bool hard_sync = true;
-			// Replaces the program's `restart_phase_on_gate` for the voice
-			// while `restart_phase_on_gate_active` is true.
-			bool restart_phase_on_gate = false;
-			bool restart_phase_on_gate_active = false;
-			// The oscillator phase at the start and at every restart. Set by
-			// `start` only.
-			float start_phase = 0.0f;
-			// Replace the voice's authored envelope times and sustain level.
-			EnvelopeOverride attack{.value = attack_seconds_floor};
-			EnvelopeOverride decay{.value = fall_seconds_floor};
-			EnvelopeOverride sustain{.value = sustain_level_ceiling};
-			EnvelopeOverride release{.value = fall_seconds_floor};
-			// Whether an envelope field was applied or reset since the last
-			// `evaluateTick` that emitted a block, which has the renderer take
-			// the voice's envelope again.
-			bool envelope_dirty = false;
-
-			// Applies `control`'s flagged fields, ignoring a non-finite value.
-			// With `honour_resets`, a field named in `reset_flags` is restored
-			// instead, even if also flagged.
-			void apply(const VoiceControl& control, bool honour_resets) noexcept
-			{
-				const std::uint32_t resets = honour_resets ? control.reset_flags : 0;
-				if ((resets & VoiceControlFlag::pitch_cents) != 0)
-					pitch_cents = 0.0f;
-				else if ((control.flags & VoiceControlFlag::pitch_cents) != 0 && std::isfinite(control.pitch_cents))
-					pitch_cents = control.pitch_cents;
-				if ((resets & VoiceControlFlag::pulse_width) != 0)
-					pulse_width_offset = 0.0f;
-				else if ((control.flags & VoiceControlFlag::pulse_width) != 0 && std::isfinite(control.pulse_width))
-					pulse_width_offset = control.pulse_width;
-				if ((resets & VoiceControlFlag::gain_multiplier) != 0)
-					gain_multiplier = 1.0f;
-				else if ((control.flags & VoiceControlFlag::gain_multiplier) != 0
-					&& std::isfinite(control.gain_multiplier))
-					gain_multiplier = control.gain_multiplier;
-				if ((resets & VoiceControlFlag::waveform) != 0)
-					waveform_active = false;
-				else if ((control.flags & VoiceControlFlag::waveform) != 0 && isWaveformEnumerator(control.waveform))
-				{
-					waveform = control.waveform;
-					waveform_active = true;
-				}
-				if ((resets & VoiceControlFlag::bypass_filter) != 0)
-					bypass_filter_active = false;
-				else if ((control.flags & VoiceControlFlag::bypass_filter) != 0)
-				{
-					bypass_filter = control.bypass_filter;
-					bypass_filter_active = true;
-				}
-				if ((resets & VoiceControlFlag::gate) != 0)
-					gate = true;
-				else if ((control.flags & VoiceControlFlag::gate) != 0)
-					gate = control.gate;
-				if ((resets & VoiceControlFlag::ring_mod) != 0)
-					ring_mod = true;
-				else if ((control.flags & VoiceControlFlag::ring_mod) != 0)
-					ring_mod = control.ring_mod;
-				if ((resets & VoiceControlFlag::hard_sync) != 0)
-					hard_sync = true;
-				else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
-					hard_sync = control.hard_sync;
-				if ((resets & VoiceControlFlag::restart_phase_on_gate) != 0)
-					restart_phase_on_gate_active = false;
-				else if ((control.flags & VoiceControlFlag::restart_phase_on_gate) != 0)
-				{
-					restart_phase_on_gate = control.restart_phase_on_gate;
-					restart_phase_on_gate_active = true;
-				}
-				const auto changes = [&](std::uint32_t flag, float floor, float ceiling, float value)
-				{
-					return EnvelopeOverrideChange{.flag = flag,
-						.floor = floor,
-						.ceiling = ceiling,
-						.control = value,
-						.flags = control.flags,
-						.resets = resets};
-				};
-				const std::array<bool, 4> changed{attack.update(changes(VoiceControlFlag::attack_seconds,
-													  attack_seconds_floor,
-													  attack_seconds_ceiling,
-													  control.envelope.attack_seconds)),
-					decay.update(changes(VoiceControlFlag::decay_seconds,
-						fall_seconds_floor,
-						fall_seconds_ceiling,
-						control.envelope.decay_seconds)),
-					sustain.update(changes(VoiceControlFlag::sustain_level,
-						sustain_level_floor,
-						sustain_level_ceiling,
-						control.envelope.sustain_level)),
-					release.update(changes(VoiceControlFlag::release_seconds,
-						fall_seconds_floor,
-						fall_seconds_ceiling,
-						control.envelope.release_seconds))};
-				if (std::ranges::any_of(changed, [](bool field_changed) { return field_changed; }))
-					envelope_dirty = true;
-			}
-
-			// The voice's envelope, given its authored one: each field is the
-			// override if there is one, and either way clamped to the legal
-			// range like an authored value.
-			[[nodiscard]] EnvelopeSpec envelopeOr(const EnvelopeSpec& authored) const noexcept
-			{
-				return EnvelopeSpec{.attack_seconds
-					= attack.valueOr(authored.attack_seconds, attack_seconds_floor, attack_seconds_ceiling),
-					.decay_seconds = decay.valueOr(authored.decay_seconds, fall_seconds_floor, fall_seconds_ceiling),
-					.sustain_level
-					= sustain.valueOr(authored.sustain_level, sustain_level_floor, sustain_level_ceiling),
-					.release_seconds
-					= release.valueOr(authored.release_seconds, fall_seconds_floor, fall_seconds_ceiling)};
-			}
-
-			// The voice's waveform, given its evaluated one.
-			[[nodiscard]] Waveform waveformOr(Waveform evaluated) const noexcept
-			{
-				return waveform_active ? waveform : evaluated;
-			}
-
-			// The voice's filter routing, given its authored one.
-			[[nodiscard]] bool bypassFilterOr(bool authored) const noexcept
-			{
-				return bypass_filter_active ? bypass_filter : authored;
-			}
-
-			// Writes the voice's phase restart, given its authored one, into
-			// `voice_block`.
-			void writePhaseRestart(VoiceParameters& voice_block, bool authored) const noexcept
-			{
-				voice_block.restart_phase_on_gate = restart_phase_on_gate_active ? restart_phase_on_gate : authored;
-				voice_block.start_phase = start_phase;
-			}
-		};
-
 		// Writes one voice's evaluated parameters into `voice_block` with
-		// `external` applied on top, clamping frequency, pulse width and gain
-		// to their runtime ranges. `frequency` already includes the external
-		// pitch.
+		// `lfos` and `external` applied on top, clamping frequency, pulse width
+		// and gain to their runtime ranges. `frequency` already includes the
+		// LFO's and the external pitch.
 		void writeVoiceBlock(VoiceParameters& voice_block,
 			const VoiceTableState& state,
+			const VoiceLfoValues& lfos,
 			const ExternalVoiceControl& external,
 			float frequency,
 			float nyquist,
@@ -1221,10 +1024,13 @@ namespace glirps::impl
 		{
 			voice_block.waveform = external.waveformOr(state.waveform_current);
 			voice_block.frequency_hz = clampToRange(frequency, frequency_hz_floor, nyquist);
-			voice_block.pulse_width = clampToRange(state.pulse_width_current + external.pulse_width_offset,
-				pulse_width_floor,
-				pulse_width_ceiling);
-			voice_block.gain = clampToRange(state.gain_current * external.gain_multiplier, gain_floor, gain_ceiling);
+			voice_block.pulse_width
+				= clampToRange(state.pulse_width_current + lfos.pulse_width + external.pulse_width_offset,
+					pulse_width_floor,
+					pulse_width_ceiling);
+			voice_block.gain = clampToRange(state.gain_current * lfos.gain_factor * external.gain_multiplier,
+				gain_floor,
+				gain_ceiling);
 			voice_block.gate_on = gate_on;
 		}
 
@@ -1291,6 +1097,15 @@ namespace glirps::impl
 			// pitch (base cents plus the accumulated pitch slide) by
 			// `evaluateTick`. Zero leaves the authored pitch unchanged.
 			float external_pitch_cents = 0.0f;
+			// Replaces the program's `SoundProgram::pitch_glide_seconds` while
+			// `external_pitch_glide_active` is true.
+			float external_pitch_glide_seconds = 0.0f;
+			bool external_pitch_glide_active = false;
+			// The glides of `external_pitch_cents` and of each voice's
+			// `ExternalVoiceControl::pitch_cents`, which `evaluateTick` adds
+			// to the pitch. `start` puts them at their targets.
+			PitchGlide shared_pitch_glide;
+			std::array<PitchGlide, max_voices_per_instance> voice_pitch_glides{};
 			// External per-tick filter cutoff override in hertz, set
 			// through `start` or `Synth::updateControlParams`. Meaningful
 			// only when `external_cutoff_active` is true.
@@ -1321,6 +1136,8 @@ namespace glirps::impl
 			{
 				chip_output_gain = program->output_gain;
 				external_pitch_cents = 0.0f;
+				external_pitch_glide_seconds = 0.0f;
+				external_pitch_glide_active = false;
 				external_cutoff_hz = 0.0f;
 				external_cutoff_active = false;
 				external_resonance_q = 0.0f;
@@ -1345,6 +1162,15 @@ namespace glirps::impl
 					external_pitch_cents = 0.0f;
 				else if ((params.flags & ControlFlag::pitch_cents) != 0 && std::isfinite(params.pitch_cents))
 					external_pitch_cents = params.pitch_cents;
+				if ((resets & ControlFlag::pitch_glide_seconds) != 0)
+					external_pitch_glide_active = false;
+				else if ((params.flags & ControlFlag::pitch_glide_seconds) != 0
+					&& std::isfinite(params.pitch_glide_seconds))
+				{
+					external_pitch_glide_seconds
+						= std::clamp(params.pitch_glide_seconds, 0.0f, pitch_glide_seconds_ceiling);
+					external_pitch_glide_active = true;
+				}
 				if ((resets & ControlFlag::cutoff_hz) != 0)
 				{
 					external_cutoff_hz = 0.0f;
@@ -1598,7 +1424,8 @@ namespace glirps::impl
 		// against the multiplier, so the multiplier is checked before it.
 		if (hasInvalidVoiceCount(program) || hasOutOfRangeTickMultiplier(program) || hasInvalidTable(program)
 			|| hasOutOfRangeBitDepths(program) || hasInvalidAccumulateBounds(program)
-			|| hasInvalidRoutingSource(program) || hasInvalidKeyTracking(program))
+			|| hasInvalidRoutingSource(program) || hasInvalidKeyTracking(program) || hasInvalidLfo(program)
+			|| hasInvalidPitchGlide(program))
 			return std::unexpected(StartError::invalid_program);
 
 		// Slots are checked before voices, so `chip_instances_exhausted` wins
@@ -1659,9 +1486,14 @@ namespace glirps::impl
 			if ((voice_control.flags & VoiceControlFlag::start_phase) != 0)
 				control.external_voices.at(v).start_phase = clampToRange(voice_control.start_phase, 0.0f, 1.0f);
 		}
+		// The pitch given to `start` applies at once: only later changes glide.
+		control.shared_pitch_glide.reset(control.external_pitch_cents);
+		for (std::uint32_t v = 0; v < max_voices_per_instance; ++v)
+			control.voice_pitch_glides.at(v).reset(control.external_voices.at(v).pitch_cents);
 
 		// Resets for slot reuse.
 		render_slot.renderer->resetState();
+		render_slot.renderer->setSidRingMod(program.grit.enable_sid_ring_mod);
 
 		// The base block tracks the base pitch with the initial live pitch,
 		// and for a voice source that voice's initial live pitch too, as its
@@ -1864,6 +1696,8 @@ namespace glirps::impl
 		const SoundProgram& program = *slot.program;
 		const std::uint32_t multiplier = program.grit.tick_multiplier;
 		const std::uint32_t count = std::min(multiplier, static_cast<std::uint32_t>(blocks.size()));
+		// The rate a live pitch glides at, one step per effective tick.
+		const auto ticks_per_second = static_cast<float>(control_grid_base_rate_hz * multiplier);
 		const float nyquist = nyquistFrequency(impl_->sample_rate_hz);
 		const float cutoff_ceiling = cutoffCeiling(impl_->sample_rate_hz);
 
@@ -1899,6 +1733,11 @@ namespace glirps::impl
 			// inside the voice loop below, since every voice in a block
 			// shares the same chip-wide gate state.
 			chip_gate_on = computeGateOn(program.gate, block_time, multiplier, slot.gate_held);
+			// The live pitches glide once per effective tick, in every
+			// block.
+			const float shared_pitch_cents = slot.shared_pitch_glide.advance(slot.external_pitch_cents,
+				slot.external_pitch_glide_active ? slot.external_pitch_glide_seconds : program.pitch_glide_seconds,
+				ticks_per_second);
 
 			// The instance gate's edges, for the filter tables. An instance
 			// gate held closed by the onset delay opens at the onset.
@@ -1916,7 +1755,7 @@ namespace glirps::impl
 				slot.pitch_variation_semitones,
 				0,
 				program.base_pitch.cents,
-				slot.external_pitch_cents);
+				shared_pitch_cents);
 
 			const std::span<const VoiceProgram> voices(program.voices, program.voice_count);
 			const std::span<VoiceParameters> block_voices(block.voices.data(), block.voice_count);
@@ -1951,6 +1790,7 @@ namespace glirps::impl
 					.voice_index = v};
 				if (voice_active)
 					advanceVoiceGateTable(state, voice, clock);
+				VoiceLfoValues lfo_values;
 
 				// The voice's gate-on edge: its gate is open in this block and
 				// was closed in the previous one. A voice that becomes active
@@ -1970,10 +1810,16 @@ namespace glirps::impl
 					clock.note_time = block_time - state.note_origin + state.note_offset;
 					clock.note = state.note_count;
 					advanceVoiceTables(state, voice, clock);
+					// The LFOs count from the voice's start, as its tables
+					// do.
+					lfo_values = evaluateVoiceLfos(voice.lfos, clock.time, multiplier, slot.table_seed, v);
 				}
 
-				const float offset_cents = state.pitch_slide_accum_cents + slot.external_pitch_cents
-					+ state.pitch_offset_cents + external.pitch_cents;
+				const float voice_pitch_cents = slot.voice_pitch_glides.at(v).advance(external.pitch_cents,
+					external.pitch_glide_active ? external.pitch_glide_seconds : voice.pitch_glide_seconds,
+					ticks_per_second);
+				const float offset_cents = state.pitch_slide_accum_cents + shared_pitch_cents + state.pitch_offset_cents
+					+ (lfo_values.pitch_semitones * cents_per_semitone) + voice_pitch_cents;
 				const float frequency = assembleVoiceFrequency(program.base_pitch.semitone,
 					slot.pitch_variation_semitones,
 					state.arpeggio_offset,
@@ -1989,7 +1835,7 @@ namespace glirps::impl
 				}
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
-				writeVoiceBlock(block_voice, state, external, frequency, nyquist, gate_on);
+				writeVoiceBlock(block_voice, state, lfo_values, external, frequency, nyquist, gate_on);
 				block_voice.bypass_filter = external.bypassFilterOr(voice.bypass_filter);
 				block_voice.ring_mod_on = external.ring_mod;
 				block_voice.hard_sync_on = external.hard_sync;
@@ -2030,6 +1876,18 @@ namespace glirps::impl
 			// genuine override, so the active flag rather than a sign check
 			// gates each. A live cutoff replaces the tracked one.
 			slot.applyFilterOverrides(block);
+			// The cutoff LFO applies on top of an override too: the override
+			// moves the center it wobbles around.
+			if (program.filter.lfos.cutoff.enabled)
+			{
+				const LfoSample sample = evaluateLfo(program.filter.lfos.cutoff,
+					block_time,
+					multiplier,
+					lfoSeed(slot.table_seed, 0, LfoSlot::cutoff));
+				block.cutoff_hz = clampToRange(block.cutoff_hz * std::exp2(sample.depth * sample.value),
+					cutoff_hz_floor,
+					cutoff_ceiling);
+			}
 
 			// Grit stage: quantizes every numeric field to the playing
 			// instance's grit profile, scaled by the global grit scale

@@ -38,6 +38,18 @@ export const tableRestarts = ['never', 'gateOn', 'instanceGateOn', 'anyVoiceGate
  */
 export type TableRestart = (typeof tableRestarts)[number];
 
+/** Every `LfoShape`. */
+export const lfoShapes = ['sine', 'triangle', 'square', 'saw', 'random'] as const;
+/**
+ * The waveform of an LFO, from -1 to 1 over a cycle that starts at
+ * `Lfo.phase`: `'sine'` starts at 0 and rises; `'triangle'` starts at 0, peaks
+ * at a quarter of the cycle, and is lowest at three quarters; `'square'` is 1
+ * for the first half and -1 for the second; `'saw'` rises from -1 to 1, or
+ * falls with a negative depth; `'random'` holds one value for each cycle,
+ * drawn from the sound's seed.
+ */
+export type LfoShape = (typeof lfoShapes)[number];
+
 /** Every `SteppingMode`. */
 export const steppingModes = ['truncate', 'round'] as const;
 /** How the grit stage maps a value onto its steps. */
@@ -70,10 +82,12 @@ export interface SoundProgram {
 	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
 	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
 	 * version 4 `grit.enableSidDecayRate`, `grit.raisedSustain`,
-	 * `grit.snapSustainChanges`, `grit.releaseFromSustainLevel`, the interpolation
-	 * mode `'exponential'`, `filter.keyTracking`, the `restart` of tables,
-	 * `Voice.restartPhaseOnGate`, and `Segment.durationsSubticks`. A program of
-	 * any version is read the same way.
+	 * `grit.snapSustainChanges`, `grit.releaseFromSustainLevel`,
+	 * `grit.enableSidRingMod`, the interpolation mode `'exponential'`,
+	 * `filter.keyTracking`, the `restart` of tables, `Segment.durationsSubticks`,
+	 * `Voice.restartPhaseOnGate`, `Voice.lfos`, `Filter.lfos`, and the
+	 * `pitchGlideSeconds` of the sound and of a voice. A program of any version
+	 * is read the same way.
 	 */
 	readonly formatVersion?: 1 | 2 | 3 | 4;
 	/** The pitch every voice starts from. */
@@ -92,6 +106,13 @@ export interface SoundProgram {
 	readonly filter?: Filter;
 	/** The level of the whole sound, 0 to 1. Default 1. */
 	readonly outputGain?: number;
+	/**
+	 * How long a change of the live `Controls.pitchCents` takes, 0 to 10
+	 * seconds: the pitch moves to the new value in equal steps, one per
+	 * effective tick. 0 changes it in one step. Default 0. New in format
+	 * version 4.
+	 */
+	readonly pitchGlideSeconds?: number;
 	/** 1 to 4 voices. */
 	readonly voices: readonly Voice[];
 }
@@ -185,6 +206,15 @@ export interface GritProfile {
 	 * version 3; to be removed in 1.0.
 	 */
 	readonly enableSidSustainNoRise?: boolean;
+	/**
+	 * Whether ring modulation works as on the reference chip. If true, a
+	 * triangle carrier has its sign flipped while the oscillator of its
+	 * `Voice.ringModSource` is in the second half of its cycle, whatever that
+	 * voice's waveform, and a carrier of any other waveform is not modulated.
+	 * If false, the carrier is multiplied by the source's output. The grit
+	 * scale does not affect it. New in format version 4. Default false.
+	 */
+	readonly enableSidRingMod?: boolean;
 }
 
 /** Quantization resolutions in bits, integers from 1 to 24. */
@@ -213,6 +243,8 @@ export interface Voice {
 	readonly envelope?: Envelope;
 	/** Changes the voice's parameters over time. */
 	readonly tables?: VoiceTables;
+	/** Low-frequency oscillators on the voice's parameters, on top of its tables. New in format version 4. */
+	readonly lfos?: VoiceLfos;
 	/**
 	 * When the voice starts, counted from the start of the sound, an integer
 	 * from 0 to 480000. Its tables count from this time. Default 0.
@@ -240,6 +272,12 @@ export interface Voice {
 	 * in format version 4.
 	 */
 	readonly restartPhaseOnGate?: boolean;
+	/**
+	 * How long a change of the voice's live `VoiceControls.pitchCents` takes, 0
+	 * to 10 seconds, as `SoundProgram.pitchGlideSeconds` does for the sound's.
+	 * Default 0. New in format version 4.
+	 */
+	readonly pitchGlideSeconds?: number;
 }
 
 /** An amplitude envelope. */
@@ -279,6 +317,8 @@ export interface Filter {
 	readonly tables?: FilterTables;
 	/** Moves the cutoff with the pitch. New in format version 4. Default: off. */
 	readonly keyTracking?: KeyTracking;
+	/** A low-frequency oscillator on the cutoff, on top of its table. New in format version 4. */
+	readonly lfos?: FilterLfos;
 }
 
 /**
@@ -305,6 +345,58 @@ export interface KeyTracking {
 	 *   the sound and of the voice.
 	 */
 	readonly source?: 'basePitch' | { readonly voice: number };
+}
+
+/**
+ * A low-frequency oscillator. It is applied on top of its parameter's table,
+ * or of the base value where there is no table, once per effective tick, and
+ * then clamped and quantized like the parameter. At a tick multiplier of 1
+ * that is 50 times a second, so a fast LFO aliases. How it combines with the
+ * parameter, and the unit of `depth`, depend on the parameter: see `VoiceLfos`
+ * and `FilterLfos`.
+ */
+export interface Lfo {
+	/** Default `'sine'`. */
+	readonly shape?: LfoShape;
+	/** The rate in hertz, 0.05 to 20. */
+	readonly hz: number;
+	/** The amount, in the unit and range of the parameter. */
+	readonly depth: number;
+	/** Where in its cycle the LFO starts, from 0 up to but not including 1. Default 0. */
+	readonly phase?: number;
+	/**
+	 * How long the LFO waits before it starts, an integer from 0 to 480000.
+	 * The cycle starts at `phase` when the wait ends. Default 0.
+	 */
+	readonly delaySubticks?: number;
+	/**
+	 * How long the depth then takes to rise from 0 to `depth`, an integer from 0
+	 * to 480000. Default 0, full depth at once.
+	 */
+	readonly fadeInSubticks?: number;
+}
+
+/** The LFOs of a voice. They count from the start of the voice, as its tables do. */
+export interface VoiceLfos {
+	/** Vibrato: semitones added to the pitch. `depth` from -120 to 120 semitones. */
+	readonly pitchOffset?: Lfo;
+	/** Pulse width modulation: added to the pulse width, which then stays within 0 to 1. `depth` from -1 to 1. */
+	readonly pulseWidth?: Lfo;
+	/**
+	 * Tremolo: the gain dips below its value by up to `depth`, and never rises
+	 * above it. `depth` from 0 to 1.
+	 */
+	readonly gain?: Lfo;
+}
+
+/** The LFO of the filter. It counts from the start of the sound, as the filter's tables do. */
+export interface FilterLfos {
+	/**
+	 * Filter wobble: multiplies the cutoff by 2 to the power of `depth` times
+	 * the LFO's value. `depth` in octaves, from -10 to 10. It also moves a live
+	 * `Controls.cutoffHz`.
+	 */
+	readonly cutoff?: Lfo;
 }
 
 /**

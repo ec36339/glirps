@@ -29,6 +29,16 @@ namespace glirps::impl
 	inline constexpr float default_filter_cutoff_hz = 20000.0f;
 	inline constexpr float default_filter_resonance_q = 0.707f;
 
+	// How ring modulation combines a voice with its source. See
+	// `GritProfile::enable_sid_ring_mod`.
+	enum class RingModModel : std::uint8_t
+	{
+		// The voice's output times the source's output.
+		multiply,
+		// As on the reference chip.
+		sid,
+	};
+
 	// One voice of a chip instance: oscillator, its pitched noise register,
 	// and its envelope, plus the parameters that shape the render.
 	struct ChipVoice
@@ -282,6 +292,13 @@ namespace glirps::impl
 			voice.hard_sync_enabled = hard_sync_on;
 		}
 
+		// Turns the reference chip's ring modulation on or off for every voice.
+		// See `GritProfile::enable_sid_ring_mod`. `resetState` turns it off.
+		void setSidRingMod(bool enabled) noexcept { sid_ring_mod_ = enabled; }
+
+		// Returns whether the reference chip's ring modulation is on.
+		[[nodiscard]] bool isSidRingModOn() const noexcept { return sid_ring_mod_; }
+
 		// Routes one voice through the shared filter or around it.
 		void setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept
 		{
@@ -377,15 +394,26 @@ namespace glirps::impl
 			return decimator_.getGroupDelayInFrames();
 		}
 
+		// Advances one output sample with the ring modulation that
+		// `setSidRingMod` selects. A caller that renders many samples selects it
+		// once with `advanceWith` instead.
+		float advance() noexcept
+		{
+			return sid_ring_mod_ ? advanceWith<RingModModel::sid>() : advanceWith<RingModModel::multiply>();
+		}
+
 		// Advances one output sample: steps the cutoff, resonance, output gain,
 		// and per-voice gain ramps once, then runs `oversampling_factor`
 		// internal steps through the voices and filter, then takes the
 		// decimated sample. Cutoff and resonance step once per output sample
 		// rather than per oversampled sub-step, so a ramp completes over
 		// `sub_block_frame_count` output samples regardless of the
-		// oversampling factor.
+		// oversampling factor. `Model` is the ring modulation, which the
+		// caller passes as `setSidRingMod` selects, so the choice is made once
+		// per rendered block rather than per sample.
+		template<RingModModel Model>
 		// NOLINTNEXTLINE(bugprone-exception-escape): every index is below `voice_count_`.
-		float advance() noexcept
+		float advanceWith() noexcept
 		{
 			stepRamp(cutoff_current_, cutoff_target_, cutoff_increment_);
 			stepRamp(resonance_current_, resonance_target_, resonance_increment_);
@@ -432,7 +460,13 @@ namespace glirps::impl
 						continue;
 					float sample = oscillatorOutput(voice);
 					if (voice.ring_mod_enabled && voice.ring_mod_source != ChipVoice::invalid_voice)
-						sample *= oscillatorOutput(voices_.at(voice.ring_mod_source));
+					{
+						const ChipVoice& source = voices_.at(voice.ring_mod_source);
+						if constexpr (Model == RingModModel::sid)
+							sample = sidRingModulated(voice, sample, source);
+						else
+							sample *= oscillatorOutput(source);
+					}
 					const float envelope_level = voice.envelope.advance();
 					float& sum = bypass_possible && voice.bypass_filter ? bypass_sum : filter_input;
 					sum += sample * envelope_level * voice.gain_current;
@@ -470,6 +504,7 @@ namespace glirps::impl
 				voice.ring_mod_enabled = true;
 				voice.hard_sync_enabled = true;
 			}
+			sid_ring_mod_ = false;
 			cutoff_target_ = default_filter_cutoff_hz;
 			cutoff_current_ = default_filter_cutoff_hz;
 			cutoff_increment_ = 0.0f;
@@ -503,6 +538,18 @@ namespace glirps::impl
 		static std::uint32_t validSourceOrNone(std::uint32_t source_index) noexcept
 		{
 			return source_index < max_voices_per_instance ? source_index : ChipVoice::invalid_voice;
+		}
+
+		// The reference chip's ring modulation of `sample`, the output of
+		// `carrier`: a triangle's sign flips while `source`'s oscillator is in
+		// the second half of its cycle, which is the exclusive or of the two top
+		// bits on the chip. The output of any other waveform is returned as it
+		// is.
+		static float sidRingModulated(const ChipVoice& carrier, float sample, const ChipVoice& source) noexcept
+		{
+			if (carrier.waveform == Waveform::triangle && source.oscillator.isInSecondHalf())
+				return -sample;
+			return sample;
 		}
 
 		// The voice's oscillator output for its configured waveform, or the
@@ -549,5 +596,6 @@ namespace glirps::impl
 		float output_gain_current_ = 1.0f;
 		float output_gain_increment_ = 0.0f;
 		std::array<ChipVoice, max_voices_per_instance> voices_;
+		bool sid_ring_mod_ = false;
 	};
 }

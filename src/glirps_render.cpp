@@ -268,6 +268,11 @@ namespace glirps
 		renderer->backend.setHardSyncSource(voice_index, source_index);
 	}
 
+	void blockRendererSetSidRingMod(BlockRendererHandle renderer, bool enabled) noexcept
+	{
+		renderer->backend.setSidRingMod(enabled);
+	}
+
 	void blockRendererSetVoiceFilterBypass(BlockRendererHandle renderer,
 		std::uint32_t voice_index,
 		bool bypass_filter) noexcept

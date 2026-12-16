@@ -28,6 +28,7 @@ namespace glirps::golden::detail
 		resonance_table,
 		filter_routing,
 		gate_retrigger,
+		lfos,
 	};
 
 	struct CaseSpec
@@ -121,6 +122,8 @@ namespace glirps::golden::detail
 		CaseSpec{.name = "release_from_sustain_level",
 			.release_from_sustain_level = true,
 			.expected_hash = 0x86d27c12dc89e782ULL},
+		// An LFO on each of the four targets, one of them random.
+		CaseSpec{.name = "lfos", .feature = Feature::lfos, .expected_hash = 0x16b8fbf2119148ceULL},
 		// The cases above without the output stage, so that a change of the
 	    // stage cannot hide a change of the voices.
 		CaseSpec{.name = "triangle_output_stage_none",
@@ -228,5 +231,9 @@ namespace glirps::golden::detail
 			.release_from_sustain_level = true,
 			.output_stage = OutputStageMode::none,
 			.expected_hash = 0x1f3b1c5e1d4f8255ULL},
+		CaseSpec{.name = "lfos_output_stage_none",
+			.feature = Feature::lfos,
+			.output_stage = OutputStageMode::none,
+			.expected_hash = 0xba21a805921cac1fULL},
 	};
 }

@@ -107,6 +107,10 @@ namespace glirps::impl
 		// overflow.
 		void setHardSyncSource(std::uint32_t voice_index, std::uint32_t source_index) noexcept;
 
+		// Turns the reference chip's ring modulation on or off. See
+		// `GritProfile::enable_sid_ring_mod`. `resetState` turns it off.
+		void setSidRingMod(bool enabled) noexcept;
+
 		// Routes one voice through the shared filter or around it.
 		void setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept;
 

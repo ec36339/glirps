@@ -31,6 +31,7 @@ Every time in a sound program, except the envelope times in seconds, is in *subt
 | `filter` | `FilterProgram` | see below | The filter shared by the voices that do not bypass it |
 | `output_gain` | linear multiplier | `[0, 1]` | Base shared output gain, relative to `nominal_source_level_db` |
 | `voices` | list | 1 to `max_voices_per_instance` entries | The voices this sound plays |
+| `pitch_glide_seconds` | seconds | `[0, 10]` (`pitch_glide_seconds_ceiling`) | How long a change of the live `ControlParams::pitch_cents` takes. See [pitch glide](chip-instance.md#pitch-glide) |
 
 In these tables, a list field is a non-owning pointer plus its count (`scale` and `scale_count`, `voices` and `voice_count`), and "empty" means the count is 0. An optional field is a value plus a `has_` presence flag, and "absent" means that flag is false. A table is present when its `enabled` member is true.
 
@@ -57,6 +58,7 @@ In these tables, a list field is a non-owning pointer plus its count (`scale` an
 | `raised_sustain` | none | `RaisedSustain::rise`, `hold` or `sid_fall` | How a sustain level that a live control raises above a voice's level is treated. Default `rise`. See [below](#live-sustain-changes) |
 | `snap_sustain_changes` | none | `false` or `true` | Whether a live change of the sustain level takes effect at once, as before GLIRPS 0.3. Default `false`. See [below](#live-sustain-changes) |
 | `release_from_sustain_level` | none | `false` or `true` | Whether the release time is measured from the sustain level, as before GLIRPS 0.3. Default `false`. See [below](#the-release-rate) |
+| `enable_sid_ring_mod` | none | `false` or `true` | Whether ring modulation works as on the reference chip: on a triangle carrier only, as a sign flip by the source's oscillator. Default `false`, a multiply by the source's output. See [the SID ring modulation](chip-instance.md#the-sid-ring-modulation) |
 
 #### The SID envelope rate counter delay bug
 
@@ -105,11 +107,13 @@ The release runs at a fixed rate, as on the reference chip: `release_seconds` is
 | `gain` | linear multiplier | `[0, 1]` | Base mix gain, applied after this voice's envelope |
 | `envelope` | `EnvelopeSpec` | see below | This voice's own envelope generator |
 | `tables` | `VoiceTables` | see below | Automation of this voice |
+| `lfos` | `VoiceLfos` | see [LFOs](#lfos) | Low-frequency oscillators on this voice's pitch, pulse width, and gain, on top of its tables |
 | `start_subtick` | subticks of instance time | `>= 0` | Time this voice becomes active at, and the time origin of its tables. `0` is immediate |
 | `ring_mod_source` | voice index | absent (`has_ring_mod_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice ring-modulates against |
 | `hard_sync_source` | voice index | absent (`has_hard_sync_source` false), or `[0, voice_count - 1]` excluding its own index | Voice this voice hard-syncs to |
 | `bypass_filter` | boolean | none | `false` (the default): the voice goes through the shared filter. `true`: it bypasses it. See [filter routing](chip-instance.md#filter-routing) |
 | `restart_phase_on_gate` | boolean | none | `false` (the default): the oscillator's phase runs on across notes. `true`: it restarts at the voice's start phase on every [gate-on edge](#gate-on-edges) of the voice. See [oscillator phase](chip-instance.md#oscillator-phase) |
+| `pitch_glide_seconds` | seconds | `[0, 10]` (`pitch_glide_seconds_ceiling`) | How long a change of this voice's live `VoiceControl::pitch_cents` takes. See [pitch glide](chip-instance.md#pitch-glide) |
 
 ### `EnvelopeSpec`
 
@@ -134,6 +138,7 @@ See [gain and the envelope](chip-instance.md#gain-and-the-envelope).
 | `saturation` | normalized | `[0, 1]` | Amount of [filter saturation](chip-instance.md#the-shared-filter) |
 | `tables` | `FilterTables` | see below | Automation of the shared filter. Its time origin is instance time 0 |
 | `key_tracking` | `FilterKeyTracking` | see below | How the cutoff follows the pitch. Off by default |
+| `lfos` | `FilterLfos` | see [LFOs](#lfos) | A low-frequency oscillator on the cutoff, on top of its table and key tracking. Its time origin is instance time 0 |
 
 ### `FilterKeyTracking`
 
@@ -235,6 +240,42 @@ A *gate-on edge* is a block whose gate is open while it was closed in the block 
 - **A restart** goes to time 0, not to `loop_start_subtick`. It begins a new pass, so the table's random values draw anew, and the draws of each note are still a function of the seed. A restarting accumulate table (`pitch_slide`, `pulse_width_delta`) also starts again from its base value: 0 cents, or the voice's `pulse_width`. An accumulate table that does not restart keeps its accumulated value.
 - **Applying only some blocks.** A consumer that applies only the last block due in a sub-block can skip a gate that is closed for only one effective tick. The tables then restart, but the envelope sees no edge.
 
+### LFOs
+
+An `Lfo` modulates one parameter on top of its table's value, or of its base value where the parameter has no table. A voice has at most one on each of its pitch, pulse width, and gain (`VoiceLfos`), and the filter one on its cutoff (`FilterLfos`). An `Lfo` with `enabled` false is ignored.
+
+| Field | Unit | Range | Meaning |
+| --- | --- | --- | --- |
+| `shape` | none | one `LfoShape` enumerator | The waveform. See below |
+| `hz` | hertz | positive and finite | The rate |
+| `depth` | the target's, see below | finite; `[0, 1]` for the gain | The amount |
+| `phase` | fraction of a cycle | `[0, 1)` | Where the cycle starts |
+| `delay_subticks` | subticks of the LFO's time | `>= 0` | Time before the LFO starts. Its cycle starts at `phase` when the delay ends |
+| `fade_in_subticks` | subticks | `>= 0` | Time after the delay over which the depth ramps linearly from 0 to `depth`. `0` starts at full depth |
+
+A voice's LFOs count from the voice's start, as its tables do; the filter's from instance time 0, as the filter's tables do.
+
+Each shape is a value `s` from -1 to 1 over one cycle:
+
+| `LfoShape` | Value |
+| --- | --- |
+| `sine` | Starts at 0 and rises |
+| `triangle` | Starts at 0, is 1 at a quarter of the cycle and -1 at three quarters |
+| `square` | 1 for the first half of the cycle, -1 for the second |
+| `saw` | Rises from -1 to 1. A negative `depth` makes it fall |
+| `random` | Sample and hold: one value per cycle, drawn uniformly from the instance's seed. Its draws do not change those of random table values |
+
+How the LFO combines with its target, and the unit of `depth`, are fixed per target:
+
+| Target | Combines | `depth` |
+| --- | --- | --- |
+| `VoiceLfos::pitch_offset` (vibrato) | `depth * s` semitones added to the pitch | semitones |
+| `VoiceLfos::pulse_width` (PWM) | `depth * s` added to the pulse width, which is then clamped to `[0, 1]`. A `pulse_width_delta` table does not add the LFO up | duty |
+| `VoiceLfos::gain` (tremolo) | The gain multiplied by `1 - depth * (s + 1) / 2`: it dips below its value by up to `depth` and never rises above it | `[0, 1]` |
+| `FilterLfos::cutoff` (filter wobble) | The cutoff multiplied by `2^(depth * s)`. It applies on top of a live cutoff override too | octaves |
+
+An LFO is sampled once per [effective tick](glossary.md#effective-tick), like a table, and its result is clamped and quantized like any parameter value. There is no audio-rate modulation. At a `tick_multiplier` of 1 the control rate is 50 Hz, so a fast LFO aliases. The phase comes from the time since the delay ended, so a rate that is not a whole number of ticks per cycle does not drift.
+
 ## What a sound program does not carry
 
 | Value | Why it is elsewhere |
@@ -268,6 +309,8 @@ A *gate-on edge* is a block whose gate is open while it was closed in the block 
 11. A `pitch_slide_bounds` or `pulse_width_delta_bounds` with a non-finite bound, with a bound outside the field's own default range (`[0, 1]` for `pulse_width_delta_bounds`), or with `max` below `min` when both are present.
 12. A `filter.key_tracking` with a non-finite `amount`, a `source` that is not an enumerator, or a `voice` source outside `[0, voice_count - 1]`.
 13. A table whose `restart` its place does not allow, or that is not an enumerator. See `Table<Row>`.
+14. An enabled `Lfo` with a `shape` that is not an enumerator, an `hz` that is not positive and finite, a `phase` outside `[0, 1)`, a `depth` that is not finite, or a gain `depth` outside `[0, 1]`.
+15. A `pitch_glide_seconds` of the sound or of a voice outside `[0, pitch_glide_seconds_ceiling]`, NaN included.
 
 **Every other range in the tables above is a precondition, not a check.** The library does not validate them, because a consumer's loader validates its authored content once already, and repeating that work on every start would duplicate it. A value outside a stated range still produces a defined result rather than undefined behavior: the emitted parameter block is clamped regardless of what the program held. A consumer that skips validation gets a wrong sound, never a crash.
 

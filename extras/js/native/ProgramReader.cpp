@@ -13,7 +13,8 @@ namespace glirps_js
 	{
 		constexpr std::uint32_t all_control_flags = glirps::ControlFlag::pitch_cents | glirps::ControlFlag::cutoff_hz
 			| glirps::ControlFlag::gain_multiplier | glirps::ControlFlag::resonance_q
-			| glirps::ControlFlag::filter_modes | glirps::ControlFlag::table_start_subticks;
+			| glirps::ControlFlag::filter_modes | glirps::ControlFlag::table_start_subticks
+			| glirps::ControlFlag::pitch_glide_seconds;
 		constexpr std::uint32_t all_voice_control_flags = glirps::VoiceControlFlag::pitch_cents
 			| glirps::VoiceControlFlag::pulse_width | glirps::VoiceControlFlag::gain_multiplier
 			| glirps::VoiceControlFlag::waveform | glirps::VoiceControlFlag::bypass_filter
@@ -21,7 +22,7 @@ namespace glirps_js
 			| glirps::VoiceControlFlag::decay_seconds | glirps::VoiceControlFlag::sustain_level
 			| glirps::VoiceControlFlag::release_seconds | glirps::VoiceControlFlag::ring_mod
 			| glirps::VoiceControlFlag::hard_sync | glirps::VoiceControlFlag::restart_phase_on_gate
-			| glirps::VoiceControlFlag::start_phase;
+			| glirps::VoiceControlFlag::start_phase | glirps::VoiceControlFlag::pitch_glide_seconds;
 
 		// Reads the array in order. After the first failure, `ok` stays false and
 		// every read returns zero.
@@ -261,6 +262,17 @@ namespace glirps_js
 			bounds.max = reader.real();
 		}
 
+		void readLfo(Reader& reader, glirps::Lfo& lfo)
+		{
+			lfo.enabled = reader.flag();
+			lfo.shape = reader.choice(glirps::LfoShape::random);
+			lfo.hz = reader.real();
+			lfo.depth = reader.real();
+			lfo.phase = reader.real();
+			lfo.delay_subticks = reader.integer<std::uint32_t>();
+			lfo.fade_in_subticks = reader.integer<std::uint32_t>();
+		}
+
 		void readVoice(Reader& reader, glirps::VoiceProgram& voice, std::uint32_t voice_count)
 		{
 			voice.waveform = reader.choice(glirps::Waveform::noise);
@@ -288,6 +300,10 @@ namespace glirps_js
 			readBounds(reader, voice.tables.pitch_slide_bounds);
 			readBounds(reader, voice.tables.pulse_width_delta_bounds);
 			voice.restart_phase_on_gate = reader.flag();
+			readLfo(reader, voice.lfos.pitch_offset);
+			readLfo(reader, voice.lfos.pulse_width);
+			readLfo(reader, voice.lfos.gain);
+			voice.pitch_glide_seconds = reader.real();
 		}
 	}
 
@@ -303,6 +319,7 @@ namespace glirps_js
 		const auto release = reader.integer<std::uint32_t>();
 		program.gate = glirps::GateProgram{.has_release_subtick = release != 0, .release_subtick = release};
 		program.output_gain = reader.real();
+		program.pitch_glide_seconds = reader.real();
 
 		program.grit.tick_multiplier = reader.integer<std::uint32_t>();
 		program.grit.stepping_mode = reader.choice(glirps::SteppingMode::round);
@@ -316,6 +333,7 @@ namespace glirps_js
 		program.grit.raised_sustain = reader.choice(glirps::RaisedSustain::sid_fall);
 		program.grit.snap_sustain_changes = reader.flag();
 		program.grit.release_from_sustain_level = reader.flag();
+		program.grit.enable_sid_ring_mod = reader.flag();
 
 		program.filter.modes = readFilterModes(reader);
 		program.filter.cutoff_hz = reader.real();
@@ -335,6 +353,8 @@ namespace glirps_js
 			if (tracking.voice >= voice_count)
 				reader.fail();
 		}
+
+		readLfo(reader, program.filter.lfos.cutoff);
 
 		const std::uint32_t scale_count = reader.within(0, program_max_scale_size);
 		for (std::uint32_t i = 0; i < scale_count; ++i)
@@ -366,6 +386,7 @@ namespace glirps_js
 		controls.gain_multiplier = reader.real();
 		controls.resonance_q = reader.real();
 		controls.filter_modes = readFilterModes(reader);
+		controls.pitch_glide_seconds = reader.real();
 
 		for (glirps::VoiceControl& voice : controls.voices)
 		{
@@ -385,6 +406,7 @@ namespace glirps_js
 			voice.hard_sync = reader.flag();
 			voice.restart_phase_on_gate = reader.flag();
 			voice.start_phase = reader.real();
+			voice.pitch_glide_seconds = reader.real();
 		}
 		controls.table_start_subticks = reader.integer<std::uint32_t>();
 		return reader.ok() && reader.atEnd();

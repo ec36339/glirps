@@ -108,6 +108,8 @@ namespace glirps::impl
 		impl_->chip.setHardSyncSource(voice_index, source_index);
 	}
 
+	void BlockRenderer::setSidRingMod(bool enabled) noexcept { impl_->chip.setSidRingMod(enabled); }
+
 	void BlockRenderer::setVoiceFilterBypass(std::uint32_t voice_index, bool bypass_filter) noexcept
 	{
 		impl_->chip.setVoiceFilterBypass(voice_index, bypass_filter);
@@ -149,8 +151,18 @@ namespace glirps::impl
 	void BlockRenderer::render(std::span<float> output) noexcept
 	{
 		assert(output.size() % sub_block_frame_count == 0);
-		for (float& out : output)
-			out = impl_->chip.advance();
+		// The ring modulation is chosen once for the block, not per sample.
+		ChipInstance& chip = impl_->chip;
+		if (chip.isSidRingModOn())
+		{
+			for (float& out : output)
+				out = chip.advanceWith<RingModModel::sid>();
+		}
+		else
+		{
+			for (float& out : output)
+				out = chip.advanceWith<RingModModel::multiply>();
+		}
 	}
 
 	float BlockRenderer::renderOne() noexcept { return impl_->chip.advance(); }

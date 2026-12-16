@@ -33,6 +33,8 @@ function withField(path: string, value: unknown): unknown {
 const withVoice = (fields: object, grit: object = {}) => ({ gate: 'held', grit, voices: [fields] });
 const withTable = (name: string, table: unknown, grit: object = {}) => withVoice({ tables: { [name]: table } }, grit);
 const withFilterTable = (name: string, table: unknown) => ({ ...held, filter: { tables: { [name]: table } } });
+const withLfo = (name: string, lfo: unknown) => withVoice({ lfos: { [name]: lfo } });
+const noLfo = { enabled: false, shape: 0, hz: 1, depth: 0, phase: 0, delaySubticks: 0, fadeInSubticks: 0 };
 
 describe('checkProgram', () => {
 	test('fills in every default', () => {
@@ -41,6 +43,7 @@ describe('checkProgram', () => {
 			cents: 0,
 			releaseSubtick: 0,
 			outputGain: 1,
+			pitchGlideSeconds: 0,
 			grit: {
 				tickMultiplier: 1,
 				steppingMode: 0,
@@ -54,10 +57,12 @@ describe('checkProgram', () => {
 				raisedSustain: 0,
 				snapSustainChanges: false,
 				releaseFromSustainLevel: false,
+				enableSidRingMod: false,
 			},
 			filter: {
 				modes: 1, cutoffHz: 20000, resonanceQ: 0.707, saturation: 0,
 				keyTracking: { amount: 0, referenceSemitone: 36, referenceCents: 0, voice: -1 },
+				cutoffLfo: noLfo,
 			},
 			scale: [],
 			voices: [{
@@ -75,6 +80,10 @@ describe('checkProgram', () => {
 				restartPhaseOnGate: false,
 				pitchSlideBounds: { min: undefined, max: undefined },
 				pulseWidthDeltaBounds: { min: undefined, max: undefined },
+				pitchOffsetLfo: noLfo,
+				pulseWidthLfo: noLfo,
+				gainLfo: noLfo,
+				pitchGlideSeconds: 0,
 			}],
 			tables: [],
 		});
@@ -93,6 +102,8 @@ describe('checkProgram', () => {
 		['basePitch.semitone', 'semitone', true],
 		['basePitch.cents', 'cents', true],
 		['outputGain', 'outputGain'],
+		['pitchGlideSeconds', 'pitchGlideSeconds'],
+		['voices.0.pitchGlideSeconds', 'pitchGlideSeconds'],
 		['grit.tickMultiplier', 'tickMultiplier', true],
 		['grit.bitDepths.pitch', 'bitDepth', true],
 		['grit.bitDepths.pulseWidth', 'bitDepth', true],
@@ -244,6 +255,9 @@ describe('checkProgram', () => {
 			[withVoice({ tables: { gain: { values: [1] }, gainBounds: {} } }), 'voices[0].tables.gainBounds'],
 			[withVoice({ tables: { pitchSlide: { values: [1] }, pitchSlideBounds: { mid: 1 } } }),
 				'voices[0].tables.pitchSlideBounds.mid'],
+			[withVoice({ lfos: { cutoff: { hz: 1, depth: 1 } } }), 'voices[0].lfos.cutoff'],
+			[withLfo('gain', { hz: 1, depth: 1, rate: 1 }), 'voices[0].lfos.gain.rate'],
+			[{ ...held, filter: { lfos: { resonance: { hz: 1, depth: 1 } } } }, 'filter.lfos.resonance'],
 		];
 		for (const [input, path] of cases) assert.deepEqual(errorsOf(input), [`${path}: ${message}`]);
 	});
@@ -340,6 +354,17 @@ describe('checkProgram', () => {
 
 	test('accepts a grit profile spread from the defaults', () => {
 		assert.deepEqual(errorsOf(withVoice({}, { ...defaults.grit })), []);
+	});
+
+	test('takes the SID ring modulation setting', () => {
+		const sidRingMod = (grit: object) => checkProgram(withVoice({}, grit)).grit.enableSidRingMod;
+		assert.equal(sidRingMod({}), false);
+		assert.equal(sidRingMod({ enableSidRingMod: true }), true);
+		assert.equal(sidRingMod({ enableSidRingMod: false }), false);
+		for (const bad of [0, 1, 'true', null]) {
+			assert.deepEqual(errorsOf(withVoice({}, { enableSidRingMod: bad })),
+				['grit.enableSidRingMod: must be true or false']);
+		}
 	});
 
 	test('reports every error at once', () => {
@@ -641,6 +666,71 @@ describe('tables', () => {
 			['voices[0].tables.pitchSlideBounds: needs a pitchSlide table']);
 		assert.deepEqual(errorsOf(withVoice({ tables: { pulseWidthDeltaBounds: {} } })),
 			['voices[0].tables.pulseWidthDeltaBounds: needs a pulseWidthDelta table']);
+	});
+});
+
+describe('LFOs', () => {
+	test('are encoded with every field, and with indices for shapes', () => {
+		const lfo = { shape: 'saw', hz: 6.8, depth: -0.5, phase: 0.25, delaySubticks: 112, fadeInSubticks: 96 };
+		const checked = checkProgram({ ...withLfo('pitchOffset', lfo), filter: { lfos: { cutoff: { hz: 2, depth: 3 } } } });
+		assert.deepEqual(checked.voices[0]?.pitchOffsetLfo,
+			{ enabled: true, shape: 3, hz: 6.8, depth: -0.5, phase: 0.25, delaySubticks: 112, fadeInSubticks: 96 });
+		assert.deepEqual(checked.voices[0]?.pulseWidthLfo, noLfo);
+		assert.deepEqual(checked.filter.cutoffLfo,
+			{ enabled: true, shape: 0, hz: 2, depth: 3, phase: 0, delaySubticks: 0, fadeInSubticks: 0 });
+	});
+
+	test('take each shape', () => {
+		['sine', 'triangle', 'square', 'saw', 'random'].forEach((shape, i) => {
+			assert.equal(checkProgram(withLfo('gain', { shape, hz: 1, depth: 1 })).voices[0]?.gainLfo.shape, i);
+		});
+		assert.deepEqual(errorsOf(withLfo('gain', { shape: 'ramp', hz: 1, depth: 1 })),
+			['voices[0].lfos.gain.shape: must be one of sine, triangle, square, saw, random']);
+	});
+
+	test('need a rate and a depth', () => {
+		assert.deepEqual(errorsOf(withLfo('gain', {})),
+			['voices[0].lfos.gain.hz: is required', 'voices[0].lfos.gain.depth: is required']);
+		assert.deepEqual(errorsOf(withLfo('gain', null)), ['voices[0].lfos.gain: must be an object']);
+	});
+
+	test('check the rate, the phase, and the times', () => {
+		const at = (field: object) => errorsOf(withLfo('pitchOffset', { hz: 1, depth: 1, ...field }));
+		assert.deepEqual(at({ hz: 0.05 }), []);
+		assert.deepEqual(at({ hz: 20 }), []);
+		for (const hz of [0.04, 21, 0, NaN, '1']) {
+			assert.deepEqual(at({ hz }), ['voices[0].lfos.pitchOffset.hz: must be from 0.05 to 20'], String(hz));
+		}
+		assert.deepEqual(at({ phase: 0 }), []);
+		assert.deepEqual(at({ phase: 0.999 }), []);
+		// 0.99999999 is 1 in single precision, which the engine uses.
+		for (const phase of [1, 0.99999999, -0.1, NaN, '0']) {
+			assert.deepEqual(at({ phase }),
+				['voices[0].lfos.pitchOffset.phase: must be from 0 up to but not including 1'], String(phase));
+		}
+		assert.deepEqual(at({ delaySubticks: 480000, fadeInSubticks: 480000 }), []);
+		assert.deepEqual(at({ delaySubticks: 1.5 }),
+			['voices[0].lfos.pitchOffset.delaySubticks: must be an integer from 0 to 480000']);
+		assert.deepEqual(at({ fadeInSubticks: -1 }),
+			['voices[0].lfos.pitchOffset.fadeInSubticks: must be an integer from 0 to 480000']);
+	});
+
+	test('check the depth in the range of their parameter', () => {
+		const depths: [name: string, min: number, max: number][] = [
+			['pitchOffset', -120, 120], ['pulseWidth', -1, 1], ['gain', 0, 1],
+		];
+		for (const [name, min, max] of depths) {
+			assert.deepEqual(errorsOf(withLfo(name, { hz: 1, depth: min })), []);
+			assert.deepEqual(errorsOf(withLfo(name, { hz: 1, depth: max })), []);
+			for (const depth of [min - 0.01, max + 0.01, NaN]) {
+				assert.deepEqual(errorsOf(withLfo(name, { hz: 1, depth })),
+					[`voices[0].lfos.${name}.depth: must be from ${min} to ${max}`], `${name} ${depth}`);
+			}
+		}
+		const cutoff = (depth: number) => errorsOf({ ...held, filter: { lfos: { cutoff: { hz: 1, depth } } } });
+		assert.deepEqual(cutoff(-10), []);
+		assert.deepEqual(cutoff(10), []);
+		assert.deepEqual(cutoff(10.5), ['filter.lfos.cutoff.depth: must be from -10 to 10']);
 	});
 });
 

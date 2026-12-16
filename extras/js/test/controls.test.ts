@@ -62,6 +62,28 @@ describe('live controls', () => {
 		close();
 	});
 
+	test('the pitch glides over the glide time, which a control can replace', async () => {
+		const { sound, next, close } = await playing({ ...tone, pitchGlideSeconds: 0.4 });
+		near(frequency(await next()), 220, 5);
+		sound.updateControls({ pitchCents: 1200 });
+		// Half way through the glide, then past its end.
+		const gliding = frequency(await next(0.2, 0));
+		assert.ok(gliding > 260 && gliding < 400, `${gliding} Hz`);
+		near(frequency(await next(0.5, 0.3)), 440, 5);
+		sound.updateControls({ pitchGlideSeconds: 0, pitchCents: 0 });
+		near(frequency(await next(0.2, 0.05)), 220, 5);
+		close();
+	});
+
+	test('the pitch of one voice glides over its own glide time', async () => {
+		const { sound, next, close } = await playing(tone);
+		sound.updateControls({ voices: [{ pitchGlideSeconds: 0.4, pitchCents: 1200 }] });
+		const gliding = frequency(await next(0.2, 0));
+		assert.ok(gliding > 260 && gliding < 400, `${gliding} Hz`);
+		near(frequency(await next(0.5, 0.3)), 440, 5);
+		close();
+	});
+
 	test('the cutoff', async () => {
 		const { sound, next, close } = await playing(saw);
 		const open = rms(await next());

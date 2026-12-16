@@ -4,6 +4,7 @@ import { defaults, limits, subticksPerBaseTick, type ValueRange } from './limits
 import {
 	filterModes,
 	interpolationModes,
+	lfoShapes,
 	ProgramError,
 	raisedSustainModes,
 	steppingModes,
@@ -34,6 +35,7 @@ export interface CheckedProgram {
 	/** 0 for a held sound. */
 	readonly releaseSubtick: number;
 	readonly outputGain: number;
+	readonly pitchGlideSeconds: number;
 	readonly grit: CheckedGrit;
 	readonly filter: CheckedFilter;
 	readonly scale: readonly number[];
@@ -55,6 +57,7 @@ export interface CheckedGrit {
 	readonly raisedSustain: number;
 	readonly snapSustainChanges: boolean;
 	readonly releaseFromSustainLevel: boolean;
+	readonly enableSidRingMod: boolean;
 }
 
 /** @internal */
@@ -65,6 +68,7 @@ export interface CheckedFilter {
 	readonly resonanceQ: number;
 	readonly saturation: number;
 	readonly keyTracking: CheckedKeyTracking;
+	readonly cutoffLfo: CheckedLfo;
 }
 
 /** @internal */
@@ -75,6 +79,22 @@ export interface CheckedKeyTracking {
 	/** -1 for the base pitch, otherwise the index of the voice. */
 	readonly voice: number;
 }
+
+/** An LFO; `enabled` false for none. @internal */
+export interface CheckedLfo {
+	readonly enabled: boolean;
+	/** Index into `lfoShapes`. */
+	readonly shape: number;
+	readonly hz: number;
+	readonly depth: number;
+	readonly phase: number;
+	readonly delaySubticks: number;
+	readonly fadeInSubticks: number;
+}
+
+/** The engine's LFO when there is none. */
+const noLfo: CheckedLfo = Object.freeze(
+	{ enabled: false, shape: 0, hz: 1, depth: 0, phase: 0, delaySubticks: 0, fadeInSubticks: 0 });
 
 /** @internal */
 export interface CheckedVoice {
@@ -93,6 +113,10 @@ export interface CheckedVoice {
 	readonly restartPhaseOnGate: boolean;
 	readonly pitchSlideBounds: CheckedBounds;
 	readonly pulseWidthDeltaBounds: CheckedBounds;
+	readonly pitchOffsetLfo: CheckedLfo;
+	readonly pulseWidthLfo: CheckedLfo;
+	readonly gainLfo: CheckedLfo;
+	readonly pitchGlideSeconds: number;
 }
 
 /** @internal */
@@ -324,7 +348,8 @@ class Reader {
 	grit(value: unknown): CheckedGrit {
 		const grit = this.object(value, 'grit',
 			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug', 'enableSidDecayRate',
-				'raisedSustain', 'snapSustainChanges', 'releaseFromSustainLevel', 'enableSidSustainNoRise']);
+				'raisedSustain', 'snapSustainChanges', 'releaseFromSustainLevel', 'enableSidSustainNoRise',
+				'enableSidRingMod']);
 		const names = ['pitch', 'pulseWidth', 'cutoff', 'resonance', 'gain'] as const;
 		const depths = this.object(grit.bitDepths, 'grit.bitDepths', names);
 		const bits = (name: (typeof names)[number]) =>
@@ -349,6 +374,8 @@ class Reader {
 				defaults.grit.snapSustainChanges),
 			releaseFromSustainLevel: this.boolean(grit.releaseFromSustainLevel, 'grit.releaseFromSustainLevel',
 				defaults.grit.releaseFromSustainLevel),
+			enableSidRingMod: this.boolean(grit.enableSidRingMod, 'grit.enableSidRingMod',
+				defaults.grit.enableSidRingMod),
 		};
 	}
 
@@ -382,7 +409,8 @@ class Reader {
 
 	filter(value: unknown, voiceCount: number): CheckedFilter {
 		const filter = this.object(value, 'filter',
-			['modes', 'cutoffHz', 'resonanceQ', 'saturation', 'tables', 'keyTracking']);
+			['modes', 'cutoffHz', 'resonanceQ', 'saturation', 'tables', 'keyTracking', 'lfos']);
+		const lfos = this.object(filter.lfos, 'filter.lfos', ['cutoff']);
 		const tables = this.object(filter.tables, 'filter.tables', filterTableNames);
 		for (const name of filterTableNames) this.table(tables[name], `filter.tables.${name}`, name, 0);
 		return {
@@ -393,6 +421,40 @@ class Reader {
 			saturation: this.number(filter.saturation, 'filter.saturation', defaults.filter.saturation,
 				limits.saturation),
 			keyTracking: this.keyTracking(filter.keyTracking, voiceCount),
+			cutoffLfo: this.lfo(lfos.cutoff, 'filter.lfos.cutoff', limits.lfoCutoffOctaves),
+		};
+	}
+
+	/** An LFO, if there is one, with `depth` within `depthRange`. */
+	lfo(value: unknown, path: string, depthRange: ValueRange): CheckedLfo {
+		if (value === undefined) return noLfo;
+		if (!isObject(value)) {
+			this.fail(path, 'must be an object');
+			return noLfo;
+		}
+		const lfo = this.object(value, path, ['shape', 'hz', 'depth', 'phase', 'delaySubticks', 'fadeInSubticks']);
+		const required = (name: 'hz' | 'depth', range: ValueRange) => {
+			if (lfo[name] !== undefined) return this.number(lfo[name], `${path}.${name}`, 0, range);
+			this.fail(`${path}.${name}`, 'is required');
+			return 0;
+		};
+		const hz = required('hz', limits.lfoHz);
+		const depth = required('depth', depthRange);
+		let phase = 0;
+		if (lfo.phase !== undefined) {
+			// The end is excluded: a phase of 1 is the next cycle's 0. The engine
+			// holds it in single precision, where a phase just below 1 is 1.
+			if (typeof lfo.phase === 'number' && lfo.phase >= 0 && Math.fround(lfo.phase) < 1) phase = lfo.phase;
+			else this.fail(`${path}.phase`, 'must be from 0 up to but not including 1');
+		}
+		return {
+			enabled: true,
+			shape: this.choice(lfo.shape, `${path}.shape`, 'sine', lfoShapes),
+			hz,
+			depth,
+			phase,
+			delaySubticks: this.integer(lfo.delaySubticks, `${path}.delaySubticks`, 0, limits.subtick),
+			fadeInSubticks: this.integer(lfo.fadeInSubticks, `${path}.fadeInSubticks`, 0, limits.subtick),
 		};
 	}
 
@@ -647,7 +709,9 @@ class Reader {
 		if (value === undefined) this.fail(path, 'must be an object');
 		const voice = this.object(value, path,
 			['waveform', 'pulseWidth', 'gain', 'envelope', 'tables', ...startNames, 'ringModSource', 'hardSyncSource',
-				'bypassFilter', 'restartPhaseOnGate']);
+				'bypassFilter', 'restartPhaseOnGate', 'lfos', 'pitchGlideSeconds']);
+		const lfosPath = `${path}.lfos`;
+		const lfos = this.object(voice.lfos, lfosPath, ['pitchOffset', 'pulseWidth', 'gain']);
 
 		const at = `${path}.envelope`;
 		const envelope = this.object(voice.envelope, at,
@@ -693,6 +757,11 @@ class Reader {
 				tables['pitchSlide'] !== undefined, 'pitchSlide', { min: -Number.MAX_VALUE, max: Number.MAX_VALUE }),
 			pulseWidthDeltaBounds: this.bounds(tables['pulseWidthDeltaBounds'], `${tablesPath}.pulseWidthDeltaBounds`,
 				tables['pulseWidthDelta'] !== undefined, 'pulseWidthDelta', limits.pulseWidth),
+			pitchOffsetLfo: this.lfo(lfos.pitchOffset, `${lfosPath}.pitchOffset`, limits.pitchOffset),
+			pulseWidthLfo: this.lfo(lfos.pulseWidth, `${lfosPath}.pulseWidth`, limits.pulseWidthDelta),
+			gainLfo: this.lfo(lfos.gain, `${lfosPath}.gain`, limits.voiceGain),
+			pitchGlideSeconds: this.number(voice.pitchGlideSeconds, `${path}.pitchGlideSeconds`,
+				defaults.voice.pitchGlideSeconds, limits.pitchGlideSeconds),
 		};
 	}
 
@@ -711,7 +780,8 @@ export function checkProgram(input: unknown): CheckedProgram {
 	const reader = new Reader();
 	if (input === undefined) reader.fail('', 'must be an object');
 	const program = reader.object(input, '',
-		['formatVersion', 'basePitch', 'scale', 'gate', 'grit', 'filter', 'outputGain', 'voices']);
+		['formatVersion', 'basePitch', 'scale', 'gate', 'grit', 'filter', 'outputGain', 'pitchGlideSeconds',
+			'voices']);
 	// Without an object, the missing fields would only repeat the one error.
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
@@ -725,6 +795,8 @@ export function checkProgram(input: unknown): CheckedProgram {
 		cents: reader.integer(pitch.cents, 'basePitch.cents', defaults.basePitch.cents, limits.cents),
 		releaseSubtick: reader.gate(program.gate),
 		outputGain: reader.number(program.outputGain, 'outputGain', defaults.outputGain, limits.outputGain),
+		pitchGlideSeconds: reader.number(program.pitchGlideSeconds, 'pitchGlideSeconds', defaults.pitchGlideSeconds,
+			limits.pitchGlideSeconds),
 		grit,
 		scale: reader.scale(program.scale),
 		filter: reader.filter(program.filter, Array.isArray(program.voices) ? program.voices.length : 0),

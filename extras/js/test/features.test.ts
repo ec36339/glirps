@@ -7,6 +7,7 @@ import { between, createSynth, exact, held, peak, play, risingCrossings, rms, ty
 import {
 	filterModes,
 	interpolationModes,
+	lfoShapes,
 	limits,
 	type Filter,
 	type GritProfile,
@@ -16,6 +17,7 @@ import {
 	type SoundProgram,
 	type Table,
 	type Voice,
+	type VoiceLfos,
 	type VoiceTables,
 } from '../lib/glirps.js';
 
@@ -218,6 +220,48 @@ describe('voice tables', () => {
 	});
 });
 
+describe('LFOs', () => {
+	const withLfos = (lfos: VoiceLfos, voice: Voice = {}): SoundProgram =>
+		({ gate: 'held', basePitch: { semitone: 45 }, voices: [{ waveform: 'triangle', ...voice, lfos }] });
+
+	test('a pitch LFO moves the pitch', async () => {
+		// From 220 Hz, up an octave for a quarter of a second, then down an octave.
+		const samples = await render(withLfos({ pitchOffset: { shape: 'square', hz: 2, depth: 12 } }));
+		near(frequency(samples, 0.05, 0.2), 440, 15);
+		near(frequency(samples, 0.3, 0.45), 110, 15);
+	});
+
+	test('a pitch LFO waits for its delay', async () => {
+		const plain = await render(withLfos({}));
+		const delayed = await render(withLfos({ pitchOffset: { shape: 'square', hz: 2, depth: 12, delaySubticks: 160 } }));
+		assert.deepEqual(between(delayed, 0, 0.19), between(plain, 0, 0.19));
+		assert.notDeepEqual(between(delayed, 0.21, 0.4), between(plain, 0.21, 0.4));
+	});
+
+	test('the pulse width, gain, and cutoff LFOs change the sound', async () => {
+		const pulse: Voice = { waveform: 'pulse', pulseWidth: 0.3 };
+		assert.notDeepEqual(await render(withLfos({ pulseWidth: { hz: 3, depth: 0.2 } }, pulse)),
+			await render(withLfos({}, pulse)));
+		const plain = await render(withLfos({}));
+		const tremolo = await render(withLfos({ gain: { hz: 3, depth: 0.8 } }));
+		assert.notDeepEqual(tremolo, plain);
+		// The gain only ever dips.
+		assert.ok(peak(tremolo) <= peak(plain) + 1e-6);
+		const wobble = (lfos?: object): SoundProgram => ({
+			...filtered({ modes: ['lowpass'], cutoffHz: 1000, ...(lfos === undefined ? {} : { lfos }) }),
+		});
+		assert.notDeepEqual(await render(wobble({ cutoff: { shape: 'triangle', hz: 3, depth: 2 } })),
+			await render(wobble()));
+	});
+
+	test('a random LFO is drawn from the seed', async () => {
+		const program = withLfos({ pitchOffset: { shape: 'random', hz: 10, depth: 2 } });
+		const first = await render(program, { seed: 3 });
+		assert.deepEqual(await render(program, { seed: 3 }), first);
+		assert.notDeepEqual(await render(program, { seed: 4 }), first);
+	});
+});
+
 describe('the filter', () => {
 	const level = async (filter: Filter) => rms(between(await render(filtered(filter)), 0.1, 0.5));
 
@@ -346,6 +390,22 @@ describe('grit', () => {
 		assert.deepEqual(between(delayed, 0, 0.39), between(usual, 0, 0.39));
 		// Then the level holds, while it rises without the delay.
 		assert.ok(peak(between(delayed, 0.41, 0.42)) < peak(between(usual, 0.41, 0.42)) / 2);
+	});
+
+	test('the SID ring modulation leaves only a triangle carrier modulated', async () => {
+		const pair = (waveform: NonNullable<Voice['waveform']>, ringModSource?: number, grit: GritProfile = {}): SoundProgram => ({
+			gate: 'held', grit, basePitch: { semitone: 45 },
+			voices: [
+				{ waveform, ...(ringModSource === undefined ? {} : { ringModSource }) },
+				{ waveform: 'sawtooth', gain: 0, tables: { arpeggio: { values: [7] } } },
+			],
+		});
+		const sid: GritProfile = { enableSidRingMod: true };
+		assert.deepEqual(await render(pair('triangle', 1, { enableSidRingMod: false })), await render(pair('triangle', 1)));
+		const triangleSid = await render(pair('triangle', 1, sid));
+		assert.notDeepEqual(triangleSid, await render(pair('triangle', 1)));
+		assert.notDeepEqual(triangleSid, await render(pair('triangle', undefined, sid)));
+		assert.deepEqual(await render(pair('sawtooth', 1, sid)), await render(pair('sawtooth', undefined, sid)));
 	});
 
 	test('the pitch, pulse width, cutoff, and resonance bits', async () => {
@@ -561,6 +621,19 @@ describe('what the checks accept, the engine plays', () => {
 					gain: maybe(() => smooth(numberValue(limits.voiceGain))),
 					gate: maybe(() => stepped(() => next() < 0.5)),
 				};
+				const lfo = (depth: { min: number; max: number }) => ({
+					shape: pick(lfoShapes),
+					hz: within(limits.lfoHz),
+					depth: within(depth),
+					phase: next() < 0.5 ? 0 : next(),
+					delaySubticks: next() < 0.7 ? 0 : integer(0, 80),
+					fadeInSubticks: next() < 0.7 ? 0 : integer(0, 80),
+				});
+				const lfos = {
+					pitchOffset: maybe(() => lfo(limits.pitchOffset)),
+					pulseWidth: maybe(() => lfo(limits.pulseWidthDelta)),
+					gain: maybe(() => lfo(limits.voiceGain)),
+				};
 				const source = () => (index + integer(1, voiceCount - 1)) % voiceCount;
 				return JSON.parse(JSON.stringify({
 					pulseWidth: within(limits.pulseWidth),
@@ -575,6 +648,7 @@ describe('what the checks accept, the engine plays', () => {
 					ringModSource: voiceCount > 1 ? maybe(source) : undefined,
 					hardSyncSource: voiceCount > 1 ? maybe(source) : undefined,
 					bypassFilter: maybe(() => next() < 0.5),
+					lfos,
 					tables: {
 						...tables,
 						pitchSlideBounds: tables.pitchSlide && maybe(() => ({ min: -(within(limits.pitchSlide) ** 2),
@@ -608,6 +682,14 @@ describe('what the checks accept, the engine plays', () => {
 						cutoff: next() < 0.3 ? table(numberValue(limits.cutoffHz), true, tickMultiplier, true) : undefined,
 						resonance: next() < 0.3
 							? table(numberValue(limits.resonanceQ), true, tickMultiplier, true) : undefined,
+					})),
+					lfos: JSON.parse(JSON.stringify({
+						cutoff: next() < 0.3 ? {
+							shape: pick(lfoShapes),
+							hz: within(limits.lfoHz),
+							depth: within(limits.lfoCutoffOctaves),
+							phase: next() < 0.5 ? 0 : next(),
+						} : undefined,
 					})),
 				},
 				voices,
@@ -652,8 +734,15 @@ describe('what the checks accept, the engine plays', () => {
 		const program: SoundProgram = {
 			gate: 'held',
 			scale: Array.from({ length: 12 }, (_, i) => i),
-			filter: { tables: { cutoff: full<NumberValue>([100, 900]), resonance: full<NumberValue>([1, 2]) } },
-			voices: Array.from({ length: 4 }, () => ({ gain: 0.25, tables })),
+			filter: {
+				tables: { cutoff: full<NumberValue>([100, 900]), resonance: full<NumberValue>([1, 2]) },
+				lfos: { cutoff: { hz: 1, depth: 1 } },
+			},
+			voices: Array.from({ length: 4 }, () => ({
+				gain: 0.25,
+				tables,
+				lfos: { pitchOffset: { hz: 5, depth: 0.5 }, pulseWidth: { hz: 2, depth: 0.1 }, gain: { hz: 3, depth: 0.5 } },
+			})),
 		};
 		const { context, synth, warnings } = await createSynth();
 		// Several at once make the engine's memory grow.

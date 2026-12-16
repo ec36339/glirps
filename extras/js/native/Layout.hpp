@@ -10,22 +10,30 @@
 // built and shipped together.
 namespace glirps_js
 {
+	// LFO: enabled, shape, rate in hertz, depth, phase, delay in subticks,
+	// fade-in in subticks.
+	inline constexpr std::uint32_t program_lfo_size = 7;
+
 	// A sound program arrives as a flat array of numbers: the header, the scale
 	// degrees, one record per voice, the number of tables, and each table.
 	//
 	// Header: voice count, base semitone, base cents, release subtick (0 for a
-	// held sound), output gain; tick multiplier, stepping mode, and the bit
+	// held sound), output gain, pitch glide seconds; tick multiplier, stepping mode, and the bit
 	// depths of pitch, pulse width, cutoff, resonance, and gain, and the
-	// SID ADSR delay bug flag, and the SID sustain no-rise flag; filter mode bits, cutoff, resonance,
+	// SID ADSR delay bug flag, the SID decay rate flag, the raised sustain
+	// mode, the snap sustain changes flag, the release from sustain level flag,
+	// and the SID ring modulation flag; filter mode bits, cutoff, resonance,
 	// saturation; key tracking amount, reference semitone, reference cents, and
-	// tracked voice (-1 for the base pitch); scale degree count.
-	inline constexpr std::uint32_t program_header_size = 23;
+	// tracked voice (-1 for the base pitch); the cutoff LFO; scale degree count.
+	inline constexpr std::uint32_t program_header_size = 28 + program_lfo_size;
 	inline constexpr std::uint32_t program_max_scale_size = 12;
 	// Voice: waveform, pulse width, gain, attack, decay, sustain, release,
 	// start subtick, ring mod source and hard sync source (-1 for none),
 	// bypass filter, then for the pitch slide and for the pulse width delta: has
-	// minimum, minimum, has maximum, maximum; then restart phase on gate.
-	inline constexpr std::uint32_t program_voice_size = 20;
+	// minimum, minimum, has maximum, maximum; then restart phase on gate; then
+	// the LFOs of the pitch offset, the pulse width, and the gain; then pitch
+	// glide seconds.
+	inline constexpr std::uint32_t program_voice_size = 21 + (3 * program_lfo_size);
 	// Table: target, voice (0 for a filter table), loops, loop start subtick,
 	// restart (`glirps::TableRestart`), segment count, value count; then per
 	// segment: start subtick, value count, interval in subticks, interpolation
@@ -40,14 +48,14 @@ namespace glirps_js
 	//
 	// Shared part: flags, reset flags (`glirps::ControlFlag` bits), pitch in
 	// cents, cutoff, gain multiplier, resonance, filter mode bits (as in the
-	// program header).
-	inline constexpr std::uint32_t controls_shared_size = 7;
+	// program header), pitch glide seconds.
+	inline constexpr std::uint32_t controls_shared_size = 8;
 	// Then one entry for each of `glirps::max_voices_per_instance` voices:
 	// flags, reset flags (`glirps::VoiceControlFlag` bits), pitch in cents,
 	// pulse width offset, gain multiplier, waveform, bypass filter, gate, attack
 	// seconds, decay seconds, sustain level, release seconds, ring modulation,
-	// hard sync, restart phase on gate, start phase.
-	inline constexpr std::uint32_t controls_voice_size = 16;
+	// hard sync, restart phase on gate, start phase, pitch glide seconds.
+	inline constexpr std::uint32_t controls_voice_size = 17;
 	// Then the table start in subticks, which only a start reads.
 	inline constexpr std::uint32_t controls_tail_size = 1;
 	inline constexpr std::size_t controls_size = controls_shared_size

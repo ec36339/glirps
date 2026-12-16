@@ -2399,6 +2399,74 @@ TEST(SynthTests, Render_RingModSourceRouting_ProducesDifferentOutputThanUnrouted
 	EXPECT_NE(unrouted_output, routed_output);
 }
 
+namespace
+{
+	// A carrier of `carrier_waveform`, ring-modulated by a silent sawtooth
+	// voice an octave and a fifth above it when `routed`, under the given
+	// `enable_sid_ring_mod`.
+	glirps::test_support::TestProgramStorage
+	makeRingModProgram(glirps::Waveform carrier_waveform, bool routed, bool sid_ring_mod)
+	{
+		glirps::test_support::TestProgramStorage program_storage;
+		program_storage.program.base_pitch = glirps::Pitch{.semitone = 36, .cents = 0};
+		program_storage.program.grit.enable_sid_ring_mod = sid_ring_mod;
+		glirps::VoiceProgram carrier;
+		carrier.waveform = carrier_waveform;
+		carrier.gain = 1.0f;
+		carrier.envelope = glirps::EnvelopeSpec{.attack_seconds = 0.002f,
+			.decay_seconds = 0.006f,
+			.sustain_level = 1.0f,
+			.release_seconds = 0.006f};
+		glirps::VoiceProgram modulator = carrier;
+		modulator.waveform = glirps::Waveform::sawtooth;
+		modulator.gain = 0.0f;
+		modulator.tables.arpeggio = glirps::test_support::makeIntTable(program_storage, {19}, 0);
+		modulator.tables.arpeggio.enabled = true;
+		carrier.has_ring_mod_source = routed;
+		carrier.ring_mod_source = 1;
+		glirps::test_support::setVoices(program_storage, {carrier, modulator});
+		return program_storage;
+	}
+
+	// Renders `makeRingModProgram` for two base ticks.
+	std::vector<float> renderRingModProgram(glirps::Waveform carrier_waveform, bool routed, bool sid_ring_mod)
+	{
+		const glirps::test_support::TestProgramStorage storage
+			= makeRingModProgram(carrier_waveform, routed, sid_ring_mod);
+		std::vector<float> output;
+		EXPECT_TRUE(renderThroughSynth(storage.program, 2 * frames_per_base_tick_synth, output));
+		return output;
+	}
+}
+
+// `enable_sid_ring_mod` reaches the renderer: a ring-modulated triangle
+// sounds different from both the multiply and an unmodulated triangle.
+TEST(SynthTests, Render_SidRingMod_TriangleCarrier_DiffersFromMultiplyAndUnrouted)
+{
+	// ACT
+	const std::vector<float> sid = renderRingModProgram(glirps::Waveform::triangle, true, true);
+	const std::vector<float> multiply = renderRingModProgram(glirps::Waveform::triangle, true, false);
+	const std::vector<float> unrouted = renderRingModProgram(glirps::Waveform::triangle, false, true);
+
+	// ASSERT
+	EXPECT_NE(sid, multiply);
+	EXPECT_NE(sid, unrouted);
+}
+
+// Under `enable_sid_ring_mod`, as on the reference chip, a carrier other than
+// a triangle is not modulated.
+TEST(SynthTests, Render_SidRingMod_SawtoothCarrier_SoundsUnmodulated)
+{
+	// ACT
+	const std::vector<float> sid = renderRingModProgram(glirps::Waveform::sawtooth, true, true);
+	const std::vector<float> multiply = renderRingModProgram(glirps::Waveform::sawtooth, true, false);
+	const std::vector<float> unrouted = renderRingModProgram(glirps::Waveform::sawtooth, false, false);
+
+	// ASSERT
+	ASSERT_NE(multiply, unrouted);
+	EXPECT_EQ(sid, unrouted);
+}
+
 // The modulator runs an octave above the carrier, because hard sync between
 // equal frequencies and phases changes nothing. The arpeggio offset needs an
 // evaluated and applied tick.

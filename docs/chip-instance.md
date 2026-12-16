@@ -168,6 +168,15 @@ The sound depends on both waveforms and both frequencies:
 
 The modulation can be turned off and on again while the sound plays, with the voice's `ring_mod` [control](#per-voice-control). Off, the voice sounds as one without a source. The source stays named, so on brings the modulation back.
 
+### The SID ring modulation
+
+The multiply goes beyond the reference chip. With `GritProfile::enable_sid_ring_mod`, which is off by default, ring modulation works as on the chip instead. The chip's ring modulation replaces the top bit of a triangle with the exclusive or of the top bits of the voice's and the source's oscillators. So:
+
+- A triangle carrier has its sign flipped while the source's oscillator is in the second half of its cycle. Only the source's oscillator phase counts: its waveform, its envelope and its gain do not. The result is the carrier multiplied by a square wave at the source's frequency.
+- A carrier of any other waveform is not modulated, as on the chip.
+
+The `ring_mod` control turns this modulation off and on, as it does the multiply. The grit scale does not affect the setting. A [block renderer](block-renderer.md) sets it with `blockRendererSetSidRingMod`.
+
 ## Hard sync
 
 A voice whose `VoiceProgram::hard_sync_source` is set has its phase **reset every time the source oscillator completes a cycle**. The perceived pitch becomes the source's, while the timbre is set by the synced voice's own frequency.
@@ -219,7 +228,8 @@ An instance can be driven from game state rather than from its own tables. Pass 
 
 These fields of the whole instance can be driven this way:
 
-- **`pitch_cents`** is added to the instance's assembled pitch between the accumulated pitch slide and the grit stage, shifting every voice of the instance. This lets a charge level, for example, drive a rising or falling sweep without a table.
+- **`pitch_cents`** is added to the instance's assembled pitch between the accumulated pitch slide and the grit stage, shifting every voice of the instance. This lets a charge level, for example, drive a rising or falling sweep without a table. A change [glides](#pitch-glide) over the sound's glide time.
+- **`pitch_glide_seconds`** replaces the program's `SoundProgram::pitch_glide_seconds` until a reset, clamped to `[0, pitch_glide_seconds_ceiling]`.
 - **`cutoff_hz`** overrides the shared filter's authored cutoff.
 - **`resonance_q`** overrides the shared filter's authored resonance, clamped to its range like an authored value.
 - **`filter_modes`** overrides the shared filter's authored responses. All four false passes the filtered voices through unfiltered, as for authored modes.
@@ -231,7 +241,7 @@ The `cutoff_hz` override applies after key tracking, so it also replaces a track
 
 Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control restarts a table, and only a voice's `gate` can retrigger an envelope.
 
-`synthUpdateControlParams`'s `reset_flags` names fields to instead restore to their authored state: `pitch_cents` to 0, `cutoff_hz`, `resonance_q` and `filter_modes` to the shared filter's authored or table values (clearing the override), and `gain_multiplier` to 1. A field named in both `flags` and `reset_flags` in the same call resets; the `flags` value for that field is ignored. `synthStart` does not read `reset_flags`, since a freshly started instance already begins at the authored state it would restore. The values passed to `synthStart` also apply to the base block it renders from until the first evaluated block arrives.
+`synthUpdateControlParams`'s `reset_flags` names fields to instead restore to their authored state: `pitch_cents` to 0 (gliding there), `pitch_glide_seconds` to the program's, `cutoff_hz`, `resonance_q` and `filter_modes` to the shared filter's authored or table values (clearing the override), and `gain_multiplier` to 1. A field named in both `flags` and `reset_flags` in the same call resets; the `flags` value for that field is ignored. `synthStart` does not read `reset_flags`, since a freshly started instance already begins at the authored state it would restore. The values passed to `synthStart` also apply to the base block it renders from until the first evaluated block arrives.
 
 ### Per-voice control
 
@@ -239,7 +249,7 @@ Each value persists until it is overwritten or reset, or the instance expires. `
 
 Continuous values apply on top of the voice's evaluated value, so its tables and accumulators keep running underneath:
 
-- **`pitch_cents`** is added to the voice's assembled pitch, on top of the instance's `pitch_cents`. Two voices of one sound can so be detuned or spread into an interval at run time.
+- **`pitch_cents`** is added to the voice's assembled pitch, on top of the instance's `pitch_cents`. Two voices of one sound can so be detuned or spread into an interval at run time. A change [glides](#pitch-glide) over the voice's glide time, which **`pitch_glide_seconds`** replaces until a reset.
 - **`pulse_width`** is added to the voice's evaluated pulse width before the result is clamped. It never enters the `pulse_width_delta` accumulator, so a reset returns the accumulator's own value.
 - **`gain_multiplier`** scales the voice's evaluated gain, including a `gain` table's value. A new value replaces the previous one, 1 leaves the level unchanged, and 0 silences the voice without releasing its gate. It stacks with the instance's `gain_multiplier`, which scales the output gain instead.
 
@@ -269,7 +279,17 @@ Two values are read only by `synthStart`, and `synthUpdateControlParams` ignores
 - **`start_phase`** of a voice, its [start phase](#oscillator-phase).
 - **`table_start_subticks`** of the instance, under `ControlFlag::table_start_subticks`, starts all its tables that far in, as if the sound had been playing that long: to stagger several instances of one program for a chorus or a flanger, for example. A restarting table keeps the offset for its first note only. Accumulate tables start from their base values all the same, and the start times of the voices, the release of the gate and the onset are not moved.
 
-A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate`, `ring_mod` and `hard_sync` to true, and `waveform`, `bypass_filter`, `restart_phase_on_gate` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+A reset restores `pitch_cents` and `pulse_width` to 0, `gain_multiplier` to 1, `gate`, `ring_mod` and `hard_sync` to true, and `waveform`, `bypass_filter`, `restart_phase_on_gate`, `pitch_glide_seconds` and the four envelope values to the program's values. Like the instance's values, all of them pass through the grit stage and the clamps.
+
+### Pitch glide
+
+Live controls take effect at the next base tick, so a pitch written from outside steps every 20 ms. A glide time smooths it the way a C64 player's portamento does, in software once per frame: a change of a live pitch is reached over the glide time, in equal steps in cents, one per [effective tick](glossary.md#effective-tick). A higher `tick_multiplier` therefore takes more, smaller steps over the same time. The last step lands on the new value exactly.
+
+- The sound's `ControlParams::pitch_cents` glides over `SoundProgram::pitch_glide_seconds`, and each voice's `VoiceControl::pitch_cents` over its `VoiceProgram::pitch_glide_seconds`. The two glide apart and add up. The live `pitch_glide_seconds` controls replace either glide time until a reset.
+- A glide time of 0, the default, changes the pitch in one step, as without a glide.
+- The pitch given to `synthStart` applies at once. A reset of `pitch_cents` glides back to 0.
+- A new value during a glide glides on from the pitch it has reached, and so does a new glide time: the rest of the glide takes the new time.
+- The glide changes only the live pitch, not the pitch of tables or [LFOs](sound-program.md#lfos).
 
 ## Instance determinism
 

@@ -28,6 +28,9 @@ namespace glirps
 		inline static constexpr std::uint32_t filter_modes = 1U << 4;
 		/// `table_start_subticks` is applied. Read only by `synthStart`.
 		inline static constexpr std::uint32_t table_start_subticks = 1U << 5;
+		/// `pitch_glide_seconds` is applied: replaces the program's
+		/// `SoundProgram::pitch_glide_seconds`.
+		inline static constexpr std::uint32_t pitch_glide_seconds = 1U << 6;
 	};
 
 	/// The flags that name which fields of a `VoiceControl` a call carries.
@@ -68,6 +71,9 @@ namespace glirps
 		inline static constexpr std::uint32_t restart_phase_on_gate = 1U << 12;
 		/// `start_phase` is applied. Read only by `synthStart`.
 		inline static constexpr std::uint32_t start_phase = 1U << 13;
+		/// `pitch_glide_seconds` is applied: replaces the program's
+		/// `VoiceProgram::pitch_glide_seconds` for this voice.
+		inline static constexpr std::uint32_t pitch_glide_seconds = 1U << 14;
 	};
 
 	/// External control of one voice, as one entry of `ControlParams::voices`.
@@ -84,8 +90,14 @@ namespace glirps
 		/// `VoiceControlFlag` bits naming the fields to restore.
 		std::uint32_t reset_flags = 0;
 		/// Pitch offset in cents added to this voice's assembled pitch, on top
-		/// of `ControlParams::pitch_cents`. A reset restores 0.
+		/// of `ControlParams::pitch_cents`. A change glides over the voice's
+		/// glide time, see `pitch_glide_seconds`. A reset restores 0, gliding
+		/// too.
 		float pitch_cents = 0.0f;
+		/// Replaces the voice's glide time, `VoiceProgram::pitch_glide_seconds`,
+		/// until a reset. Clamped to `[0, pitch_glide_seconds_ceiling]`. A
+		/// change during a glide takes the rest of it from the current pitch.
+		float pitch_glide_seconds = 0.0f;
 		/// Offset added to this voice's evaluated pulse width before the
 		/// result is clamped to `[pulse_width_floor, pulse_width_ceiling]`.
 		/// A reset restores 0.
@@ -160,8 +172,15 @@ namespace glirps
 		std::uint32_t flags = 0;
 		/// `ControlFlag` bits naming the fields to restore.
 		std::uint32_t reset_flags = 0;
-		/// Pitch offset in cents added to the instance's assembled pitch.
+		/// Pitch offset in cents added to the instance's assembled pitch. A
+		/// change glides over the sound's glide time, see
+		/// `pitch_glide_seconds`; the value given to `synthStart` applies at
+		/// once. A reset restores 0, gliding too.
 		float pitch_cents = 0.0f;
+		/// Replaces the sound's glide time, `SoundProgram::pitch_glide_seconds`,
+		/// until a reset. Clamped to `[0, pitch_glide_seconds_ceiling]`. A
+		/// change during a glide takes the rest of it from the current pitch.
+		float pitch_glide_seconds = 0.0f;
 		/// Filter cutoff override in hertz. It replaces the program's cutoff
 		/// after key tracking, so a tracked cutoff is replaced too. A flagged
 		/// zero overrides to the cutoff floor rather than restoring the

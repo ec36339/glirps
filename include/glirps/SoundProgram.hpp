@@ -6,6 +6,7 @@
 #include "EnvelopeSpec.hpp"
 #include "FilterMode.hpp"
 #include "GritProfile.hpp"
+#include "Lfo.hpp"
 #include "Table.hpp"
 #include "Waveform.hpp"
 #include "constants.hpp"
@@ -97,6 +98,14 @@ namespace glirps
 		/// running, as on the reference chip. `VoiceControl::start_phase` gives
 		/// the start phase, 0 by default.
 		bool restart_phase_on_gate = false;
+		/// Low-frequency oscillators on this voice's parameters, applied on
+		/// top of `tables`.
+		VoiceLfos lfos;
+		/// Time, in seconds from 0 to `pitch_glide_seconds_ceiling`, over
+		/// which a change of this voice's live pitch, `VoiceControl::pitch_cents`,
+		/// is reached: in equal steps in cents, one per effective tick. `0`
+		/// changes the pitch in one step, at the next effective tick.
+		float pitch_glide_seconds = 0.0f;
 	};
 
 	/// Per-chip filter tables. `Table::enabled` works as in `VoiceTables`.
@@ -159,6 +168,9 @@ namespace glirps
 		/// the grit stage. A live `ControlParams::cutoff_hz` replaces the tracked
 		/// cutoff.
 		FilterKeyTracking key_tracking;
+		/// Low-frequency oscillator on the filter's cutoff, applied on top of
+		/// `tables`.
+		FilterLfos lfos;
 	};
 
 	/// Gate behavior. A one-shot sound sets `has_release_subtick` and
@@ -201,5 +213,11 @@ namespace glirps
 		const VoiceProgram* voices = nullptr;
 		/// Number of entries `voices` points to.
 		std::uint32_t voice_count = 0;
+		/// Time, in seconds from 0 to `pitch_glide_seconds_ceiling`, over
+		/// which a change of the sound's live pitch, `ControlParams::pitch_cents`,
+		/// is reached: in equal steps in cents, one per effective tick. `0`
+		/// changes the pitch in one step, at the next effective tick. Each
+		/// voice's own live pitch glides with `VoiceProgram::pitch_glide_seconds`.
+		float pitch_glide_seconds = 0.0f;
 	};
 }

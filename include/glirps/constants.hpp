@@ -35,6 +35,10 @@ namespace glirps
 	/// Highest `GritProfile::tick_multiplier` a sound program may have.
 	inline constexpr std::uint32_t max_tick_multiplier = 16;
 
+	/// Longest pitch glide, in seconds: the highest `pitch_glide_seconds` of a
+	/// sound program and of a live control.
+	inline constexpr float pitch_glide_seconds_ceiling = 10.0f;
+
 	/// Render granularity. A parameter smoothing ramp completes in exactly one
 	/// sub-block.
 	inline constexpr std::uint32_t sub_block_frame_count = 64;
