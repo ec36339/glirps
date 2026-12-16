@@ -236,11 +236,11 @@ export interface VoiceControls {
 	/** Replaces the voice's `envelope.decaySeconds` until it is reset, 0.006 to 24. */
 	readonly decaySeconds?: number;
 	/**
-	 * Replaces the voice's `envelope.sustainLevel` until it is reset, 0 to 1. A
-	 * voice that sustains takes the new level from the next sample. If the level
-	 * is raised while the voice decays or sustains, it rises to the new sustain,
-	 * unless the program's `grit.enableSidSustainNoRise` is true: then, as on the
-	 * reference chip, it keeps falling to silence until the voice's next gate on.
+	 * Replaces the voice's `envelope.sustainLevel` until it is reset, 0 to 1. If
+	 * the level is lowered below a voice that decays or sustains, the voice
+	 * decays to it. If it is raised above it, the program's `grit.raisedSustain`
+	 * says what happens: by default, the level rises to it at the attack rate.
+	 * With the program's `grit.snapSustainChanges`, the level jumps instead.
 	 */
 	readonly sustainLevel?: number;
 	/** Replaces the voice's `envelope.releaseSeconds` until it is reset, 0.006 to 24. */

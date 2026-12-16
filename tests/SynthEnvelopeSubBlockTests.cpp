@@ -234,7 +234,8 @@ namespace
 	struct EnvelopeFlags
 	{
 		bool rate_counter_delay;
-		bool sustain_no_rise;
+		glirps::RaisedSustain raised_sustain;
+		bool snap_sustain_changes;
 	};
 
 	class EnvelopeRepeatedSendTests : public testing::TestWithParam<EnvelopeFlags>
@@ -243,8 +244,21 @@ namespace
 
 	std::string envelopeFlagsName(const testing::TestParamInfo<EnvelopeFlags>& info)
 	{
-		return std::string(info.param.rate_counter_delay ? "Delay" : "NoDelay")
-			+ (info.param.sustain_no_rise ? "_NoRise" : "_Rise");
+		const auto raised = [](glirps::RaisedSustain mode)
+		{
+			switch (mode)
+			{
+			case glirps::RaisedSustain::rise:
+				return "_Rise";
+			case glirps::RaisedSustain::hold:
+				return "_Hold";
+			case glirps::RaisedSustain::sid_fall:
+				break;
+			}
+			return "_SidFall";
+		};
+		return std::string(info.param.rate_counter_delay ? "Delay" : "NoDelay") + raised(info.param.raised_sustain)
+			+ (info.param.snap_sustain_changes ? "_Snap" : "");
 	}
 
 	struct EnvelopeValues
@@ -271,7 +285,7 @@ namespace
 TEST_P(EnvelopeRepeatedSendTests, SameValuesSentAgain_LevelMatchesFrameByFrame)
 {
 	// ARRANGE
-	const auto [rate_counter_delay, sustain_no_rise] = GetParam();
+	const EnvelopeFlags flags = GetParam();
 	constexpr std::uint32_t sample_rate_hz = 48000;
 	// One effective tick at ×16.
 	constexpr std::uint32_t frames_per_block = 60;
@@ -312,8 +326,9 @@ TEST_P(EnvelopeRepeatedSendTests, SameValuesSentAgain_LevelMatchesFrameByFrame)
 	glirps::impl::Envelope repeated(sample_rate_hz);
 	for (glirps::impl::Envelope* envelope : {&once, &repeated})
 	{
-		envelope->setRateCounterDelay(rate_counter_delay);
-		envelope->setSustainNoRise(sustain_no_rise);
+		envelope->setBehavior({.rate_counter_delay = flags.rate_counter_delay,
+			.raised_sustain = flags.raised_sustain,
+			.snap_sustain_changes = flags.snap_sustain_changes});
 	}
 	EnvelopeValues current = changes.front().values;
 	auto next_change = changes.begin();
@@ -348,10 +363,30 @@ TEST_P(EnvelopeRepeatedSendTests, SameValuesSentAgain_LevelMatchesFrameByFrame)
 
 INSTANTIATE_TEST_SUITE_P(EnvelopeFlags,
 	EnvelopeRepeatedSendTests,
-	testing::Values(EnvelopeFlags{.rate_counter_delay = false, .sustain_no_rise = false},
-		EnvelopeFlags{.rate_counter_delay = true, .sustain_no_rise = false},
-		EnvelopeFlags{.rate_counter_delay = false, .sustain_no_rise = true},
-		EnvelopeFlags{.rate_counter_delay = true, .sustain_no_rise = true}),
+	testing::Values(EnvelopeFlags{.rate_counter_delay = false,
+						.raised_sustain = glirps::RaisedSustain::rise,
+						.snap_sustain_changes = false},
+		EnvelopeFlags{.rate_counter_delay = true,
+			.raised_sustain = glirps::RaisedSustain::rise,
+			.snap_sustain_changes = false},
+		EnvelopeFlags{.rate_counter_delay = false,
+			.raised_sustain = glirps::RaisedSustain::hold,
+			.snap_sustain_changes = false},
+		EnvelopeFlags{.rate_counter_delay = true,
+			.raised_sustain = glirps::RaisedSustain::hold,
+			.snap_sustain_changes = false},
+		EnvelopeFlags{.rate_counter_delay = false,
+			.raised_sustain = glirps::RaisedSustain::sid_fall,
+			.snap_sustain_changes = false},
+		EnvelopeFlags{.rate_counter_delay = true,
+			.raised_sustain = glirps::RaisedSustain::sid_fall,
+			.snap_sustain_changes = false},
+		EnvelopeFlags{.rate_counter_delay = true,
+			.raised_sustain = glirps::RaisedSustain::rise,
+			.snap_sustain_changes = true},
+		EnvelopeFlags{.rate_counter_delay = true,
+			.raised_sustain = glirps::RaisedSustain::sid_fall,
+			.snap_sustain_changes = true}),
 	envelopeFlagsName);
 
 namespace
@@ -373,11 +408,12 @@ namespace
 // A consumer that applies every block due in a sub-block, in order, applies
 // a changed envelope several times in a row with no frame between. The
 // output matches, sample for sample, one that applies it once per base tick,
-// with the rate counter delay and sustain no-rise on and off.
+// with the rate counter delay on and off, and each way of treating a sustain
+// change.
 TEST_P(EnvelopeRepeatedSendTests, EveryBlockApplied_EnvelopeOnEveryBlock_MatchesOnceSampleForSample)
 {
 	// ARRANGE
-	const auto [rate_counter_delay, sustain_no_rise] = GetParam();
+	const EnvelopeFlags flags = GetParam();
 	constexpr std::uint32_t sample_rate_hz = 48000;
 	constexpr std::uint32_t tick_multiplier = 16;
 	constexpr std::uint64_t base_tick_count = 48;
@@ -389,8 +425,9 @@ TEST_P(EnvelopeRepeatedSendTests, EveryBlockApplied_EnvelopeOnEveryBlock_Matches
 		.sustain_level = 0.5f,
 		.release_seconds = 0.1f};
 	storage.program.grit.tick_multiplier = tick_multiplier;
-	storage.program.grit.enable_sid_adsr_delay_bug = rate_counter_delay;
-	storage.program.grit.enable_sid_sustain_no_rise = sustain_no_rise;
+	storage.program.grit.enable_sid_adsr_delay_bug = flags.rate_counter_delay;
+	storage.program.grit.raised_sustain = flags.raised_sustain;
+	storage.program.grit.snap_sustain_changes = flags.snap_sustain_changes;
 	// Grit on, as a program with these flags would play.
 	const SubBlockInstance repeated_sound(storage.program, sample_rate_hz, 1.0f);
 	const SubBlockInstance once_sound(storage.program, sample_rate_hz, 1.0f);

@@ -29,6 +29,18 @@ export const steppingModes = ['truncate', 'round'] as const;
 /** How the grit stage maps a value onto its steps. */
 export type SteppingMode = (typeof steppingModes)[number];
 
+/** Every `RaisedSustain`. */
+export const raisedSustainModes = ['rise', 'hold', 'sidFall'] as const;
+/**
+ * How a voice treats a sustain level that `VoiceControls.sustainLevel` raises
+ * above its level while it decays or sustains. `'rise'`: the level rises to it
+ * at the attack rate. `'hold'`: the level stays where it is, and the raised
+ * sustain applies from the next gate on. `'sidFall'`: as on the reference chip,
+ * the level never meets it, but keeps falling to silence at the decay rate and
+ * stays there until the next gate on.
+ */
+export type RaisedSustain = (typeof raisedSustainModes)[number];
+
 /**
  * A sound. Every numeric range includes both ends.
  *
@@ -43,8 +55,9 @@ export interface SoundProgram {
 	/**
 	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
 	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
-	 * version 4 the interpolation mode `'exponential'`, `filter.keyTracking`, and
-	 * `Segment.durationsSubticks`.
+	 * version 4 `grit.enableSidDecayRate`, `grit.raisedSustain`,
+	 * `grit.snapSustainChanges`, `grit.releaseFromSustainLevel`, the interpolation
+	 * mode `'exponential'`, `filter.keyTracking`, and `Segment.durationsSubticks`.
 	 * A program of any version is read the same way.
 	 */
 	readonly formatVersion?: 1 | 2 | 3 | 4;
@@ -120,13 +133,41 @@ export interface GritProfile {
 	 */
 	readonly enableSidAdsrDelayBug?: boolean;
 	/**
-	 * Whether a raised sustain level behaves as on the reference chip. When
-	 * `VoiceControls.sustainLevel` raises the sustain of a voice above its level
-	 * while it decays or sustains, the chip's envelope never meets the new
-	 * level: it keeps falling to silence at the decay rate, and stays there
-	 * until the voice's next gate on. If true, so does the engine's. If false,
-	 * the level rises to the new sustain. The grit scale does not affect it. New
-	 * in format version 3. Default false.
+	 * Whether every decay runs at a fixed rate, as on the reference chip. The
+	 * decay time is then the time from full level to silence, and a decay stops
+	 * at the sustain level, so a decay to a high sustain level ends early. If
+	 * false, the decay time is the time from the peak to the sustain level,
+	 * whatever that level is. The grit scale does not affect it. New in format
+	 * version 4. Default false.
+	 */
+	readonly enableSidDecayRate?: boolean;
+	/**
+	 * How a voice treats a sustain level that `VoiceControls.sustainLevel`
+	 * raises above its level while it decays or sustains. The grit scale does
+	 * not affect it. New in format version 4. Default `'rise'`.
+	 */
+	readonly raisedSustain?: RaisedSustain;
+	/**
+	 * Whether a live change of the sustain level takes effect at once, as before
+	 * format version 4: the level jumps to a lowered sustain, and with
+	 * `raisedSustain: 'rise'` to a raised one. If false, the level decays to a
+	 * lowered sustain, and treats a raised one as `raisedSustain` says. The grit
+	 * scale does not affect it. New in format version 4. Default false.
+	 */
+	readonly snapSustainChanges?: boolean;
+	/**
+	 * Whether the release time is measured from the sustain level, as before
+	 * format version 4: a voice with a sustain level of 0 is then cut off at
+	 * once when its gate closes. If false, the release time is the time from
+	 * full level to silence, and a gate off in any phase releases from the
+	 * current level at that rate, as on the reference chip. The grit scale does
+	 * not affect it. New in format version 4. Default false.
+	 */
+	readonly releaseFromSustainLevel?: boolean;
+	/**
+	 * Deprecated: `true` is `raisedSustain: 'sidFall'`, and `false` is
+	 * `raisedSustain: 'rise'`. A program cannot have both. New in format
+	 * version 3; to be removed in 1.0.
 	 */
 	readonly enableSidSustainNoRise?: boolean;
 }
