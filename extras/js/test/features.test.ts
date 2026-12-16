@@ -254,6 +254,20 @@ describe('LFOs', () => {
 			await render(wobble()));
 	});
 
+	test('an LFO restarts on each gate on of its voice', async () => {
+		// Notes of 0.2 s, one every 0.3 s. A square of 2 Hz is an octave up for
+		// the first 0.25 s of each note if it restarts; if not, the second note
+		// plays in its octave down.
+		const notes = (restart: 'never' | 'gateOn') => render(withLfos(
+			{ pitchOffset: { shape: 'square', hz: 2, depth: 12, restart } },
+			{ tables: { gate: { values: [true, true, false], intervalSubticks: 80, loop: true } } }));
+		const restarted = await notes('gateOn');
+		near(frequency(restarted, 0.02, 0.18), 440, 15);
+		near(frequency(restarted, 0.32, 0.48), 440, 15);
+		const running = await notes('never');
+		near(frequency(running, 0.32, 0.48), 110, 15);
+	});
+
 	test('a random LFO is drawn from the seed', async () => {
 		const program = withLfos({ pitchOffset: { shape: 'random', hz: 10, depth: 2 } });
 		const first = await render(program, { seed: 3 });

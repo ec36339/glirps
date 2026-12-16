@@ -374,9 +374,21 @@ export interface Lfo {
 	 * to 480000. Default 0, full depth at once.
 	 */
 	readonly fadeInSubticks?: number;
+	/**
+	 * When the LFO's time goes back to 0, so that its wait, its fade-in, and its
+	 * cycle start over: on the same gate-on edges as a table of its parameter
+	 * with this `restart`, and in the same tick. A voice's LFO takes `'never'` or
+	 * `'gateOn'`, the filter's `'never'`, `'instanceGateOn'`, or
+	 * `'anyVoiceGateOn'`. A `'random'` LFO draws anew on each restart. The first
+	 * note starts where an LFO that never restarts would. Default `'never'`.
+	 */
+	readonly restart?: TableRestart;
 }
 
-/** The LFOs of a voice. They count from the start of the voice, as its tables do. */
+/**
+ * The LFOs of a voice. They count from the start of the voice, as its tables
+ * do, or from its last gate on for an LFO that restarts on it.
+ */
 export interface VoiceLfos {
 	/** Vibrato: semitones added to the pitch. `depth` from -120 to 120 semitones. */
 	readonly pitchOffset?: Lfo;
@@ -389,7 +401,10 @@ export interface VoiceLfos {
 	readonly gain?: Lfo;
 }
 
-/** The LFO of the filter. It counts from the start of the sound, as the filter's tables do. */
+/**
+ * The LFO of the filter. It counts from the start of the sound, as the filter's
+ * tables do, or from the last gate on it restarts on.
+ */
 export interface FilterLfos {
 	/**
 	 * Filter wobble: multiplies the cutoff by 2 to the power of `depth` times

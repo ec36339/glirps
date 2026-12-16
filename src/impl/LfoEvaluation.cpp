@@ -65,7 +65,11 @@ namespace glirps::impl
 		return VariationRng(instance_table_seed ^ lfo_random_seed_salt ^ lfo_index).next();
 	}
 
-	LfoSample evaluateLfo(const Lfo& lfo, ScaledTime time, std::uint32_t multiplier, std::uint64_t seed) noexcept
+	LfoSample evaluateLfo(const Lfo& lfo,
+		ScaledTime time,
+		std::uint32_t multiplier,
+		std::uint64_t seed,
+		std::uint64_t note) noexcept
 	{
 		const ScaledTime delay = static_cast<ScaledTime>(lfo.delay_subticks) * multiplier;
 		if (time < delay)
@@ -81,7 +85,10 @@ namespace glirps::impl
 		// Keeps the cycle index representable, whatever the rate; a rate
 		// that reaches it has long stopped being low-frequency.
 		constexpr double cycle_index_span = 0x1p63;
-		const auto cycle = static_cast<std::uint64_t>(std::fmod(whole, cycle_index_span));
+		// No LFO runs 2^32 cycles in one note, so the cycles of two notes
+		// never collide.
+		constexpr std::uint32_t note_cycle_shift = 32;
+		const auto cycle = static_cast<std::uint64_t>(std::fmod(whole, cycle_index_span)) ^ (note << note_cycle_shift);
 		LfoSample sample{.value = lfoShapeValue(lfo.shape, cycles - whole, seed, cycle), .depth = lfo.depth};
 		const ScaledTime fade_in = static_cast<ScaledTime>(lfo.fade_in_subticks) * multiplier;
 		if (running < fade_in)
@@ -90,14 +97,20 @@ namespace glirps::impl
 	}
 
 	VoiceLfoValues evaluateVoiceLfos(const VoiceLfos& lfos,
-		ScaledTime time,
-		std::uint32_t multiplier,
+		const VoiceLfoClock& clock,
 		std::uint64_t instance_table_seed,
 		std::uint32_t voice_index) noexcept
 	{
-		// Voice `v`'s LFOs seed as voice `v + 1`; the filter's uses 0.
 		const auto evaluate = [&](const Lfo& lfo, LfoSlot slot)
-		{ return evaluateLfo(lfo, time, multiplier, lfoSeed(instance_table_seed, voice_index + 1, slot)); };
+		{
+			const bool restarts = lfo.restart == TableRestart::voice_gate_on;
+			// Voice `v`'s LFOs seed as voice `v + 1`; the filter's uses 0.
+			return evaluateLfo(lfo,
+				restarts ? clock.note_time : clock.time,
+				clock.multiplier,
+				lfoSeed(instance_table_seed, voice_index + 1, slot),
+				restarts ? clock.note : 0);
+		};
 		VoiceLfoValues values;
 		if (lfos.pitch_offset.enabled)
 		{

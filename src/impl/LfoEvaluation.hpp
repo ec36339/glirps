@@ -37,8 +37,15 @@ namespace glirps::impl
 	// Evaluates `lfo` at scaled time `time` since its time 0. The cycle
 	// starts at `Lfo::phase` when the delay ends, and the depth ramps in
 	// over the fade-in. Assumes an `lfo` that `start` accepted.
-	[[nodiscard]] LfoSample
-	evaluateLfo(const Lfo& lfo, ScaledTime time, std::uint32_t multiplier, std::uint64_t seed) noexcept;
+	//
+	// `note` counts the restarts of a restarting LFO, and is 0 for any
+	// other: it is mixed into the cycle a `random` value is drawn in, so
+	// each restart draws anew, as a restarting table does.
+	[[nodiscard]] LfoSample evaluateLfo(const Lfo& lfo,
+		ScaledTime time,
+		std::uint32_t multiplier,
+		std::uint64_t seed,
+		std::uint64_t note = 0) noexcept;
 
 	// What a voice's LFOs add to its parameters for one effective tick.
 	// The defaults change nothing.
@@ -52,10 +59,21 @@ namespace glirps::impl
 		float gain_factor = 1.0f;
 	};
 
-	// Evaluates one voice's LFOs at scaled table time `time`.
+	// Where one voice's LFOs are evaluated: `time` is the voice's scaled
+	// table time, and `note_time` the scaled time since its last gate-on
+	// edge, which an LFO that restarts on it reads instead, with `note` the
+	// number of that edge.
+	struct VoiceLfoClock
+	{
+		ScaledTime time = 0;
+		ScaledTime note_time = 0;
+		std::uint64_t note = 0;
+		std::uint32_t multiplier = 1;
+	};
+
+	// Evaluates one voice's LFOs at `clock`.
 	[[nodiscard]] VoiceLfoValues evaluateVoiceLfos(const VoiceLfos& lfos,
-		ScaledTime time,
-		std::uint32_t multiplier,
+		const VoiceLfoClock& clock,
 		std::uint64_t instance_table_seed,
 		std::uint32_t voice_index) noexcept;
 

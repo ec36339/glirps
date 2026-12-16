@@ -3,6 +3,8 @@
 /// @file
 /// Low-frequency oscillators that modulate a parameter on top of its table or base value.
 
+#include "Table.hpp"
+
 #include <cstdint>
 
 namespace glirps
@@ -22,7 +24,8 @@ namespace glirps
 		/// fall.
 		saw,
 		/// Sample and hold: one value per cycle, drawn uniformly from the
-		/// instance's seed, so a render is deterministic.
+		/// instance's seed, so a render is deterministic. A restart draws anew,
+		/// as a restarting table does.
 		random,
 	};
 
@@ -52,10 +55,17 @@ namespace glirps
 		/// Time, in subticks after the delay, over which the depth ramps
 		/// linearly from 0 to `depth`. 0 starts at full depth.
 		std::uint32_t fade_in_subticks = 0;
+		/// When the LFO's time goes back to 0, so that its delay, fade-in and
+		/// cycle start over, on the same gate-on edges as a table with the same
+		/// `TableRestart`, and in the same effective tick. A voice LFO may
+		/// restart on `voice_gate_on`, the filter's LFO on `instance_gate_on`
+		/// or `any_voice_gate_on`. The first note starts as far in as an LFO
+		/// that never restarts.
+		TableRestart restart = TableRestart::never;
 	};
 
 	/// The LFOs of one voice. Their time 0 is the voice's start, as for its
-	/// tables.
+	/// tables, or its last gate-on edge for an LFO that restarts on it.
 	struct VoiceLfos
 	{
 		/// Vibrato: semitones added to the voice's pitch. `depth` in semitones.
@@ -71,7 +81,7 @@ namespace glirps
 	};
 
 	/// The LFO of the shared filter. Its time 0 is the instance's start, as for
-	/// the filter's tables.
+	/// the filter's tables, or the last gate-on edge it restarts on.
 	struct FilterLfos
 	{
 		/// Filter wobble: multiplies the cutoff by `2^(depth * value)`. `depth`

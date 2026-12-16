@@ -8,7 +8,8 @@ function encodeBounds({ min, max }: CheckedBounds): number[] {
 }
 
 function encodeLfo(lfo: CheckedLfo): number[] {
-	return [Number(lfo.enabled), lfo.shape, lfo.hz, lfo.depth, lfo.phase, lfo.delaySubticks, lfo.fadeInSubticks];
+	return [Number(lfo.enabled), lfo.shape, lfo.hz, lfo.depth, lfo.phase, lfo.delaySubticks, lfo.fadeInSubticks,
+		lfo.restart];
 }
 
 function encodeVoice(voice: CheckedVoice): number[] {
