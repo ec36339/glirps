@@ -177,9 +177,11 @@ It is a state variable filter with four responses: lowpass, bandpass, highpass, 
 
 Three parameters drive it:
 
-- **Cutoff**, `FilterProgram::cutoff_hz` and the `FilterTables::cutoff` values that replace it, moved with the pitch by [key tracking](sound-program.md#filterkeytracking) where the program sets it, clamped at run time to just under half the sample rate.
+- **Cutoff**, `FilterProgram::cutoff_hz` and the `FilterTables::cutoff` values that replace it.
 - **Resonance**, `FilterProgram::resonance_q` and the `FilterTables::resonance` values that replace it. Self-oscillation is approached at the top of its range. High Q on a noise source turns noise into a pitch.
 - **Saturation**, `FilterProgram::saturation`, soft saturation in the feedback path. **Fixed for the instance's whole life**: no parameter block carries it, so it cannot be automated by a table.
+
+[Key tracking](sound-program.md#filterkeytracking) moves the cutoff with the pitch, where the program sets it. The cutoff is then clamped at run time to just under half the sample rate.
 
 ### Filter routing
 
@@ -205,12 +207,14 @@ An instance can be driven from game state rather than from its own tables. Pass 
 These fields of the whole instance can be driven this way:
 
 - **`pitch_cents`** is added to the instance's assembled pitch between the accumulated pitch slide and the grit stage, shifting every voice of the instance. This lets a charge level, for example, drive a rising or falling sweep without a table.
-- **`cutoff_hz`** overrides the shared filter's authored cutoff, after key tracking, so it also replaces a tracked cutoff. A flagged zero is a genuine override that clamps to the 1 Hz floor, not a signal to restore the authored value.
+- **`cutoff_hz`** overrides the shared filter's authored cutoff.
 - **`resonance_q`** overrides the shared filter's authored resonance, clamped to its range like an authored value.
 - **`filter_modes`** overrides the shared filter's authored responses. All four false passes the filtered voices through unfiltered, as for authored modes.
 - **`gain_multiplier`** scales the shared output gain, letting a held cue follow a continuous gameplay quantity such as engine throttle. A flagged 1 leaves the level unchanged, 0 silences the instance without releasing its gate. The product is clamped to the block's gain range, which extends above 1.
 
 An override replaces the authored value, or the current value of its table. The table keeps running underneath, so a reset returns to wherever the table has got to.
+
+The `cutoff_hz` override applies after key tracking, so it also replaces a tracked cutoff. A flagged zero is a genuine override that clamps to the 1 Hz floor, not a signal to restore the authored value.
 
 Each value persists until it is overwritten or reset, or the instance expires. `synthUpdateControlParams` applies to sustained and one-shot instances alike, and has no effect on an expired handle. No control restarts a table, and only a voice's `gate` can retrigger an envelope.
 

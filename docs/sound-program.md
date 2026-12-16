@@ -5,18 +5,7 @@ A *sound program* is one sound in the form the library consumes. It is a plain a
 The *consumer*, meaning whatever program embeds the library, builds one from whatever authored representation it uses.
 A sound program is the input to starting a [chip instance](chip-instance.md). From then on the instance is driven by [parameter blocks](parameter-blocks.md), which the library evaluates from the program one effective tick at a time.
 
-## Types
-
-A sound program is built from plain aggregates in namespace `glirps`. None has a constructor, an invariant, or a method. The types are declared in these public headers, which carry the exact declarations and defaults:
-
-| Header | Types |
-| --- | --- |
-| `SoundProgram.hpp` | `SoundProgram`, `Pitch`, `VoiceProgram`, `VoiceTables`, `FilterProgram`, `FilterTables`, `FilterKeyTracking`, `KeyTrackingSource`, `GateProgram` |
-| `EnvelopeSpec.hpp` | `EnvelopeSpec`, also used by `VoiceControl` for live changes |
-| `Table.hpp` | `Table<Row>`, `Segment`, `ValueRange<Row>`, `TableValue<Row>`, `InterpolationMode`, `AccumulateBounds` |
-| `GritProfile.hpp` | `GritProfile`, `BitDepths`, `SteppingMode` |
-| `FilterMode.hpp` | `FilterModeSet` |
-| `Waveform.hpp` | `Waveform`: `triangle`, `sawtooth`, `pulse`, `noise`. See [waveform](chip-instance.md#waveform) |
+Its types are plain aggregates in namespace `glirps`, with no constructor, invariant, or method. Their declarations and defaults are in the public headers and the API reference. This page says what their fields mean.
 
 ## Field semantics
 
@@ -88,7 +77,7 @@ Without `enable_sid_sustain_no_rise`, the level rises to the new sustain instead
 
 | Field | Unit | Range | Meaning |
 | --- | --- | --- | --- |
-| `waveform` | none | one enumerator | Base waveform, used on any tick no `tables.waveform` value replaces |
+| `waveform` | none | one enumerator, see [waveform](chip-instance.md#waveform) | Base waveform, used on any tick no `tables.waveform` value replaces |
 | `pulse_width` | normalized duty | `[0, 1]` | Base duty cycle, where 0.5 is square. Read only under `Waveform::pulse` |
 | `gain` | linear multiplier | `[0, 1]` | Base mix gain, applied after this voice's envelope |
 | `envelope` | `EnvelopeSpec` | see below | This voice's own envelope generator |
