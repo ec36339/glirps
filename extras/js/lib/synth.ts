@@ -6,6 +6,8 @@ import { defaults, limits, type LimitName, type ValueRange } from './limits.js';
 import { filterModes, waveforms, type FilterMode, type SoundProgram, type Waveform } from './program.js';
 import {
 	controlFlags,
+	startPhaseFlag,
+	tableStartSubticksFlag,
 	engineFull,
 	processorName,
 	voiceControlFlags,
@@ -159,6 +161,23 @@ export interface StartOptions extends ScheduleOptions {
 	/** Live controls that apply from the start. */
 	readonly controls?: Controls;
 	/**
+	 * How far into its tables the sound starts, in subticks, an integer from 0
+	 * to 480000: every table starts as if the sound had been playing that long,
+	 * for example to stagger several sounds of one program for a chorus. A table
+	 * that restarts on gate on keeps the offset for its first note only. The
+	 * sound's accumulating tables still start from their base values, and the
+	 * start times of its voices and its gate's release are not moved. Default 0.
+	 */
+	readonly tableStartSubticks?: number;
+	/**
+	 * The phase each voice's oscillator starts at, as a fraction of a cycle from
+	 * 0 to 1: the entry at index `i` is for voice `i`. A voice whose
+	 * `restartPhaseOnGate` is true also starts each new note at it. A missing or
+	 * `undefined` entry is 0, as is the start phase of a voice the program does
+	 * not have. There are at most 4.
+	 */
+	readonly startPhases?: readonly (number | undefined)[];
+	/**
 	 * Starts the sound in the engine's block of 64 samples that holds its time,
 	 * instead of at its first base tick, which saves up to 20 ms of latency,
 	 * 10 ms on average. Default `false`.
@@ -265,6 +284,12 @@ export interface VoiceControls {
 	 * none, there is nothing to turn on. Reset, it is on.
 	 */
 	readonly hardSync?: boolean;
+	/**
+	 * Replaces the voice's `restartPhaseOnGate` until it is reset: true starts
+	 * the voice's oscillator again at its start phase each time the voice's gate
+	 * opens, false lets its phase run on.
+	 */
+	readonly restartPhaseOnGate?: boolean;
 }
 
 /** Live controls of one sound. An omitted control keeps its value. */
@@ -519,7 +544,8 @@ const voiceControlLimits = {
 	pitchGlideSeconds: 'pitchGlideSeconds',
 } as const satisfies Partial<Record<keyof VoiceControls, LimitName>>;
 const voiceControlNames =
-	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate', 'ringMod', 'hardSync'] as readonly (keyof VoiceControls)[];
+	[...Object.keys(voiceControlLimits), 'waveform', 'bypassFilter', 'gate', 'ringMod', 'hardSync',
+		'restartPhaseOnGate'] as readonly (keyof VoiceControls)[];
 const allVoiceControlFlags = Object.values(voiceControlFlags).reduce((all, flag) => all | flag, 0);
 const maxVoices = limits.voices.max;
 
@@ -527,15 +553,16 @@ const maxVoices = limits.voices.max;
 function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, cutoffHz: 0, gainMultiplier: 1,
-		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, pitchGlideSeconds: 0, voices: [], ...changes,
+		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, pitchGlideSeconds: 0, voices: [], tableStartSubticks: 0, ...changes,
 	};
 }
 
 function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVoiceControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, pulseWidth: 0, gainMultiplier: 1, waveform: 0,
-		bypassFilter: false, gate: true, ringMod: true, hardSync: true, pitchGlideSeconds: 0, ...defaults.envelope,
-		...changes,
+		bypassFilter: false, gate: true, ringMod: true, hardSync: true, restartPhaseOnGate: false, startPhase: 0,
+		pitchGlideSeconds: 0,
+		...defaults.envelope, ...changes,
 	};
 }
 
@@ -625,7 +652,41 @@ function readVoiceControls(controls: VoiceControls, name: string): CheckedVoiceC
 		hardSync = controls.hardSync;
 		flags |= voiceControlFlags.hardSync;
 	}
-	return noVoiceControls({ flags, ...values, waveform, bypassFilter, gate, ringMod, hardSync });
+	let restartPhaseOnGate = false;
+	if (controls.restartPhaseOnGate !== undefined) {
+		if (typeof controls.restartPhaseOnGate !== 'boolean') {
+			throw new TypeError(`${name}.restartPhaseOnGate must be a boolean`);
+		}
+		restartPhaseOnGate = controls.restartPhaseOnGate;
+		flags |= voiceControlFlags.restartPhaseOnGate;
+	}
+	return noVoiceControls({ flags, ...values, waveform, bypassFilter, gate, ringMod, hardSync, restartPhaseOnGate });
+}
+
+/** Adds the start options that only a start reads to the start's `controls`. */
+function withStartControls(controls: CheckedControls, tableStartSubticks: unknown, startPhases: unknown):
+	CheckedControls {
+	let { flags } = controls;
+	let start = 0;
+	if (tableStartSubticks !== undefined) {
+		start = checkNumber(tableStartSubticks, 'options.tableStartSubticks', 'subtick');
+		if (!Number.isInteger(start)) throw new RangeError('options.tableStartSubticks must be an integer');
+		flags |= tableStartSubticksFlag;
+	}
+	const voices = [...controls.voices];
+	if (startPhases !== undefined) {
+		if (!Array.isArray(startPhases)) throw new TypeError('options.startPhases must be an array');
+		if (startPhases.length > maxVoices) {
+			throw new RangeError(`options.startPhases must have at most ${maxVoices} entries`);
+		}
+		(startPhases as readonly unknown[]).forEach((phase, i) => {
+			if (phase === undefined) return;
+			const startPhase = checkNumber(phase, `options.startPhases[${i}]`, 'startPhase');
+			const voice = voices[i] ?? noVoiceControls();
+			voices[i] = { ...voice, flags: voice.flags | startPhaseFlag, startPhase };
+		});
+	}
+	return { ...controls, flags, voices, tableStartSubticks: start };
 }
 
 /** The controls that reset the named controls, or all of them. */
@@ -886,12 +947,14 @@ export class Synth {
 			throw new TypeError('program must be a program that this synth loaded');
 		}
 		if (program.disposed) throw new TypeError('the program is disposed');
-		checkOptions(options, 'options', ['seed', 'bus', 'controls', 'at', 'immediate']);
+		checkOptions(options, 'options',
+			['seed', 'bus', 'controls', 'at', 'immediate', 'tableStartSubticks', 'startPhases']);
 		const { seed = 0, bus = 0, controls = {}, immediate = false } = options;
 		if (typeof immediate !== 'boolean') throw new TypeError('options.immediate must be a boolean');
 		const { seedLow, seedHigh } = splitSeed(seed);
 		this.#checkBus(bus, 'options.bus');
-		const values = readControls(controls, 'options.controls');
+		const values = withStartControls(readControls(controls, 'options.controls'), options.tableStartSubticks,
+			options.startPhases);
 		const when = checkTime(options.at);
 
 		const id = this.#nextSound++;

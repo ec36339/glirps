@@ -26,7 +26,8 @@ export type LimitName =
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
 	| 'scaleDegree' | 'scaleLength'
-	| 'oversampling' | 'buses' | 'pitchCentsControl' | 'pulseWidthOffset' | 'gainMultiplier' | 'gritScale';
+	| 'oversampling' | 'buses' | 'pitchCentsControl' | 'pulseWidthOffset' | 'gainMultiplier' | 'gritScale'
+	| 'startPhase';
 
 function frozen<T extends object>(object: T): T {
 	for (const value of Object.values(object)) {
@@ -118,14 +119,16 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	pulseWidthOffset: range(-1, 1),
 	gainMultiplier: range(0, 4),
 	gritScale: range(0, 1),
+	startPhase: range(0, 1),
 });
 
 type VoiceDefaults = Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startSubtick' | 'startTick'
-	| 'bypassFilter' | 'pitchGlideSeconds'>>;
+	| 'bypassFilter' | 'restartPhaseOnGate' | 'pitchGlideSeconds'>>;
 
 /** See `defaults.voice` for why `startSubtick` is not enumerable. */
 const voiceDefaults = Object.defineProperty(
-	{ waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false, pitchGlideSeconds: 0 },
+	{ waveform: 'pulse' as const, pulseWidth: 0.5, gain: 1, startTick: 0, bypassFilter: false,
+		restartPhaseOnGate: false, pitchGlideSeconds: 0 },
 	'startSubtick', { value: 0, enumerable: false }) as VoiceDefaults;
 
 /**

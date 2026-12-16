@@ -55,6 +55,9 @@ namespace glirps::impl
 		float gain_increment = 0.0f;
 		bool active = false;
 		bool bypass_filter = false;
+		// The gate the last `gateVoice` or `setGate` gave, to find gate-on
+		// edges.
+		bool gate_on = false;
 		std::uint32_t ring_mod_source = invalid_voice;
 		std::uint32_t hard_sync_source = invalid_voice;
 		// Whether the routing to those sources is on. Off keeps the source, so
@@ -241,7 +244,26 @@ namespace glirps::impl
 		// Gates one voice's envelope on or off.
 		void setGate(std::uint32_t voice_index, bool gate_on) noexcept
 		{
-			voices_.at(voice_index).envelope.setGate(gate_on);
+			ChipVoice& voice = voices_.at(voice_index);
+			voice.envelope.setGate(gate_on);
+			voice.gate_on = gate_on;
+		}
+
+		// Gates one voice's envelope on or off, as `setGate`, and on a gate-on
+		// edge, with `restart_phase`, first sets its oscillator's phase to
+		// `start_phase`, so the note starts at it.
+		void gateVoice(std::uint32_t voice_index, bool gate_on, bool restart_phase, float start_phase) noexcept
+		{
+			ChipVoice& voice = voices_.at(voice_index);
+			if (gate_on && !voice.gate_on && restart_phase)
+				voice.oscillator.setPhase(start_phase);
+			setGate(voice_index, gate_on);
+		}
+
+		// Sets one voice's oscillator phase, as a fraction of a cycle.
+		void setVoicePhase(std::uint32_t voice_index, float cycles) noexcept
+		{
+			voices_.at(voice_index).oscillator.setPhase(cycles);
 		}
 
 		// Enables ring modulation on `voice_index`: its output for its selected
@@ -476,6 +498,7 @@ namespace glirps::impl
 				voice.gain_increment = 0.0f;
 				voice.active = false;
 				voice.bypass_filter = false;
+				voice.gate_on = false;
 				voice.ring_mod_source = ChipVoice::invalid_voice;
 				voice.hard_sync_source = ChipVoice::invalid_voice;
 				voice.ring_mod_enabled = true;

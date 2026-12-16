@@ -72,6 +72,13 @@ namespace glirps::impl
 		// program's sources set, are on. True is the authored state.
 		bool ring_mod = true;
 		bool hard_sync = true;
+		// Replaces the program's `restart_phase_on_gate` for the voice
+		// while `restart_phase_on_gate_active` is true.
+		bool restart_phase_on_gate = false;
+		bool restart_phase_on_gate_active = false;
+		// The oscillator phase at the start and at every restart. Set by
+		// `start` only.
+		float start_phase = 0.0f;
 		// Replace the voice's authored envelope times and sustain level.
 		EnvelopeOverride attack{.value = attack_seconds_floor};
 		EnvelopeOverride decay{.value = fall_seconds_floor};
@@ -102,6 +109,14 @@ namespace glirps::impl
 		[[nodiscard]] bool bypassFilterOr(bool authored) const noexcept
 		{
 			return bypass_filter_active ? bypass_filter : authored;
+		}
+
+		// Writes the voice's phase restart, given its authored one, into
+		// `voice_block`.
+		void writePhaseRestart(VoiceParameters& voice_block, bool authored) const noexcept
+		{
+			voice_block.restart_phase_on_gate = restart_phase_on_gate_active ? restart_phase_on_gate : authored;
+			voice_block.start_phase = start_phase;
 		}
 	};
 }

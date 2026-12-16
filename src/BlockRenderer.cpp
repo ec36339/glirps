@@ -88,6 +88,11 @@ namespace glirps::impl
 		impl_->chip.setGate(voice_index, gate_on);
 	}
 
+	void BlockRenderer::setVoicePhase(std::uint32_t voice_index, float cycles) noexcept
+	{
+		impl_->chip.setVoicePhase(voice_index, cycles);
+	}
+
 	void BlockRenderer::setVoiceFrequency(std::uint32_t voice_index, float frequency_hz) noexcept
 	{
 		impl_->chip.setVoiceFrequency(voice_index, frequency_hz);
@@ -176,7 +181,7 @@ namespace glirps::impl
 					voice.decay_seconds,
 					voice.release_seconds,
 					voice.sustain_level);
-			impl_->chip.setGate(i, voice.gate_on);
+			impl_->chip.gateVoice(i, voice.gate_on, voice.restart_phase_on_gate, voice.start_phase);
 			++i;
 		}
 		impl_->chip.applyFilterBlock(block.cutoff_hz, block.resonance_q, block.filter_modes);
@@ -197,7 +202,7 @@ namespace glirps::impl
 					voice.decay_seconds,
 					voice.release_seconds,
 					voice.sustain_level);
-			impl_->chip.setGate(i, voice.gate_on);
+			impl_->chip.gateVoice(i, voice.gate_on, voice.restart_phase_on_gate, voice.start_phase);
 			++i;
 		}
 		impl_->chip.resetFilterBlock(block.cutoff_hz, block.resonance_q, block.filter_modes);

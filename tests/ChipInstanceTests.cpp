@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 TEST(ChipInstanceTests, Triangle_UnityGains_PeaksAtNominalSourceLevel)
@@ -209,4 +210,61 @@ TEST(ChipInstanceTests, ResetState_SidRingModOn_TurnsItOff)
 	EXPECT_FALSE(on_when_new);
 	EXPECT_TRUE(on_when_set);
 	EXPECT_FALSE(chip.isSidRingModOn());
+}
+
+TEST(ChipInstanceTests, GateVoice_GateOnEdgeWithRestart_SetsStartPhase)
+{
+	// ARRANGE
+	using Access = glirps::impl::ChipInstanceTestAccess;
+	glirps::impl::ChipInstance chip(48000, 1, 0x5a5au);
+	chip.setVoice(0, glirps::Waveform::sawtooth, 1000.0f, 0.5f, 1.0f, 0x5a5au);
+
+	// ACT and ASSERT: the sawtooth is 2 * phase - 1.
+	chip.gateVoice(0, true, true, 0.25f);
+	EXPECT_FLOAT_EQ(Access::voiceSawtooth(chip, 0), -0.5f);
+	for (int i = 0; i < 10; ++i)
+		std::ignore = chip.advance();
+	const float running = Access::voiceSawtooth(chip, 0);
+	// No edge while the gate stays open.
+	chip.gateVoice(0, true, true, 0.25f);
+	EXPECT_FLOAT_EQ(Access::voiceSawtooth(chip, 0), running);
+	chip.gateVoice(0, false, true, 0.25f);
+	std::ignore = chip.advance();
+	chip.gateVoice(0, true, true, 0.25f);
+	EXPECT_FLOAT_EQ(Access::voiceSawtooth(chip, 0), -0.5f);
+}
+
+TEST(ChipInstanceTests, GateVoice_GateOnEdgeWithoutRestart_KeepsPhase)
+{
+	// ARRANGE
+	using Access = glirps::impl::ChipInstanceTestAccess;
+	glirps::impl::ChipInstance chip(48000, 1, 0x5a5au);
+	chip.setVoice(0, glirps::Waveform::sawtooth, 1000.0f, 0.5f, 1.0f, 0x5a5au);
+	chip.gateVoice(0, true, false, 0.25f);
+	for (int i = 0; i < 10; ++i)
+		std::ignore = chip.advance();
+	chip.gateVoice(0, false, false, 0.25f);
+	const float running = Access::voiceSawtooth(chip, 0);
+
+	// ACT
+	chip.gateVoice(0, true, false, 0.25f);
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(Access::voiceSawtooth(chip, 0), running);
+}
+
+TEST(ChipInstanceTests, GateVoice_AfterResetState_FirstGateOnIsAnEdge)
+{
+	// ARRANGE
+	using Access = glirps::impl::ChipInstanceTestAccess;
+	glirps::impl::ChipInstance chip(48000, 1, 0x5a5au);
+	chip.setVoice(0, glirps::Waveform::sawtooth, 1000.0f, 0.5f, 1.0f, 0x5a5au);
+	chip.gateVoice(0, true, false, 0.0f);
+	chip.resetState();
+
+	// ACT
+	chip.gateVoice(0, true, true, 0.5f);
+
+	// ASSERT
+	EXPECT_FLOAT_EQ(Access::voiceSawtooth(chip, 0), 0.0f);
 }

@@ -92,6 +92,12 @@ namespace glirps
 		/// Whether this voice bypasses the shared filter. If true, it is added
 		/// to the filter's output. If false, it goes through the filter.
 		bool bypass_filter = false;
+		/// Whether the voice's oscillator restarts at its start phase on every
+		/// gate-on edge of the voice, so that every note, and every voice
+		/// doubled with it, starts at the same phase. False leaves the phase
+		/// running, as on the reference chip. `VoiceControl::start_phase` gives
+		/// the start phase, 0 by default.
+		bool restart_phase_on_gate = false;
 		/// Low-frequency oscillators on this voice's parameters, applied on
 		/// top of `tables`.
 		VoiceLfos lfos;

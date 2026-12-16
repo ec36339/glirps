@@ -66,6 +66,13 @@ namespace glirps::impl
 			hard_sync = true;
 		else if ((control.flags & VoiceControlFlag::hard_sync) != 0)
 			hard_sync = control.hard_sync;
+		if ((resets & VoiceControlFlag::restart_phase_on_gate) != 0)
+			restart_phase_on_gate_active = false;
+		else if ((control.flags & VoiceControlFlag::restart_phase_on_gate) != 0)
+		{
+			restart_phase_on_gate = control.restart_phase_on_gate;
+			restart_phase_on_gate_active = true;
+		}
 		if ((resets & VoiceControlFlag::pitch_glide_seconds) != 0)
 			pitch_glide_active = false;
 		else if ((control.flags & VoiceControlFlag::pitch_glide_seconds) != 0

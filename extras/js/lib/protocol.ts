@@ -14,15 +14,21 @@ export type Info = { readonly [K in keyof typeof synthQueries]: number };
 
 /** The engine's bits for the live controls, as in `glirps::ControlFlag`. */
 export const controlFlags = {
-	pitchCents: 1, cutoffHz: 2, gainMultiplier: 4, resonanceQ: 8, filterModes: 16, pitchGlideSeconds: 32,
+	pitchCents: 1, cutoffHz: 2, gainMultiplier: 4, resonanceQ: 8, filterModes: 16, pitchGlideSeconds: 64,
 } as const;
+
+/** The engine's bit for `ControlParams::table_start_subticks`, which only a start reads. */
+export const tableStartSubticksFlag = 32;
 
 /** The engine's bits for a voice's live controls, as in `glirps::VoiceControlFlag`. */
 export const voiceControlFlags = {
 	pitchCents: 1, pulseWidth: 2, gainMultiplier: 4, waveform: 8, bypassFilter: 16, gate: 32,
 	attackSeconds: 64, decaySeconds: 128, sustainLevel: 256, releaseSeconds: 512,
-	ringMod: 1024, hardSync: 2048, pitchGlideSeconds: 4096,
+	ringMod: 1024, hardSync: 2048, restartPhaseOnGate: 4096, pitchGlideSeconds: 16384,
 } as const;
+
+/** The engine's bit for `VoiceControl::start_phase`, which only a start reads. */
+export const startPhaseFlag = 8192;
 
 /**
  * The live controls of a call in the flat form that the engine reads, whose
