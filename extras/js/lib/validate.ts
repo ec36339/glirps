@@ -416,7 +416,7 @@ class Reader {
 	/** Reads a table, if there is one, into `tables`. */
 	table(value: unknown, path: string, name: TableName, voice: number): void {
 		if (value === undefined) return;
-		const segmentKeys = [...startNames, 'values', ...intervalNames, 'mode'] as const;
+		const segmentKeys = [...startNames, 'values', ...intervalNames, 'durationsSubticks', 'mode'] as const;
 		const table = this.object(value, path, [...segmentKeys, 'segments', 'loop']);
 		if (!isObject(value)) return;
 		const errorsBefore = this.errors.length;
@@ -431,12 +431,9 @@ class Reader {
 			if (segment.startSubtick <= previousStart || segment.startSubtick < end) {
 				this.fail(join(at, usedName(fields, startNames)), 'must not overlap the segment before it');
 			}
-			// A step value lasts one interval; an interpolating segment ends
-			// on its last value.
-			const intervals = segment.mode === 0 ? segment.valueCount : segment.valueCount - 1;
 			previousStart = segment.startSubtick;
-			end = segment.startSubtick + intervals * segment.intervalSubticks;
-			segments.push(segment);
+			end = segment.end;
+			segments.push(...segment.segments);
 		};
 
 		if (table.segments === undefined) {
@@ -475,9 +472,15 @@ class Reader {
 		});
 	}
 
-	/** Reads one segment, adding its values to `values`. */
-	segment(fields: Fields<(typeof startNames)[number] | 'values' | (typeof intervalNames)[number] | 'mode'>,
-		path: string, rule: TableRule, values: (readonly [number, number])[]): CheckedSegment | undefined {
+	/**
+	 * Reads one segment, adding its values to `values`. A segment with
+	 * `durationsSubticks` becomes one step segment for each value, which the
+	 * engine plays the same way, and the values keep their places in the pool,
+	 * so random ones are drawn as before.
+	 */
+	segment(fields: Fields<(typeof startNames)[number] | 'values' | (typeof intervalNames)[number]
+		| 'durationsSubticks' | 'mode'>, path: string, rule: TableRule, values: (readonly [number, number])[]):
+		{ startSubtick: number; end: number; segments: CheckedSegment[] } | undefined {
 		const errorsBefore = this.errors.length;
 		const startSubtick = this.time(fields, path, startNames, 0, limits.subtick, limits.tick);
 		const intervalSubticks = this.time(fields, path, intervalNames, subticksPerBaseTick, limits.intervalSubticks,
@@ -496,15 +499,60 @@ class Reader {
 				this.fail(`${join(path, 'values')}[${i}]`, 'must be above 0 in an exponential segment');
 			} else values.push(checked);
 		});
+		// Counted against the values only once they are right.
+		const durations = fields.durationsSubticks === undefined || this.errors.length > errorsBefore
+			? undefined : this.durations(fields, path, mode, list.length);
 		if (this.errors.length > errorsBefore) return undefined;
+		const least = Math.ceil(subticksPerBaseTick / this.tickMultiplier);
+		if (durations) {
+			const segments: CheckedSegment[] = [];
+			let start = startSubtick;
+			durations.forEach((duration, i) => {
+				// A shorter step value could never be heard.
+				if (list.length > 1 && duration < least) {
+					this.fail(`${join(path, 'durationsSubticks')}[${i}]`,
+						`must be at least ${least}, so that each step lasts an effective tick`);
+				}
+				segments.push({ startSubtick: start, valueCount: 1, intervalSubticks: duration, mode: 0 });
+				start += duration;
+			});
+			return { startSubtick, end: start, segments };
+		}
 		// A shorter step value could never be heard.
 		if (mode === 0 && list.length > 1 && intervalSubticks * this.tickMultiplier < subticksPerBaseTick) {
 			const name = usedName(fields, intervalNames);
-			const least = Math.ceil(subticksPerBaseTick / this.tickMultiplier);
 			const shown = name === 'intervalTicks' ? least / subticksPerBaseTick : least;
 			this.fail(join(path, name), `must be at least ${shown}, so that each step lasts an effective tick`);
 		}
-		return { startSubtick, valueCount: list.length, intervalSubticks, mode };
+		// A step value lasts one interval; an interpolating segment ends on its
+		// last value.
+		const intervals = mode === 0 ? list.length : list.length - 1;
+		return {
+			startSubtick,
+			end: startSubtick + intervals * intervalSubticks,
+			segments: [{ startSubtick, valueCount: list.length, intervalSubticks, mode }],
+		};
+	}
+
+	/** Reads `durationsSubticks`: one duration for each of `count` values, in a `'step'` segment without an interval. */
+	durations(fields: Fields<'durationsSubticks' | 'mode' | (typeof intervalNames)[number]>, path: string, mode: number,
+		count: number): number[] | undefined {
+		const at = join(path, 'durationsSubticks');
+		if (intervalNames.some((name) => fields[name] !== undefined)) {
+			this.fail(at, 'takes the place of the interval, so the segment must not have both');
+		}
+		if (fields.mode !== undefined && mode !== 0) this.fail(at, `needs the mode 'step'`);
+		const value = fields.durationsSubticks;
+		if (!Array.isArray(value) || value.length !== count) {
+			this.fail(at, 'must be an array with one duration for each value');
+			return undefined;
+		}
+		const { min, max } = limits.intervalSubticks;
+		return (value as unknown[]).map((duration, i) => {
+			if (isWithin(duration, limits.intervalSubticks) && Number.isInteger(duration)) return duration;
+			this.fail(`${at}[${i}]`, `must be an integer from ${min} to ${max}`);
+			return min;
+		});
 	}
 
 	/** `inTicks` is true if the loop's start is given in ticks. */

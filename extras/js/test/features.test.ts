@@ -136,6 +136,27 @@ describe('voice tables', () => {
 		assert.equal(peak(between(samples, 0.35, 0.5)), 0);
 	});
 
+	test('durations play as one segment for each value', async () => {
+		// Random values, so that their draws are compared too, and a loop that
+		// starts inside the second duration.
+		const values: NumberValue[] = [[0.1, 0.4], 1, [0.5, 0.9], 0.2];
+		const durations = [48, 16, 80, 32];
+		const loop = { fromSubtick: 80 };
+		const written = await render(tabled({
+			gain: { startSubtick: 32, values, durationsSubticks: durations, loop },
+		}), { seed: 7 });
+		let start = 32;
+		const segments = values.map((value, i) => {
+			const segment = { startSubtick: start, values: [value], intervalSubticks: durations[i] as number };
+			start += durations[i] as number;
+			return segment;
+		});
+		assert.deepEqual(await render(tabled({ gain: { segments, loop } }), { seed: 7 }), written);
+		// Without durations, the values change at another time.
+		assert.notDeepEqual(await render(tabled({ gain: { startSubtick: 32, values, intervalSubticks: 48, loop } }),
+			{ seed: 7 }), written);
+	});
+
 	test('each interpolation mode sounds different', async () => {
 		const renders: Float32Array[] = [];
 		for (const mode of interpolationModes) {
@@ -480,16 +501,20 @@ describe('what the checks accept, the engine plays', () => {
 					(mode === 'exponential' ? positive(value()) : value()));
 				// Often the shortest that is allowed.
 				const least = mode === 'step' && values.length > 1 ? Math.ceil(16 / tickMultiplier) : 1;
-				const interval = next() < 0.5 ? least : integer(least, least + 40);
-				const segment = { startSubtick: start, values, intervalSubticks: interval, mode };
-				end = start + (mode === 'step' ? values.length : values.length - 1) * interval;
+				const time = () => (next() < 0.5 ? least : integer(least, least + 40));
+				const interval = time();
+				// Sometimes a duration for each value instead.
+				const durations = mode === 'step' && next() < 0.3 ? values.map(time) : undefined;
+				const segment = durations
+					? { startSubtick: start, values, durationsSubticks: durations, mode }
+					: { startSubtick: start, values, intervalSubticks: interval, mode };
+				end = start + (durations ? durations.reduce((sum, duration) => sum + duration, 0)
+					: (mode === 'step' ? values.length : values.length - 1) * interval);
 				// The next one starts at the end, or later, but after this one.
 				start = Math.max(end, start + 1) + (next() < 0.5 ? 0 : integer(1, 30));
 				return segment;
 			});
-			const last = segments.at(-1) as (typeof segments)[number];
-			end = last.startSubtick + (last.mode === 'step' ? last.values.length : last.values.length - 1)
-				* last.intervalSubticks;
+			// `end` is now the end of the last segment.
 			const lastLoopSubtick = end - 1;
 			const loop = lastLoopSubtick < 0 || next() < 0.5 ? false
 				: { fromSubtick: next() < 0.5 ? lastLoopSubtick : integer(0, lastLoopSubtick) };
@@ -588,9 +613,12 @@ describe('what the checks accept, the engine plays', () => {
 	test('the largest program', async () => {
 		const count = limits.segmentsPerTable.max;
 		const segmented = <V, M extends InterpolationMode>(value: V, mode: M): Table<V, M> => ({
-			// 256 segments with 1024 values.
-			segments: Array.from({ length: count }, (_, i) =>
-				({ startSubtick: 1600 * i, values: [value, value, value, value], mode })),
+			// 256 segments with 1024 values. A step segment gives each value a
+			// duration, so the engine gets a segment for each of them: 1024.
+			segments: Array.from({ length: count }, (_, i) => ({
+				startSubtick: 1600 * i, values: [value, value, value, value], mode,
+				...(mode === 'step' ? { durationsSubticks: [16, 32, 48, 64] } : {}),
+			})),
 			loop: true,
 		});
 		const full = <V>(value: V) => segmented(value, 'step');
