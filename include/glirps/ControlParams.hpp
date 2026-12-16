@@ -138,11 +138,12 @@ namespace glirps
 		/// `VoiceControlFlag::attack_seconds`. The times are clamped to the range
 		/// of an authored value, and the sustain level to `[0, 1]`. The envelope
 		/// keeps its phase and level: a voice in its attack continues it at the
-		/// new rate. A voice in its sustain takes a new sustain level from the
-		/// next sample. In its decay, or in its sustain when the level is raised,
-		/// the level rises to the new sustain, unless
-		/// `GritProfile::enable_sid_sustain_no_rise` is set. The defaults are
-		/// those of `EnvelopeSpec`.
+		/// new rate. A sustain level lowered below the level of a voice that
+		/// decays or sustains is reached by decaying to it. One raised above it
+		/// is treated as `GritProfile::raised_sustain` says: by default, the
+		/// level rises to it at the attack rate. With
+		/// `GritProfile::snap_sustain_changes`, the level jumps instead. The
+		/// defaults are those of `EnvelopeSpec`.
 		EnvelopeSpec envelope;
 	};
 

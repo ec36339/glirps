@@ -1222,17 +1222,17 @@ TEST(SynthVoiceControlTests, Render_ReleaseTimeChange_LengthensTheRelease)
 
 namespace
 {
-	// A sustained voice that decays in 50 ms to a sustain of 0.3, with the
-	// sustain no-rise behavior as given.
+	// A sustained voice that decays in 50 ms to a sustain of 0.3, with a raised
+	// sustain level treated as given.
 	[[nodiscard]] glirps::SoundProgram makeDecayingProgram(glirps::test_support::TestProgramStorage& storage,
-		bool no_rise)
+		glirps::RaisedSustain raised_sustain)
 	{
 		static_cast<void>(makeSustainedProgram(storage));
 		storage.voice_storage.front().envelope = glirps::EnvelopeSpec{.attack_seconds = 0.002f,
 			.decay_seconds = 0.05f,
 			.sustain_level = 0.3f,
 			.release_seconds = 0.05f};
-		storage.program.grit.enable_sid_sustain_no_rise = no_rise;
+		storage.program.grit.raised_sustain = raised_sustain;
 		return storage.program;
 	}
 }
@@ -1243,7 +1243,7 @@ TEST(SynthVoiceControlTests, Render_SustainRaised_Default_RaisesLevel)
 {
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
-	const glirps::SoundProgram program = makeDecayingProgram(storage, false);
+	const glirps::SoundProgram program = makeDecayingProgram(storage, glirps::RaisedSustain::rise);
 	const StartedInstance sound(program);
 	static_cast<void>(renderTickSamples(sound, 8));
 	const float before = peakOf(renderTickSamples(sound, 2));
@@ -1259,13 +1259,35 @@ TEST(SynthVoiceControlTests, Render_SustainRaised_Default_RaisesLevel)
 	EXPECT_GT(after, before * 2.0f);
 }
 
-// With `enable_sid_sustain_no_rise`, as on the reference chip, a raised
-// sustain level lets the voice fall to silence instead.
-TEST(SynthVoiceControlTests, Render_SustainRaised_NoRise_FallsToSilence)
+// With `RaisedSustain::hold`, a raised sustain level keeps the voice at its
+// level.
+TEST(SynthVoiceControlTests, Render_SustainRaised_Hold_KeepsLevel)
 {
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
-	const glirps::SoundProgram program = makeDecayingProgram(storage, true);
+	const glirps::SoundProgram program = makeDecayingProgram(storage, glirps::RaisedSustain::hold);
+	const StartedInstance sound(program);
+	static_cast<void>(renderTickSamples(sound, 8));
+	const float before = peakOf(renderTickSamples(sound, 2));
+
+	// ACT
+	sound.update(voiceParams(0,
+		envelopeControl(glirps::VoiceControlFlag::sustain_level, {.envelope = {.sustain_level = 0.9f}})));
+	static_cast<void>(renderTickSamples(sound, 4));
+	const float after = peakOf(renderTickSamples(sound, 2));
+
+	// ASSERT
+	EXPECT_GT(before, 0.03f);
+	EXPECT_NEAR(after, before, before * 0.05f);
+}
+
+// With `RaisedSustain::sid_fall`, as on the reference chip, a raised sustain
+// level lets the voice fall to silence instead.
+TEST(SynthVoiceControlTests, Render_SustainRaised_SidFall_FallsToSilence)
+{
+	// ARRANGE
+	glirps::test_support::TestProgramStorage storage;
+	const glirps::SoundProgram program = makeDecayingProgram(storage, glirps::RaisedSustain::sid_fall);
 	const StartedInstance sound(program);
 	static_cast<void>(renderTickSamples(sound, 8));
 	const float before = peakOf(renderTickSamples(sound, 2));
@@ -1281,13 +1303,13 @@ TEST(SynthVoiceControlTests, Render_SustainRaised_NoRise_FallsToSilence)
 	EXPECT_LT(after, 1.0e-3f);
 }
 
-// A voice that fell to silence under no-rise sounds again at the raised
+// A voice that fell to silence under `sid_fall` sounds again at the raised
 // level after its gate closes and opens.
-TEST(SynthVoiceControlTests, Render_SustainRaisedNoRise_GateCycleSoundsAtRaisedLevel)
+TEST(SynthVoiceControlTests, Render_SustainRaisedSidFall_GateCycleSoundsAtRaisedLevel)
 {
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
-	const glirps::SoundProgram program = makeDecayingProgram(storage, true);
+	const glirps::SoundProgram program = makeDecayingProgram(storage, glirps::RaisedSustain::sid_fall);
 	const StartedInstance sound(program);
 	static_cast<void>(renderTickSamples(sound, 8));
 	sound.update(voiceParams(0,
@@ -1523,7 +1545,7 @@ TEST(SynthVoiceControlTests, Render_DecayTimeChangeDuringDecay_SettlesAtSustainS
 {
 	// ARRANGE
 	glirps::test_support::TestProgramStorage storage;
-	static_cast<void>(makeDecayingProgram(storage, false));
+	static_cast<void>(makeDecayingProgram(storage, glirps::RaisedSustain::rise));
 	storage.voice_storage.front().envelope.decay_seconds = 8.0f;
 	const glirps::SoundProgram program = storage.program;
 	const StartedInstance unchanged(program);

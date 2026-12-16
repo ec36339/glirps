@@ -53,6 +53,8 @@ Frequencies are in hertz. [`frequencyHertz`](../include/glirps/frequency.hpp) co
 
 The block's `target` field names a synth instance and is not used here. A block carries no envelope times and no filter saturation, and applying one never changes them. The envelope setters and `blockRendererSetFilterSaturation` set those.
 
+The envelopes of a block renderer behave as those of a sound program with the default `GritProfile`: the release runs at a fixed rate from the current level, and a changed sustain level is reached without a jump, a raised one at the attack rate. The block renderer has no setting for the envelope options of `GritProfile`. See [the envelope](chip-instance.md#gain-and-the-envelope).
+
 ## Envelope presets
 
 `blockRendererSetVoiceEnvelope` takes three indices, 0 to 15, for attack, decay, and release. They select from 16 presets: the envelope rates of the reference chip, from Table 2 of the MOS 6581 datasheet.[^6581-datasheet] The attack time is the time to reach 99% of full level, as for `EnvelopeSpec::attack_seconds`. The decay and release times of an index are three times its attack time.

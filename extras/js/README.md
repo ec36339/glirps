@@ -157,7 +157,21 @@ For a clean sound, set the grit scale to 0, and use a higher tick multiplier for
 
 `grit.enableSidAdsrDelayBug` simulates a bug of the reference chip, the ADSR delay bug: a gate on or off can hold a voice's level for up to about 33 ms, typically a new note after a slow release. It is off by default, and the grit scale does not affect it. It is new in format version 2.
 
-`grit.enableSidSustainNoRise` makes a live `sustainLevel` that is raised above a decaying or sustaining voice behave as on the reference chip: the level never climbs to it, but falls to silence in the decay time and stays there until the voice's next gate on. By default, the level rises to the new sustain. It is off by default, and the grit scale does not affect it. It is new in format version 3.
+A live `sustainLevel` never makes the level jump. Lowered below a decaying or sustaining voice, the level decays to it. Raised above it, `grit.raisedSustain` says what happens:
+
+| `grit.raisedSustain` | The level |
+| --- | --- |
+| `'rise'` (default) | rises to the new sustain at the attack rate |
+| `'hold'` | stays where it is; the raised sustain applies from the next gate on |
+| `'sidFall'` | as on the reference chip, never meets it: it falls to silence in the decay time and stays there until the next gate on |
+
+`grit.enableSidDecayRate` makes every decay run at a fixed rate, as on the reference chip: the decay time is then the time from full level to silence, and a decay to a high sustain level ends early.
+
+The release time is the time from full level to silence, and a gate off in any phase releases from the voice's current level at that rate, as on the reference chip.
+
+Two settings restore the envelope of format version 3 and earlier, for sounds written for it. `grit.snapSustainChanges` makes a live `sustainLevel` take effect at once; with `raisedSustain: 'sidFall'`, it reproduces the former `enableSidSustainNoRise`. `grit.releaseFromSustainLevel` measures the release time from the sustain level, which cuts off a voice with a sustain level of 0 as soon as its gate closes.
+
+None of these settings is affected by the grit scale. They are new in format version 4. `grit.enableSidSustainNoRise`, from format version 3, is deprecated: `true` is `raisedSustain: 'sidFall'`.
 
 A table's `restart` sends its time back to 0 each time a gate opens, so a shape written once plays again on every note of a held sound: `'gateOn'` for a voice table, on its voice's gate, which combines the sound's gate, the voice's `gate` table and its live `gate` control. A restart also draws random values anew and starts `pitchSlide` and `pulseWidthDelta` again from their base values. A filter table takes `'instanceGateOn'`, for the sound's own gate, or `'anyVoiceGateOn'`, for the gate of any of its voices. It is new in format version 4.
 

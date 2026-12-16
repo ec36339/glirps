@@ -1714,14 +1714,14 @@ namespace glirps::impl
 			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0 && external.gate;
 			// The base block does not carry the envelope, so `start` sets it,
 			// with the initial external controls applied and the values clamped.
+			// The behavior comes first, as the rates depend on it.
+			render_slot.renderer->setVoiceEnvelopeBehavior(i, envelopeBehavior(program.grit));
 			const EnvelopeSpec envelope = external.envelopeOr(voice.envelope);
 			render_slot.renderer->setVoiceEnvelopeSeconds(i,
 				envelope.attack_seconds,
 				envelope.decay_seconds,
 				envelope.release_seconds,
 				envelope.sustain_level);
-			render_slot.renderer->setVoiceEnvelopeRateCounterDelay(i, program.grit.enable_sid_adsr_delay_bug);
-			render_slot.renderer->setVoiceEnvelopeSustainNoRise(i, program.grit.enable_sid_sustain_no_rise);
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
 			render_slot.renderer->seedVoiceNoise(i, instance_seed);
