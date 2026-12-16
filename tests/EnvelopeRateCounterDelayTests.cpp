@@ -57,7 +57,7 @@ namespace
 	{
 		glirps::impl::Envelope envelope(one_cycle_per_sample_hz);
 		envelope.setRatesInSeconds(attack_seconds, decay_seconds, release_seconds, sustain_level);
-		envelope.setRateCounterDelay(true);
+		envelope.setBehavior({.rate_counter_delay = true});
 		envelope.setGate(true);
 		advanceThroughAttack(envelope);
 		return envelope;
@@ -162,13 +162,55 @@ TEST(EnvelopeRateCounterDelayTests, SetRatesInSeconds_FasterReleaseWhileReleasin
 	EXPECT_NEAR(held, counter_wrap - (counter_at_change + 1), allowed_delay_error_samples);
 }
 
+// A rise to a raised sustain level runs at the attack rate, so it takes the
+// attack's period: with the counter past it, the rise waits until the counter
+// wraps.
+TEST(EnvelopeRateCounterDelayTests, SustainRaised_CounterPastAttackPeriod_HoldsLevelUntilWrap)
+{
+	// ARRANGE: attack period 100, decay period 1000. The counter is at 600,
+	// in the decay.
+	constexpr std::uint32_t counter_at_raise = 600;
+	glirps::impl::Envelope envelope
+		= envelopeAtPeak(attackWithPeriod(100), fallWithPeriod(1000), 0.5f, fallWithPeriod(1000));
+	advance(envelope, counter_at_raise - 1);
+	const float level_at_raise = envelope.advance();
+	ASSERT_LT(level_at_raise, 1.0f);
+
+	// ACT
+	envelope.setRatesInSeconds(attackWithPeriod(100), fallWithPeriod(1000), fallWithPeriod(1000), 1.0f);
+	const std::uint32_t held = samplesHeldAt(envelope, level_at_raise);
+	const float after = envelope.advance();
+
+	// ASSERT
+	EXPECT_NEAR(held, counter_wrap - (counter_at_raise + 1), allowed_delay_error_samples);
+	EXPECT_GT(after, level_at_raise);
+}
+
+// With the counter below the attack period, the rise starts at once.
+TEST(EnvelopeRateCounterDelayTests, SustainRaised_CounterBelowAttackPeriod_RisesAtOnce)
+{
+	// ARRANGE: as above, with the counter at 50.
+	glirps::impl::Envelope envelope
+		= envelopeAtPeak(attackWithPeriod(100), fallWithPeriod(1000), 0.5f, fallWithPeriod(1000));
+	advance(envelope, 49);
+	const float level_at_raise = envelope.advance();
+
+	// ACT
+	envelope.setRatesInSeconds(attackWithPeriod(100), fallWithPeriod(1000), fallWithPeriod(1000), 1.0f);
+	advance(envelope, 60);
+	const float level = envelope.advance();
+
+	// ASSERT
+	EXPECT_GT(level, level_at_raise);
+}
+
 // A voice that has never sounded starts with the counter at zero.
 TEST(EnvelopeRateCounterDelayTests, GateOn_FreshVoice_DoesNotHold)
 {
 	// ARRANGE
 	glirps::impl::Envelope envelope(one_cycle_per_sample_hz);
 	envelope.setRatesInSeconds(attackWithPeriod(100), fallWithPeriod(1000), 0.5f, fallWithPeriod(1000));
-	envelope.setRateCounterDelay(true);
+	envelope.setBehavior({.rate_counter_delay = true});
 
 	// ACT
 	envelope.setGate(true);
@@ -189,7 +231,7 @@ TEST(EnvelopeRateCounterDelayTests, Advance_NoPhaseChangePastItsPeriod_MatchesEn
 	{
 		glirps::impl::Envelope envelope(sample_rate_hz);
 		envelope.setRatesInSeconds(attackWithPeriod(100), fallWithPeriod(1000), fallWithPeriod(3000), 0.5f);
-		envelope.setRateCounterDelay(delay);
+		envelope.setBehavior({.rate_counter_delay = delay});
 		return envelope;
 	};
 	glirps::impl::Envelope with_delay = make(true);

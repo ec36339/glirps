@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { defaults, limits, subticksPerBaseTick, type LimitName } from '../lib/limits.js';
-import { ProgramError, waveforms } from '../lib/program.js';
+import { ProgramError, raisedSustainModes, waveforms } from '../lib/program.js';
 import { checkProgram, validateProgram } from '../lib/validate.js';
 
 const voice = {};
@@ -50,7 +50,10 @@ describe('checkProgram', () => {
 				resonanceBits: 4,
 				gainBits: 4,
 				enableSidAdsrDelayBug: false,
-				enableSidSustainNoRise: false,
+				enableSidDecayRate: false,
+				raisedSustain: 0,
+				snapSustainChanges: false,
+				releaseFromSustainLevel: false,
 			},
 			filter: {
 				modes: 1, cutoffHz: 20000, resonanceQ: 0.707, saturation: 0,
@@ -297,15 +300,45 @@ describe('checkProgram', () => {
 		}
 	});
 
-	test('takes the SID sustain no-rise setting', () => {
-		const noRise = (grit: object) => checkProgram(withVoice({}, grit)).grit.enableSidSustainNoRise;
-		assert.equal(noRise({}), false);
-		assert.equal(noRise({ enableSidSustainNoRise: true }), true);
-		assert.equal(noRise({ enableSidSustainNoRise: false }), false);
+	test('takes the envelope flags of format version 4', () => {
+		for (const name of ['enableSidDecayRate', 'snapSustainChanges', 'releaseFromSustainLevel'] as const) {
+			const flag = (grit: object) => checkProgram(withVoice({}, grit)).grit[name];
+			assert.equal(flag({}), false, name);
+			assert.equal(flag({ [name]: true }), true, name);
+			assert.equal(flag({ [name]: false }), false, name);
+			for (const bad of [0, 1, 'true', null]) {
+				assert.deepEqual(errorsOf(withVoice({}, { [name]: bad })), [`grit.${name}: must be true or false`]);
+			}
+		}
+	});
+
+	test('takes the raised sustain setting', () => {
+		const raised = (grit: object) => checkProgram(withVoice({}, grit)).grit.raisedSustain;
+		assert.equal(raised({}), raisedSustainModes.indexOf('rise'));
+		for (const mode of raisedSustainModes) assert.equal(raised({ raisedSustain: mode }), raisedSustainModes.indexOf(mode));
+		for (const bad of ['sid_fall', 'fall', 0, true, null]) {
+			assert.deepEqual(errorsOf(withVoice({}, { raisedSustain: bad })),
+				['grit.raisedSustain: must be one of rise, hold, sidFall'], String(bad));
+		}
+	});
+
+	test('reads the deprecated SID sustain no-rise setting as a raised sustain', () => {
+		const raised = (grit: object) => checkProgram(withVoice({}, grit)).grit.raisedSustain;
+		assert.equal(raised({ enableSidSustainNoRise: true }), raisedSustainModes.indexOf('sidFall'));
+		assert.equal(raised({ enableSidSustainNoRise: false }), raisedSustainModes.indexOf('rise'));
 		for (const bad of [0, 1, 'true', null]) {
 			assert.deepEqual(errorsOf(withVoice({}, { enableSidSustainNoRise: bad })),
 				['grit.enableSidSustainNoRise: must be true or false']);
 		}
+		for (const both of [{ raisedSustain: 'sidFall', enableSidSustainNoRise: true },
+			{ raisedSustain: 'rise', enableSidSustainNoRise: false }]) {
+			assert.deepEqual(errorsOf(withVoice({}, both)),
+				['grit: must not have both raisedSustain and enableSidSustainNoRise']);
+		}
+	});
+
+	test('accepts a grit profile spread from the defaults', () => {
+		assert.deepEqual(errorsOf(withVoice({}, { ...defaults.grit })), []);
 	});
 
 	test('reports every error at once', () => {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "glirps/GritProfile.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,10 +21,12 @@ namespace glirps::impl
 	// faster. Measurements of real chips, as used by the reSID emulator, are
 	// within about 2% of the table, except index 0, which takes about 2.3 ms.
 	//
-	// Only the times match the chip, not the shapes. The chip's decay and
-	// release step at a fixed speed, so a decay to a high sustain level ends
-	// early. Here every duration is the time to reach its target, as
-	// `EnvelopeSpec` describes, whatever the levels.
+	// Only the times match the chip, not all the shapes. The release runs at a
+	// fixed rate, as the chip's does: its time is the time from full level to
+	// silence. The chip's decay also steps at a fixed speed, so a decay to a
+	// high sustain level ends early. Here the decay time is the time to reach
+	// the sustain level, as `EnvelopeSpec` describes, whatever that level is,
+	// unless `EnvelopeBehavior::sid_decay_rate` is set.
 	inline constexpr float envelope_rate_multiplier = 3.0f;
 	inline constexpr float attack_0 = 0.002f;
 	inline constexpr float attack_1 = 0.008f;
@@ -131,9 +135,41 @@ namespace glirps::impl
 	inline constexpr double rate_counter_wrap = 32768.0;
 	inline constexpr double max_rate_period = rate_counter_wrap - 1.0;
 
+	// How an envelope behaves where GLIRPS offers a choice. Each member is the
+	// `GritProfile` setting of the same meaning.
+	struct EnvelopeBehavior
+	{
+		// `enable_sid_adsr_delay_bug`.
+		bool rate_counter_delay = false;
+		// `enable_sid_decay_rate`.
+		bool sid_decay_rate = false;
+		// `raised_sustain`.
+		RaisedSustain raised_sustain = RaisedSustain::rise;
+		// `snap_sustain_changes`.
+		bool snap_sustain_changes = false;
+		// `release_from_sustain_level`.
+		bool release_from_sustain_level = false;
+	};
+
+	// The envelope behavior a sound program's grit profile selects.
+	inline EnvelopeBehavior envelopeBehavior(const GritProfile& grit) noexcept
+	{
+		return EnvelopeBehavior{.rate_counter_delay = grit.enable_sid_adsr_delay_bug,
+			.sid_decay_rate = grit.enable_sid_decay_rate,
+			.raised_sustain = grit.raised_sustain,
+			.snap_sustain_changes = grit.snap_sustain_changes,
+			.release_from_sustain_level = grit.release_from_sustain_level};
+	}
+
 	// ADSR envelope generator with linear attack, exponential decay and
 	// release, and sustain as a level rather than a rate. Gate on starts
-	// attack; gate off starts release from the current level.
+	// attack; gate off starts release from the current level. The release
+	// runs at a fixed rate: its time is the time from full level to silence.
+	//
+	// A live change of the sustain level does not make the level jump: a
+	// lowered sustain is reached by decaying to it, and a raised one as
+	// `EnvelopeBehavior::raised_sustain` says. `snap_sustain_changes` and
+	// `release_from_sustain_level` restore the former behavior.
 	//
 	// The level and its rates are `double`, and only the output is `float`. A
 	// long segment changes the level by less per sample than `float` can
@@ -177,7 +213,8 @@ namespace glirps::impl
 
 		// Selects the attack, decay, and release rates from durations in
 		// seconds and the sustain level, converted once rather than per
-		// sample. The preset path uses this with the presets' durations.
+		// sample. The preset path uses this with the presets' durations. A
+		// changed sustain level takes effect as the behavior says.
 		void setRatesInSeconds(float attack_seconds,
 			float decay_seconds,
 			float release_seconds,
@@ -188,23 +225,17 @@ namespace glirps::impl
 			// `attack_seconds`, so the attack duration matches it directly.
 			attack_increment_ = attackIncrement(attack_seconds, sample_rate_hz_);
 			decay_coefficient_ = decayCoefficient(decay_seconds, sustain_level, sample_rate_hz_);
-			release_coefficient_
-				= sustain_level <= 0.0f ? 0.0 : releaseCoefficient(release_seconds, sustain_level, sample_rate_hz_);
+			// The fall from full level to silence at the decay time, which is
+			// the zero-sustain decay. The fixed-rate decay and the fall past a
+			// raised sustain level both use it.
+			fall_coefficient_ = decayCoefficient(decay_seconds, 0.0f, sample_rate_hz_);
+			if (behavior_.release_from_sustain_level)
+				release_coefficient_
+					= sustain_level <= 0.0f ? 0.0 : releaseCoefficient(release_seconds, sustain_level, sample_rate_hz_);
+			else
+				release_coefficient_ = releaseCoefficient(release_seconds, 1.0f, sample_rate_hz_);
 			sustain_level_ = sustain_level;
-			if (sustain_no_rise_)
-			{
-				// The fall to silence at the decay time, which is the zero-sustain decay.
-				fall_coefficient_ = decayCoefficient(decay_seconds, 0.0f, sample_rate_hz_);
-				// A sustain raised above the level, in decay or sustain, is never
-				// matched on the chip: the level keeps falling. One at or below it
-				// ends such a fall, as the chip's counter then meets the level.
-				if (phase_ == Phase::decay || phase_ == Phase::sustain)
-				{
-					falling_ = static_cast<double>(sustain_level_) > level_;
-					if (falling_)
-						phase_ = Phase::decay;
-				}
-			}
+			followSustainLevel();
 
 			attack_period_ = ratePeriod(attack_seconds);
 			decay_period_ = ratePeriod(decay_seconds / envelope_rate_multiplier);
@@ -214,21 +245,13 @@ namespace glirps::impl
 				compareRateCounter();
 		}
 
-		// Turns the sustain no-rise behavior on or off. On, a sustain level
-		// raised above the level of a decaying or sustaining envelope does not
-		// lift it: the level keeps falling to silence at the decay rate and
-		// stays there until the next gate on, as the reference chip's does.
-		// Takes effect from the next rate change.
-		void setSustainNoRise(bool enabled) noexcept
+		// Selects the behavior, with the rate counter at zero. Takes effect
+		// from the next rate change, which the caller makes next.
+		void setBehavior(const EnvelopeBehavior& behavior) noexcept
 		{
-			sustain_no_rise_ = enabled;
+			behavior_ = behavior;
 			falling_ = false;
-		}
-
-		// Turns the rate counter delay on or off, with the counter at zero.
-		void setRateCounterDelay(bool enabled) noexcept
-		{
-			rate_counter_delay_ = enabled;
+			holding_ = false;
 			rate_counter_ = 0.0;
 			rate_counter_wrapping_ = false;
 		}
@@ -243,6 +266,7 @@ namespace glirps::impl
 				return;
 			gate_on_ = gate_on;
 			falling_ = false;
+			holding_ = false;
 			if (gate_on_)
 				phase_ = Phase::attack;
 			else
@@ -250,22 +274,20 @@ namespace glirps::impl
 			compareRateCounter();
 		}
 
-		// Resets for slot reuse. Turns the rate counter delay off.
+		// Resets for slot reuse, with the default behavior.
 		void reset() noexcept
 		{
 			gate_on_ = false;
 			phase_ = Phase::idle;
 			level_ = 0.0;
 			sustain_level_ = 1.0f;
-			sustain_no_rise_ = false;
-			falling_ = false;
-			setRateCounterDelay(false);
+			setBehavior(EnvelopeBehavior{});
 		}
 
 		// Advances one sample and returns the current envelope level.
 		float advance() noexcept
 		{
-			if (rate_counter_delay_ && phase_ != Phase::idle && advanceRateCounter())
+			if (behavior_.rate_counter_delay && phase_ != Phase::idle && advanceRateCounter())
 				return static_cast<float>(level_);
 			switch (phase_)
 			{
@@ -288,32 +310,21 @@ namespace glirps::impl
 				}
 				break;
 			case Phase::decay:
-				if (falling_)
-				{
-					// Past a raised sustain level, which the level never meets:
-					// down to silence, where it stays.
-					level_ *= fall_coefficient_;
-					if (level_ < release_silence_level)
-						level_ = 0.0;
-					break;
-				}
-				level_ = sustain_level_ + (level_ - sustain_level_) * decay_coefficient_;
-				if (sustain_level_ <= 0.0f && level_ < release_silence_level)
-				{
-					// A zero sustain decays toward silence; snap once the
-					// tail is inaudible so the envelope terminates instead of
-					// approaching zero asymptotically.
-					level_ = 0.0;
-					phase_ = Phase::sustain;
-				}
-				else if (level_ <= sustain_level_ * decay_hold_ratio)
+				advanceDecay();
+				break;
+			case Phase::sustain:
+				// Only snapping changes the level here. Otherwise a sustain
+				// level change moves it to another phase.
+				if (behavior_.snap_sustain_changes && !holding_)
+					level_ = sustain_level_;
+				break;
+			case Phase::rise:
+				level_ += attack_increment_;
+				if (level_ >= static_cast<double>(sustain_level_))
 				{
 					level_ = sustain_level_;
 					phase_ = Phase::sustain;
 				}
-				break;
-			case Phase::sustain:
-				level_ = sustain_level_;
 				break;
 			case Phase::release:
 				level_ *= release_coefficient_;
@@ -346,8 +357,87 @@ namespace glirps::impl
 			attack,
 			decay,
 			sustain,
+			// Up to a raised sustain level at the attack rate, with the gate on.
+			rise,
 			release,
 		};
+
+		// Follows a sustain level that may have changed, in the decay, sustain,
+		// or rise phase. The attack and the release are not affected.
+		void followSustainLevel() noexcept
+		{
+			if (phase_ != Phase::decay && phase_ != Phase::sustain && phase_ != Phase::rise)
+				return;
+			const auto sustain = static_cast<double>(sustain_level_);
+			const bool raised = sustain > level_;
+			if (behavior_.raised_sustain == RaisedSustain::sid_fall)
+			{
+				// A sustain raised above the level is never matched on the chip:
+				// the level keeps falling. One at or below it ends such a fall,
+				// as the chip's counter then meets the level.
+				falling_ = raised;
+				if (falling_)
+				{
+					phase_ = Phase::decay;
+					return;
+				}
+			}
+			if (behavior_.snap_sustain_changes)
+			{
+				// The sustain phase takes the new level at once, unless a raised
+				// level is held.
+				holding_ = raised && behavior_.raised_sustain == RaisedSustain::hold;
+				if (holding_)
+					phase_ = Phase::sustain;
+				return;
+			}
+			if (raised)
+				phase_ = behavior_.raised_sustain == RaisedSustain::rise ? Phase::rise : Phase::sustain;
+			else if (sustain < level_)
+				phase_ = Phase::decay;
+			else
+				phase_ = Phase::sustain;
+		}
+
+		// One sample of the decay phase.
+		void advanceDecay() noexcept
+		{
+			if (falling_)
+			{
+				// Past a raised sustain level, which the level never meets:
+				// down to silence, where it stays.
+				level_ *= fall_coefficient_;
+				if (level_ < release_silence_level)
+					level_ = 0.0;
+				return;
+			}
+			if (behavior_.sid_decay_rate)
+			{
+				// At a fixed rate until the level reaches the sustain level, or
+				// silence for a zero sustain.
+				level_ *= fall_coefficient_;
+				if (level_ <= static_cast<double>(sustain_level_) || level_ < release_silence_level)
+				{
+					level_ = sustain_level_;
+					phase_ = Phase::sustain;
+				}
+				return;
+			}
+			level_ = sustain_level_ + (level_ - sustain_level_) * decay_coefficient_;
+			if (sustain_level_ <= 0.0f && level_ < release_silence_level)
+			{
+				// A zero sustain decays toward silence; snap once the
+				// tail is inaudible so the envelope terminates instead of
+				// approaching zero asymptotically.
+				level_ = 0.0;
+				phase_ = Phase::sustain;
+			}
+			else if (level_ <= sustain_level_ * decay_hold_ratio)
+			{
+				level_ = sustain_level_;
+				phase_ = Phase::sustain;
+			}
+		}
 
 		// A sustain level at or below the release silence level is silent, so
 		// it counts as 0. A release rate computed from such a level would hold
@@ -430,12 +520,14 @@ namespace glirps::impl
 		}
 
 		// The rate period of the current phase. Sustain keeps the decay's, as
-		// the chip's counter does.
+		// the chip's counter does. A rise runs at the attack rate, so it takes
+		// the attack's.
 		[[nodiscard]] double currentRatePeriod() const noexcept
 		{
 			switch (phase_)
 			{
 			case Phase::attack:
+			case Phase::rise:
 				return attack_period_;
 			case Phase::decay:
 			case Phase::sustain:
@@ -453,7 +545,7 @@ namespace glirps::impl
 		// counter now reaches the period before it wraps.
 		void compareRateCounter() noexcept
 		{
-			if (rate_counter_delay_)
+			if (behavior_.rate_counter_delay)
 				rate_counter_wrapping_ = rate_counter_ > currentRatePeriod();
 		}
 
@@ -485,14 +577,16 @@ namespace glirps::impl
 		double release_coefficient_ = 0.0;
 		float sustain_level_ = 1.0f;
 
-		// The sustain no-rise behavior. `falling_` is true while the level falls
-		// past a raised sustain level, within the decay phase.
-		bool sustain_no_rise_ = false;
+		EnvelopeBehavior behavior_;
+		// True while the level falls past a sustain level raised under
+		// `RaisedSustain::sid_fall`, within the decay phase.
 		bool falling_ = false;
+		// True while a sustain level raised under `RaisedSustain::hold` is
+		// held below with `snap_sustain_changes`, within the sustain phase.
+		bool holding_ = false;
 		double fall_coefficient_ = 0.0;
 
 		// The rate counter delay. Unused while it is off.
-		bool rate_counter_delay_ = false;
 		bool rate_counter_wrapping_ = false;
 		double rate_counter_ = 0.0;
 		double attack_period_ = 1.0;

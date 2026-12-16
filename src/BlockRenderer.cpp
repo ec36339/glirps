@@ -78,14 +78,9 @@ namespace glirps::impl
 		impl_->chip.setVoiceEnvelopeSeconds(voice_index, attack_seconds, decay_seconds, release_seconds, sustain_level);
 	}
 
-	void BlockRenderer::setVoiceEnvelopeRateCounterDelay(std::uint32_t voice_index, bool enabled) noexcept
+	void BlockRenderer::setVoiceEnvelopeBehavior(std::uint32_t voice_index, const EnvelopeBehavior& behavior) noexcept
 	{
-		impl_->chip.setVoiceEnvelopeRateCounterDelay(voice_index, enabled);
-	}
-
-	void BlockRenderer::setVoiceEnvelopeSustainNoRise(std::uint32_t voice_index, bool enabled) noexcept
-	{
-		impl_->chip.setVoiceEnvelopeSustainNoRise(voice_index, enabled);
+		impl_->chip.setVoiceEnvelopeBehavior(voice_index, behavior);
 	}
 
 	void BlockRenderer::setGate(std::uint32_t voice_index, bool gate_on) noexcept

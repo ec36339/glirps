@@ -104,6 +104,31 @@ namespace
 			[sustain_level](float level) { return level == sustain_level; });
 	}
 
+	void expectAccurateSidDecay(std::uint32_t rate_hz, float decay_seconds, float sustain_level)
+	{
+		SCOPED_TRACE(testing::Message() << "SID-rate decay " << decay_seconds << " s to " << sustain_level << " at "
+										<< rate_hz << " Hz");
+		glirps::impl::Envelope envelope(rate_hz);
+		envelope.setBehavior({.sid_decay_rate = true});
+		envelope.setRatesInSeconds(0.002f, decay_seconds, 0.006f, sustain_level);
+		envelope.setGate(true);
+		while (envelope.advance() < 1.0f)
+		{
+		}
+
+		// At a fixed rate, from full level to the silence level in the decay
+		// time, until the level reaches the sustain level.
+		const double span = static_cast<double>(decay_seconds) * rate_hz;
+		const auto silence = static_cast<double>(glirps::impl::release_silence_level);
+		const double target = sustain_level <= 0.0f ? silence : static_cast<double>(sustain_level);
+		const double end = std::log(1.0 / target) / std::log(1.0 / silence) * span;
+		expectSegment(
+			envelope,
+			sustain_level >= 1.0f ? 1.0 : std::ceil(end),
+			[&](std::uint64_t n) { return std::pow(silence, static_cast<double>(n) / span); },
+			[sustain_level](float level) { return level == sustain_level; });
+	}
+
 	void expectAccurateRelease(std::uint32_t rate_hz, float release_seconds, float sustain_level)
 	{
 		SCOPED_TRACE(testing::Message() << "release " << release_seconds << " s from " << sustain_level << " at "
@@ -118,13 +143,15 @@ namespace
 		ASSERT_EQ(level, sustain_level);
 		envelope.setGate(false);
 
+		// The release time is the time from full level to the silence level,
+		// so from a lower sustain level the release ends sooner.
 		const double span = static_cast<double>(release_seconds) * rate_hz;
 		const auto sustain = static_cast<double>(sustain_level);
-		const double ratio = static_cast<double>(glirps::impl::release_silence_level) / sustain;
+		const auto silence = static_cast<double>(glirps::impl::release_silence_level);
 		expectSegment(
 			envelope,
-			std::ceil(span),
-			[&](std::uint64_t n) { return sustain * std::pow(ratio, static_cast<double>(n) / span); },
+			std::ceil(span * std::log(sustain / silence) / std::log(1.0 / silence)),
+			[&](std::uint64_t n) { return sustain * std::pow(silence, static_cast<double>(n) / span); },
 			[](float released) { return released == 0.0f; });
 		EXPECT_TRUE(envelope.isComplete());
 	}
@@ -150,6 +177,14 @@ TEST(EnvelopeAccuracyTests, Decay_LongestDuration_FollowsTheExactCurve)
 	for (const std::uint32_t rate_hz : generation_rates_hz)
 		for (const float sustain_level : longest_decay_sustain_levels)
 			expectAccurateDecay(rate_hz, longest_duration_seconds, sustain_level);
+}
+
+TEST(EnvelopeAccuracyTests, SidDecay_FollowsTheExactCurve)
+{
+	for (const std::uint32_t rate_hz : generation_rates_hz)
+		for (const float decay_seconds : short_durations_seconds)
+			for (const float sustain_level : decay_sustain_levels)
+				expectAccurateSidDecay(rate_hz, decay_seconds, sustain_level);
 }
 
 TEST(EnvelopeAccuracyTests, Release_FollowsTheExactCurve)

@@ -16,6 +16,22 @@ namespace glirps
 		round,
 	};
 
+	/// How an envelope treats a sustain level that a live control
+	/// (`VoiceControl::envelope`) raises above the level of a voice that
+	/// decays or sustains. See `GritProfile::raised_sustain`.
+	enum class RaisedSustain : std::uint8_t
+	{
+		/// The level rises to the new sustain at the attack rate. The default.
+		rise,
+		/// The level stays where it is. The raised sustain applies from the
+		/// next gate on.
+		hold,
+		/// As on the reference chip: the new level is never matched. The level
+		/// keeps falling to silence at the decay rate and stays there until the
+		/// next gate on.
+		sid_fall,
+	};
+
 	/// Default quantization resolutions, in bits: the MOS 6581 register widths
 	/// the reference grit profile models. This one is the pitch resolution.
 	inline constexpr std::uint32_t reference_pitch_bits = 16;
@@ -65,14 +81,33 @@ namespace glirps
 		/// scale does not affect this setting. False leaves the envelopes
 		/// unchanged.
 		bool enable_sid_adsr_delay_bug = false;
-		/// Whether a raised sustain level behaves as on the reference chip.
-		/// When a live control (`VoiceControl::sustain_level`) raises a
-		/// voice's sustain above its current level while it decays or
-		/// sustains, the chip's envelope never matches the new level: it keeps
-		/// falling to silence at the decay rate and stays there until the next
-		/// gate on. True does the same. False, the default, lets the level
-		/// rise to the new sustain. The grit scale does not affect this
+		/// Whether every decay runs at a fixed rate, as on the reference chip.
+		/// The decay time is then the time from full level to silence, and a
+		/// decay stops when it reaches the sustain level, so a decay to a high
+		/// sustain level ends early. False, the default, makes the decay time
+		/// the time from the peak to the sustain level, whatever that level is.
+		/// The grit scale does not affect this setting.
+		bool enable_sid_decay_rate = false;
+		/// How a sustain level that a live control raises above a voice's level
+		/// is treated, while it decays or sustains. `RaisedSustain::rise` by
+		/// default. The grit scale does not affect this setting.
+		RaisedSustain raised_sustain = RaisedSustain::rise;
+		/// Whether a live change of the sustain level takes effect at once.
+		/// True restores the behavior of GLIRPS 0.2: the level jumps to a
+		/// lowered sustain, and under `RaisedSustain::rise` to a raised one.
+		/// With `RaisedSustain::sid_fall`, it reproduces the former
+		/// `enable_sid_sustain_no_rise`. False, the default, lets the level
+		/// decay to a lowered sustain, and treats a raised one as
+		/// `raised_sustain` says. The grit scale does not affect this setting.
+		bool snap_sustain_changes = false;
+		/// Whether the release time is measured from the sustain level. True
+		/// restores the behavior of GLIRPS 0.2: the release rate depends on the
+		/// sustain level, and a voice with a sustain level of 0 (or at most
+		/// 0.001) is cut off at once when its gate closes. False, the default,
+		/// makes the release time the time from full level to silence, and a
+		/// gate off in any phase releases from the current level at that rate,
+		/// as on the reference chip. The grit scale does not affect this
 		/// setting.
-		bool enable_sid_sustain_no_rise = false;
+		bool release_from_sustain_level = false;
 	};
 }
