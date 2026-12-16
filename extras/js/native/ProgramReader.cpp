@@ -314,6 +314,20 @@ namespace glirps_js
 		program.filter.resonance_q = reader.real();
 		program.filter.saturation = reader.real();
 
+		glirps::FilterKeyTracking& tracking = program.filter.key_tracking;
+		tracking.amount = reader.real();
+		tracking.reference_pitch.semitone = reader.integer<std::int32_t>();
+		tracking.reference_pitch.cents = reader.integer<std::int32_t>();
+		// A tracked voice must be a voice of the program.
+		const auto tracked_voice = reader.integer<std::int32_t>();
+		if (tracked_voice >= 0)
+		{
+			tracking.source = glirps::KeyTrackingSource::voice;
+			tracking.voice = static_cast<std::uint32_t>(tracked_voice);
+			if (tracking.voice >= voice_count)
+				reader.fail();
+		}
+
 		const std::uint32_t scale_count = reader.within(0, program_max_scale_size);
 		for (std::uint32_t i = 0; i < scale_count; ++i)
 			data.scale.at(i) = reader.integer<std::int32_t>();

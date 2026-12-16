@@ -263,7 +263,7 @@ export interface VoiceControls {
 export interface Controls {
 	/** Added to the pitch, -4800 to 4800 cents. */
 	readonly pitchCents?: number;
-	/** Replaces the filter's cutoff, 20 to 20000 Hz. */
+	/** Replaces the filter's cutoff, 20 to 20000 Hz, including a cutoff that `Filter.keyTracking` moves. */
 	readonly cutoffHz?: number;
 	/** Multiplies the program's `outputGain`, 0 to 4. */
 	readonly gainMultiplier?: number;

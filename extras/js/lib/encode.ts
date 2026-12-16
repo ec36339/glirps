@@ -35,6 +35,8 @@ export function encodeProgram(program: CheckedProgram): Float64Array {
 		grit.pitchBits, grit.pulseWidthBits, grit.cutoffBits, grit.resonanceBits, grit.gainBits,
 		Number(grit.enableSidAdsrDelayBug), Number(grit.enableSidSustainNoRise),
 		filter.modes, filter.cutoffHz, filter.resonanceQ, filter.saturation,
+		filter.keyTracking.amount, filter.keyTracking.referenceSemitone, filter.keyTracking.referenceCents,
+		filter.keyTracking.voice,
 		program.scale.length, ...program.scale,
 		...program.voices.flatMap(encodeVoice),
 		program.tables.length, ...program.tables.flatMap(encodeTable),

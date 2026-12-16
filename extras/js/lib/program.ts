@@ -41,11 +41,12 @@ export type SteppingMode = (typeof steppingModes)[number];
  */
 export interface SoundProgram {
 	/**
-	 * The version of this format, 1, 2, or 3. Missing means 1. Version 2 adds
-	 * `grit.enableSidAdsrDelayBug`, and version 3 `grit.enableSidSustainNoRise`.
+	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
+	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
+	 * version 4 the interpolation mode `'exponential'` and `filter.keyTracking`.
 	 * A program of any version is read the same way.
 	 */
-	readonly formatVersion?: 1 | 2 | 3;
+	readonly formatVersion?: 1 | 2 | 3 | 4;
 	/** The pitch every voice starts from. */
 	readonly basePitch?: Pitch;
 	/**
@@ -211,6 +212,34 @@ export interface Filter {
 	readonly saturation?: number;
 	/** Changes the filter's parameters over time. */
 	readonly tables?: FilterTables;
+	/** Moves the cutoff with the pitch. New in format version 4. Default: off. */
+	readonly keyTracking?: KeyTracking;
+}
+
+/**
+ * Moves the filter's cutoff with the pitch, once per effective tick and before
+ * the grit stage. It scales the cutoff that `Filter.cutoffHz` or the cutoff
+ * table gives. The live `Controls.cutoffHz` replaces the tracked cutoff.
+ */
+export interface KeyTracking {
+	/**
+	 * Octaves the cutoff moves per octave of pitch, -2 to 2: 1 follows the
+	 * pitch, 0.5 moves half as far, and a negative amount darkens as the pitch
+	 * rises. Default 0, which is off.
+	 */
+	readonly amount?: number;
+	/** The pitch at which the cutoff is the authored one. Default C-3: semitone 36, cents 0. */
+	readonly referencePitch?: Pitch;
+	/**
+	 * The pitch the cutoff follows. Default `'basePitch'`.
+	 *
+	 * - `'basePitch'`: the sound's base pitch, with the variation of its seed and
+	 *   its live `Controls.pitchCents`.
+	 * - `{ voice }`: the current pitch of the voice with this index, with its
+	 *   `arpeggio`, `pitchSlide`, and `pitchOffset` tables and the live pitch of
+	 *   the sound and of the voice.
+	 */
+	readonly source?: 'basePitch' | { readonly voice: number };
 }
 
 /**

@@ -16,6 +16,7 @@ export {
 	type Gate,
 	type GritProfile,
 	type InterpolationMode,
+	type KeyTracking,
 	type Loop,
 	type NumberValue,
 	type Pitch,

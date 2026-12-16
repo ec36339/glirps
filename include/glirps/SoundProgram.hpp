@@ -102,6 +102,35 @@ namespace glirps
 		Table<float> resonance;
 	};
 
+	/// Which pitch filter key tracking follows.
+	enum class KeyTrackingSource : std::uint8_t
+	{
+		/// The sound's base pitch, with its seeded variation and the live
+		/// `ControlParams::pitch_cents`.
+		base_pitch,
+		/// The current pitch of the voice `FilterKeyTracking::voice`: the base
+		/// pitch with that voice's arpeggio, slide and offset tables and the live
+		/// pitch of the sound and of the voice.
+		voice,
+	};
+
+	/// Moves the filter cutoff with the pitch, as a player computes it from the
+	/// note. Off by default.
+	struct FilterKeyTracking
+	{
+		/// Octaves the cutoff moves per octave of pitch: 1 follows the pitch,
+		/// 0.5 moves half as far, and a negative amount darkens as the pitch
+		/// rises. 0 is off. Must be finite.
+		float amount = 0.0f;
+		/// The pitch at which the cutoff is the program's own.
+		Pitch reference_pitch;
+		/// Which pitch the cutoff follows.
+		KeyTrackingSource source = KeyTrackingSource::base_pitch;
+		/// Index into the program's `voices`. Meaningful only when `source` is
+		/// `KeyTrackingSource::voice`.
+		std::uint32_t voice = 0;
+	};
+
 	/// The one filter of a chip instance, shared by the voices that do not bypass it.
 	/// See `VoiceProgram::bypass_filter`.
 	struct FilterProgram
@@ -119,6 +148,11 @@ namespace glirps
 		float saturation = 0.0f;
 		/// Automation of the filter's parameters over time.
 		FilterTables tables;
+		/// How the cutoff follows the pitch. Scales the cutoff that
+		/// `tables.cutoff` or `cutoff_hz` gives, once per effective tick, before
+		/// the grit stage. A live `ControlParams::cutoff_hz` replaces the tracked
+		/// cutoff.
+		FilterKeyTracking key_tracking;
 	};
 
 	/// Gate behavior. A one-shot sound sets `has_release_subtick` and
