@@ -16,7 +16,13 @@ import {
 	testOutputStage,
 	timed,
 } from './play.js';
-import type { Controls, CreateOptions, OutputStage, SoundProgram } from '../lib/glirps.js';
+import {
+	raisedSustainModes,
+	type Controls,
+	type CreateOptions,
+	type OutputStage,
+	type SoundProgram,
+} from '../lib/glirps.js';
 
 const rate = 48000;
 const tone: SoundProgram = { gate: 'held', basePitch: { semitone: 45 }, voices: [{ waveform: 'triangle' }] };
@@ -449,14 +455,15 @@ describe('envelope controls', () => {
 		slow.close();
 	});
 
-	test('a raised sustain level lifts the level, or lets it fall as on the chip', async () => {
+	test('a raised sustain level lifts the level, holds it, or lets it fall as on the chip', async () => {
 		const decaying = { attackSeconds: 0.002, decaySeconds: 0.02, sustainLevel: 0.3 };
-		for (const noRise of [false, true]) {
-			const { sound, next, close } = await playing(envelope(decaying, { enableSidSustainNoRise: noRise }));
+		for (const raisedSustain of raisedSustainModes) {
+			const { sound, next, close } = await playing(envelope(decaying, { raisedSustain }));
 			const before = rms(await next(0.3, 0.2));
 			sound.updateControls({ voices: [{ sustainLevel: 0.9 }] });
 			const after = rms(await next(0.4, 0.3));
-			if (noRise) assert.ok(silent(await next(0.1, 0)), 'silent');
+			if (raisedSustain === 'sidFall') assert.ok(silent(await next(0.1, 0)), 'silent');
+			else if (raisedSustain === 'hold') near(after, before, before * 0.1);
 			else near(after, before * 3, before * 0.1);
 			sound.updateControls({ voices: [{ gate: false }] });
 			await next(0.1, 0);

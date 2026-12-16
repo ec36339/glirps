@@ -41,6 +41,18 @@ export const steppingModes = ['truncate', 'round'] as const;
 /** How the grit stage maps a value onto its steps. */
 export type SteppingMode = (typeof steppingModes)[number];
 
+/** Every `RaisedSustain`. */
+export const raisedSustainModes = ['rise', 'hold', 'sidFall'] as const;
+/**
+ * How a voice treats a sustain level that `VoiceControls.sustainLevel` raises
+ * above its level while it decays or sustains. `'rise'`: the level rises to it
+ * at the attack rate. `'hold'`: the level stays where it is, and the raised
+ * sustain applies from the next gate on. `'sidFall'`: as on the reference chip,
+ * the level never meets it, but keeps falling to silence at the decay rate and
+ * stays there until the next gate on.
+ */
+export type RaisedSustain = (typeof raisedSustainModes)[number];
+
 /**
  * A sound. Every numeric range includes both ends.
  *
@@ -54,10 +66,13 @@ export type SteppingMode = (typeof steppingModes)[number];
 export interface SoundProgram {
 	/**
 	 * The version of this format, 1 to 4. Missing means 1. Version 2 adds
-	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`,
-	 * and version 4 `grit.enableSidRingMod`, `Voice.lfos`, `Filter.lfos`, and
-	 * the `pitchGlideSeconds` of the sound and of a voice.
-	 * A program of any version is read the same way.
+	 * `grit.enableSidAdsrDelayBug`, version 3 `grit.enableSidSustainNoRise`, and
+	 * version 4 `grit.enableSidDecayRate`, `grit.raisedSustain`,
+	 * `grit.snapSustainChanges`, `grit.releaseFromSustainLevel`,
+	 * `grit.enableSidRingMod`, the interpolation mode `'exponential'`,
+	 * `filter.keyTracking`, `Voice.lfos`, `Filter.lfos`, and the
+	 * `pitchGlideSeconds` of the sound and of a voice. A program of any version
+	 * is read the same way.
 	 */
 	readonly formatVersion?: 1 | 2 | 3 | 4;
 	/** The pitch every voice starts from. */
@@ -139,13 +154,41 @@ export interface GritProfile {
 	 */
 	readonly enableSidAdsrDelayBug?: boolean;
 	/**
-	 * Whether a raised sustain level behaves as on the reference chip. When
-	 * `VoiceControls.sustainLevel` raises the sustain of a voice above its level
-	 * while it decays or sustains, the chip's envelope never meets the new
-	 * level: it keeps falling to silence at the decay rate, and stays there
-	 * until the voice's next gate on. If true, so does the engine's. If false,
-	 * the level rises to the new sustain. The grit scale does not affect it. New
-	 * in format version 3. Default false.
+	 * Whether every decay runs at a fixed rate, as on the reference chip. The
+	 * decay time is then the time from full level to silence, and a decay stops
+	 * at the sustain level, so a decay to a high sustain level ends early. If
+	 * false, the decay time is the time from the peak to the sustain level,
+	 * whatever that level is. The grit scale does not affect it. New in format
+	 * version 4. Default false.
+	 */
+	readonly enableSidDecayRate?: boolean;
+	/**
+	 * How a voice treats a sustain level that `VoiceControls.sustainLevel`
+	 * raises above its level while it decays or sustains. The grit scale does
+	 * not affect it. New in format version 4. Default `'rise'`.
+	 */
+	readonly raisedSustain?: RaisedSustain;
+	/**
+	 * Whether a live change of the sustain level takes effect at once, as before
+	 * format version 4: the level jumps to a lowered sustain, and with
+	 * `raisedSustain: 'rise'` to a raised one. If false, the level decays to a
+	 * lowered sustain, and treats a raised one as `raisedSustain` says. The grit
+	 * scale does not affect it. New in format version 4. Default false.
+	 */
+	readonly snapSustainChanges?: boolean;
+	/**
+	 * Whether the release time is measured from the sustain level, as before
+	 * format version 4: a voice with a sustain level of 0 is then cut off at
+	 * once when its gate closes. If false, the release time is the time from
+	 * full level to silence, and a gate off in any phase releases from the
+	 * current level at that rate, as on the reference chip. The grit scale does
+	 * not affect it. New in format version 4. Default false.
+	 */
+	readonly releaseFromSustainLevel?: boolean;
+	/**
+	 * Deprecated: `true` is `raisedSustain: 'sidFall'`, and `false` is
+	 * `raisedSustain: 'rise'`. A program cannot have both. New in format
+	 * version 3; to be removed in 1.0.
 	 */
 	readonly enableSidSustainNoRise?: boolean;
 	/**
@@ -249,8 +292,36 @@ export interface Filter {
 	readonly saturation?: number;
 	/** Changes the filter's parameters over time. */
 	readonly tables?: FilterTables;
+	/** Moves the cutoff with the pitch. New in format version 4. Default: off. */
+	readonly keyTracking?: KeyTracking;
 	/** A low-frequency oscillator on the cutoff, on top of its table. New in format version 4. */
 	readonly lfos?: FilterLfos;
+}
+
+/**
+ * Moves the filter's cutoff with the pitch, once per effective tick and before
+ * the grit stage. It scales the cutoff that `Filter.cutoffHz` or the cutoff
+ * table gives. The live `Controls.cutoffHz` replaces the tracked cutoff.
+ */
+export interface KeyTracking {
+	/**
+	 * Octaves the cutoff moves per octave of pitch, -2 to 2: 1 follows the
+	 * pitch, 0.5 moves half as far, and a negative amount darkens as the pitch
+	 * rises. Default 0, which is off.
+	 */
+	readonly amount?: number;
+	/** The pitch at which the cutoff is the authored one. Default C-3: semitone 36, cents 0. */
+	readonly referencePitch?: Pitch;
+	/**
+	 * The pitch the cutoff follows. Default `'basePitch'`.
+	 *
+	 * - `'basePitch'`: the sound's base pitch, with the variation of its seed and
+	 *   its live `Controls.pitchCents`.
+	 * - `{ voice }`: the current pitch of the voice with this index, with its
+	 *   `arpeggio`, `pitchSlide`, and `pitchOffset` tables and the live pitch of
+	 *   the sound and of the voice.
+	 */
+	readonly source?: 'basePitch' | { readonly voice: number };
 }
 
 /**

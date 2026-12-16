@@ -2036,7 +2036,8 @@ TEST(SynthTests, ReusedSlotWithFewerVoicesMatchesFreshRenderAndCompletes)
 	std::vector<glirps::ParameterBlock> release_blocks(synth.getBlocksPerBaseTick(*narrow));
 	std::ignore = synth.evaluateTick(*narrow, release_blocks);
 	synth.applyBlock(release_blocks.at(0));
-	std::vector<float> tail(2 * static_cast<std::size_t>(glirps::sub_block_frame_count));
+	// Long enough for the 2 ms release from the level the gate off finds.
+	std::vector<float> tail(4 * static_cast<std::size_t>(glirps::sub_block_frame_count));
 	synth.render(tail);
 
 	// ASSERT

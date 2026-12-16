@@ -68,7 +68,9 @@ TEST(EnvelopeTests, Durations_MatchRateTableWithinOnePercent)
 		= advanceUntilEnvelope(envelope, [sustain_level](float level) { return level <= sustain_level * 1.01f; });
 	const float measured_decay = static_cast<float>(decay_samples) / static_cast<float>(test_sample_rate_hz_envelope);
 
-	// Release: gate off at the sustain level, then until below 0.001.
+	// Release: gate off at the sustain level, then until below 0.001. The
+	// release time is the time from full level, so from 0.5 the release takes
+	// log(500) / log(1000) of it.
 	envelope.setGate(false);
 	const std::uint32_t release_samples = advanceUntilEnvelope(envelope, [](float level) { return level < 0.001f; });
 	const float measured_release
@@ -77,7 +79,9 @@ TEST(EnvelopeTests, Durations_MatchRateTableWithinOnePercent)
 	// ASSERT
 	EXPECT_NEAR(measured_attack, attack_seconds, attack_seconds * 0.01f);
 	EXPECT_NEAR(measured_decay, decay_seconds, decay_seconds * 0.01f);
-	EXPECT_NEAR(measured_release, release_seconds, release_seconds * 0.01f);
+	const auto expected_release
+		= static_cast<float>(release_seconds * std::log(sustain_level / 0.001) / std::log(1000.0));
+	EXPECT_NEAR(measured_release, expected_release, expected_release * 0.01f);
 }
 
 // A sustain of zero decays to silence over the authored decay duration rather
@@ -169,7 +173,8 @@ TEST(EnvelopeTests, SetGate_RepeatedGateOn_DoesNotRestartTheAttack)
 }
 
 // Releasing a note with a sustain level at or below the release silence level
-// never raises the level, in any segment, and the envelope completes.
+// never raises the level, in any segment, and the envelope completes within
+// the release time.
 TEST(EnvelopeTests, Release_SilentSustainLevel_NeverRisesAndCompletes)
 {
 	for (const float sustain_level : silent_sustain_levels)
@@ -185,19 +190,55 @@ TEST(EnvelopeTests, Release_SilentSustainLevel_NeverRisesAndCompletes)
 				float level_at_release = 0.0f;
 				for (std::uint32_t sample = 0; sample < samples; ++sample)
 					level_at_release = envelope.advance();
+				const auto release_samples = static_cast<std::uint32_t>(
+					std::ceil(static_cast<double>(release_seconds) * test_sample_rate_hz_envelope));
 
 				// ACT
 				envelope.setGate(false);
-				const float level = envelope.advance();
+				float previous = level_at_release;
+				bool rose = false;
+				for (std::uint32_t sample = 0; sample < release_samples && !envelope.isComplete(); ++sample)
+				{
+					const float level = envelope.advance();
+					rose = rose || level > previous;
+					previous = level;
+				}
 
-				// ASSERT: as with a sustain level of 0, release is immediate.
-				EXPECT_LE(level, level_at_release);
-				EXPECT_EQ(level, 0.0f);
+				// ASSERT
+				EXPECT_FALSE(rose);
 				EXPECT_TRUE(envelope.isComplete());
 			}
 }
 
-// The same holds for rates selected by preset index.
+// With `release_from_sustain_level`, as before, releasing such a note cuts it
+// off at once, in any segment.
+TEST(EnvelopeTests, Release_SilentSustainLevelFromSustainLevel_CutsOff)
+{
+	for (const float sustain_level : silent_sustain_levels)
+		for (const std::uint32_t samples : samples_before_release)
+		{
+			SCOPED_TRACE(
+				testing::Message() << "sustain " << sustain_level << ", released after " << samples << " samples");
+			// ARRANGE
+			glirps::impl::Envelope envelope(test_sample_rate_hz_envelope);
+			envelope.setBehavior({.release_from_sustain_level = true});
+			envelope.setRatesInSeconds(0.01f, 0.1f, 0.5f, sustain_level);
+			envelope.setGate(true);
+			for (std::uint32_t sample = 0; sample < samples; ++sample)
+				envelope.advance();
+
+			// ACT
+			envelope.setGate(false);
+			const float level = envelope.advance();
+
+			// ASSERT
+			EXPECT_EQ(level, 0.0f);
+			EXPECT_TRUE(envelope.isComplete());
+		}
+}
+
+// The same holds for rates selected by preset index: a note released during
+// the decay completes within the release time.
 TEST(EnvelopeTests, Release_SilentSustainLevelWithRatePresets_Completes)
 {
 	for (const float sustain_level : silent_sustain_levels)
@@ -209,13 +250,17 @@ TEST(EnvelopeTests, Release_SilentSustainLevelWithRatePresets_Completes)
 		envelope.setGate(true);
 		for (std::uint32_t sample = 0; sample < 2400; ++sample)
 			envelope.advance();
+		const auto release_samples = static_cast<std::uint32_t>(
+			std::ceil(static_cast<double>(glirps::impl::release_10) * test_sample_rate_hz_envelope));
 
 		// ACT
 		envelope.setGate(false);
-		const float level = envelope.advance();
+		const float first = envelope.advance();
+		for (std::uint32_t sample = 1; sample < release_samples && !envelope.isComplete(); ++sample)
+			envelope.advance();
 
 		// ASSERT
-		EXPECT_EQ(level, 0.0f);
+		EXPECT_GT(first, 0.0f);
 		EXPECT_TRUE(envelope.isComplete());
 	}
 }

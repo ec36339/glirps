@@ -6,6 +6,7 @@ import {
 	interpolationModes,
 	lfoShapes,
 	ProgramError,
+	raisedSustainModes,
 	steppingModes,
 	waveforms,
 	type SoundProgram,
@@ -50,7 +51,10 @@ export interface CheckedGrit {
 	readonly resonanceBits: number;
 	readonly gainBits: number;
 	readonly enableSidAdsrDelayBug: boolean;
-	readonly enableSidSustainNoRise: boolean;
+	readonly enableSidDecayRate: boolean;
+	readonly raisedSustain: number;
+	readonly snapSustainChanges: boolean;
+	readonly releaseFromSustainLevel: boolean;
 	readonly enableSidRingMod: boolean;
 }
 
@@ -61,7 +65,17 @@ export interface CheckedFilter {
 	readonly cutoffHz: number;
 	readonly resonanceQ: number;
 	readonly saturation: number;
+	readonly keyTracking: CheckedKeyTracking;
 	readonly cutoffLfo: CheckedLfo;
+}
+
+/** @internal */
+export interface CheckedKeyTracking {
+	readonly amount: number;
+	readonly referenceSemitone: number;
+	readonly referenceCents: number;
+	/** -1 for the base pitch, otherwise the index of the voice. */
+	readonly voice: number;
 }
 
 /** An LFO; `enabled` false for none. @internal */
@@ -328,8 +342,9 @@ class Reader {
 
 	grit(value: unknown): CheckedGrit {
 		const grit = this.object(value, 'grit',
-			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug',
-				'enableSidSustainNoRise', 'enableSidRingMod']);
+			['tickMultiplier', 'steppingMode', 'bitDepths', 'enableSidAdsrDelayBug', 'enableSidDecayRate',
+				'raisedSustain', 'snapSustainChanges', 'releaseFromSustainLevel', 'enableSidSustainNoRise',
+				'enableSidRingMod']);
 		const names = ['pitch', 'pulseWidth', 'cutoff', 'resonance', 'gain'] as const;
 		const depths = this.object(grit.bitDepths, 'grit.bitDepths', names);
 		const bits = (name: (typeof names)[number]) =>
@@ -347,11 +362,31 @@ class Reader {
 			gainBits: bits('gain'),
 			enableSidAdsrDelayBug: this.boolean(grit.enableSidAdsrDelayBug, 'grit.enableSidAdsrDelayBug',
 				defaults.grit.enableSidAdsrDelayBug),
-			enableSidSustainNoRise: this.boolean(grit.enableSidSustainNoRise, 'grit.enableSidSustainNoRise',
-				defaults.grit.enableSidSustainNoRise),
+			enableSidDecayRate: this.boolean(grit.enableSidDecayRate, 'grit.enableSidDecayRate',
+				defaults.grit.enableSidDecayRate),
+			raisedSustain: this.raisedSustain(grit.raisedSustain, grit.enableSidSustainNoRise),
+			snapSustainChanges: this.boolean(grit.snapSustainChanges, 'grit.snapSustainChanges',
+				defaults.grit.snapSustainChanges),
+			releaseFromSustainLevel: this.boolean(grit.releaseFromSustainLevel, 'grit.releaseFromSustainLevel',
+				defaults.grit.releaseFromSustainLevel),
 			enableSidRingMod: this.boolean(grit.enableSidRingMod, 'grit.enableSidRingMod',
 				defaults.grit.enableSidRingMod),
 		};
+	}
+
+	/**
+	 * `grit.raisedSustain`, or its deprecated form `grit.enableSidSustainNoRise`,
+	 * but not both. Returned as an index into `raisedSustainModes`.
+	 */
+	raisedSustain(value: unknown, noRise: unknown): number {
+		if (noRise === undefined)
+			return this.choice(value, 'grit.raisedSustain', defaults.grit.raisedSustain, raisedSustainModes);
+		if (value !== undefined) {
+			this.fail('grit', 'must not have both raisedSustain and enableSidSustainNoRise');
+			return 0;
+		}
+		const sidFall = this.boolean(noRise, 'grit.enableSidSustainNoRise', false);
+		return raisedSustainModes.indexOf(sidFall ? 'sidFall' : 'rise');
 	}
 
 	scale(value: unknown): number[] {
@@ -367,9 +402,9 @@ class Reader {
 		});
 	}
 
-	filter(value: unknown): CheckedFilter {
+	filter(value: unknown, voiceCount: number): CheckedFilter {
 		const filter = this.object(value, 'filter',
-			['modes', 'cutoffHz', 'resonanceQ', 'saturation', 'tables', 'lfos']);
+			['modes', 'cutoffHz', 'resonanceQ', 'saturation', 'tables', 'keyTracking', 'lfos']);
 		const lfos = this.object(filter.lfos, 'filter.lfos', ['cutoff']);
 		const tables = this.object(filter.tables, 'filter.tables', filterTableNames);
 		for (const name of filterTableNames) this.table(tables[name], `filter.tables.${name}`, name, 0);
@@ -380,6 +415,7 @@ class Reader {
 				limits.resonanceQ),
 			saturation: this.number(filter.saturation, 'filter.saturation', defaults.filter.saturation,
 				limits.saturation),
+			keyTracking: this.keyTracking(filter.keyTracking, voiceCount),
 			cutoffLfo: this.lfo(lfos.cutoff, 'filter.lfos.cutoff', limits.lfoCutoffOctaves),
 		};
 	}
@@ -415,6 +451,37 @@ class Reader {
 			delaySubticks: this.integer(lfo.delaySubticks, `${path}.delaySubticks`, 0, limits.subtick),
 			fadeInSubticks: this.integer(lfo.fadeInSubticks, `${path}.fadeInSubticks`, 0, limits.subtick),
 		};
+	}
+
+	keyTracking(value: unknown, voiceCount: number): CheckedKeyTracking {
+		const path = 'filter.keyTracking';
+		const tracking = this.object(value, path, ['amount', 'referencePitch', 'source']);
+		const pitch = this.object(tracking.referencePitch, `${path}.referencePitch`, ['semitone', 'cents']);
+		const { referencePitch } = defaults.keyTracking;
+		return {
+			amount: this.number(tracking.amount, `${path}.amount`, defaults.keyTracking.amount,
+				limits.keyTrackingAmount),
+			referenceSemitone: this.integer(pitch.semitone, `${path}.referencePitch.semitone`,
+				referencePitch.semitone, limits.semitone),
+			referenceCents: this.integer(pitch.cents, `${path}.referencePitch.cents`, referencePitch.cents,
+				limits.cents),
+			voice: this.keyTrackingSource(tracking.source, `${path}.source`, voiceCount),
+		};
+	}
+
+	/** Returns -1 for the base pitch, otherwise the index of the voice. */
+	keyTrackingSource(value: unknown, path: string, voiceCount: number): number {
+		if (value === undefined || value === 'basePitch') return -1;
+		const message = `must be 'basePitch' or { voice } with the index of a voice`;
+		if (!isObject(value)) {
+			this.fail(path, message);
+			return -1;
+		}
+		const source = this.object(value, path, ['voice']);
+		const { voice } = source;
+		if (typeof voice === 'number' && Number.isInteger(voice) && voice >= 0 && voice < voiceCount) return voice;
+		this.fail(`${path}.voice`, 'must be the index of a voice');
+		return -1;
 	}
 
 	modes(value: unknown): number {
@@ -644,8 +711,7 @@ export function checkProgram(input: unknown): CheckedProgram {
 	// Without an object, the missing fields would only repeat the one error.
 	if (reader.errors.some(({ path }) => path === '')) throw new ProgramError(reader.errors);
 
-	if (program.formatVersion !== undefined && program.formatVersion !== 1 && program.formatVersion !== 2
-		&& program.formatVersion !== 3 && program.formatVersion !== 4) {
+	if (program.formatVersion !== undefined && ![1, 2, 3, 4].includes(program.formatVersion as number)) {
 		reader.fail('formatVersion', 'must be 1, 2, 3, or 4');
 	}
 	const pitch = reader.object(program.basePitch, 'basePitch', ['semitone', 'cents']);
@@ -659,7 +725,7 @@ export function checkProgram(input: unknown): CheckedProgram {
 			limits.pitchGlideSeconds),
 		grit,
 		scale: reader.scale(program.scale),
-		filter: reader.filter(program.filter),
+		filter: reader.filter(program.filter, Array.isArray(program.voices) ? program.voices.length : 0),
 		voices: reader.voices(program.voices),
 		tables: reader.tables,
 	};

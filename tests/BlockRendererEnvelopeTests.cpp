@@ -94,7 +94,8 @@ namespace
 	// with its gate on, releases it, and renders its tail.
 	LowSustainRender renderAndRelease(float sustain_level, std::uint32_t gated_blocks)
 	{
-		constexpr std::uint32_t tail_blocks = 100;
+		// Longer than the release time of 0.5 s.
+		constexpr std::uint32_t tail_blocks = 400;
 		LowSustainRender render;
 		const glirps::BlockRendererCreateResult created
 			= glirps::blockRendererCreate(test_sample_rate_hz, test_oversampling_factor);

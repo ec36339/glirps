@@ -323,13 +323,31 @@ namespace glirps_js
 		program.grit.bit_depths.resonance = reader.integer<std::uint32_t>();
 		program.grit.bit_depths.gain = reader.integer<std::uint32_t>();
 		program.grit.enable_sid_adsr_delay_bug = reader.flag();
-		program.grit.enable_sid_sustain_no_rise = reader.flag();
+		program.grit.enable_sid_decay_rate = reader.flag();
+		program.grit.raised_sustain = reader.choice(glirps::RaisedSustain::sid_fall);
+		program.grit.snap_sustain_changes = reader.flag();
+		program.grit.release_from_sustain_level = reader.flag();
 		program.grit.enable_sid_ring_mod = reader.flag();
 
 		program.filter.modes = readFilterModes(reader);
 		program.filter.cutoff_hz = reader.real();
 		program.filter.resonance_q = reader.real();
 		program.filter.saturation = reader.real();
+
+		glirps::FilterKeyTracking& tracking = program.filter.key_tracking;
+		tracking.amount = reader.real();
+		tracking.reference_pitch.semitone = reader.integer<std::int32_t>();
+		tracking.reference_pitch.cents = reader.integer<std::int32_t>();
+		// A tracked voice must be a voice of the program.
+		const auto tracked_voice = reader.integer<std::int32_t>();
+		if (tracked_voice >= 0)
+		{
+			tracking.source = glirps::KeyTrackingSource::voice;
+			tracking.voice = static_cast<std::uint32_t>(tracked_voice);
+			if (tracking.voice >= voice_count)
+				reader.fail();
+		}
+
 		readLfo(reader, program.filter.lfos.cutoff);
 
 		const std::uint32_t scale_count = reader.within(0, program_max_scale_size);

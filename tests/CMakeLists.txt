@@ -35,9 +35,11 @@ set(glirps_test_sources
 	ControlGridTests.cpp
 	DecimatorTests.cpp
 	EnvelopeAccuracyTests.cpp
+	EnvelopeCompatibilityTests.cpp
 	EnvelopeCrossRateTests.cpp
 	EnvelopeLiveChangeTests.cpp
 	EnvelopeRateCounterDelayTests.cpp
+	EnvelopeReleaseTests.cpp
 	EnvelopeTests.cpp
 	EnvironmentTests.cpp
 	GoldenHashTests.cpp
@@ -56,6 +58,7 @@ set(glirps_test_sources
 	SynthConcurrencyTests.cpp
 	SynthControlParamsTests.cpp
 	SynthEnvelopeSubBlockTests.cpp
+	SynthKeyTrackingTests.cpp
 	SynthVoiceControlTests.cpp
 	SynthExternalControlOneShotTests.cpp
 	SynthLifecycleTests.cpp
@@ -73,6 +76,7 @@ set(glirps_test_support_headers
 	support/BlockRendererApiTestSupport.hpp
 	support/ChipInstanceTestAccess.hpp
 	support/EnvironmentTestSupport.hpp
+	support/LegacyEnvelope.hpp
 	support/ScopedAllocationCounter.hpp
 	support/SoundProgramTestSupport.hpp
 	support/SynthApiTestSupport.hpp)

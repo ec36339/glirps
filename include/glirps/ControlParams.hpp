@@ -134,11 +134,12 @@ namespace glirps
 		/// `VoiceControlFlag::attack_seconds`. The times are clamped to the range
 		/// of an authored value, and the sustain level to `[0, 1]`. The envelope
 		/// keeps its phase and level: a voice in its attack continues it at the
-		/// new rate. A voice in its sustain takes a new sustain level from the
-		/// next sample. In its decay, or in its sustain when the level is raised,
-		/// the level rises to the new sustain, unless
-		/// `GritProfile::enable_sid_sustain_no_rise` is set. The defaults are
-		/// those of `EnvelopeSpec`.
+		/// new rate. A sustain level lowered below the level of a voice that
+		/// decays or sustains is reached by decaying to it. One raised above it
+		/// is treated as `GritProfile::raised_sustain` says: by default, the
+		/// level rises to it at the attack rate. With
+		/// `GritProfile::snap_sustain_changes`, the level jumps instead. The
+		/// defaults are those of `EnvelopeSpec`.
 		EnvelopeSpec envelope;
 	};
 
@@ -164,8 +165,10 @@ namespace glirps
 		/// until a reset. Clamped to `[0, pitch_glide_seconds_ceiling]`. A
 		/// change during a glide takes the rest of it from the current pitch.
 		float pitch_glide_seconds = 0.0f;
-		/// Filter cutoff override in hertz. A flagged zero overrides to the
-		/// cutoff floor rather than restoring the authored cutoff.
+		/// Filter cutoff override in hertz. It replaces the program's cutoff
+		/// after key tracking, so a tracked cutoff is replaced too. A flagged
+		/// zero overrides to the cutoff floor rather than restoring the
+		/// authored cutoff.
 		float cutoff_hz = 0.0f;
 		/// Multiplies the program's `output_gain`; a new value replaces the
 		/// previous multiplier. A flagged 1 leaves the level unchanged, 0 silences

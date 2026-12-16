@@ -812,6 +812,26 @@ namespace glirps::impl
 			return false;
 		}
 
+		// Returns true when `program`'s filter key tracking has a non-finite
+		// `amount`, a `source` that is not an enumerator, or a `voice` source
+		// naming a voice the program does not have, which `start` rejects with
+		// `StartError::invalid_program`.
+		[[nodiscard]] bool hasInvalidKeyTracking(const SoundProgram& program) noexcept
+		{
+			const FilterKeyTracking& tracking = program.filter.key_tracking;
+			if (!std::isfinite(tracking.amount))
+				return true;
+			switch (tracking.source)
+			{
+			case KeyTrackingSource::base_pitch:
+				return false;
+			case KeyTrackingSource::voice:
+				return tracking.voice >= program.voice_count;
+			default:
+				return true;
+			}
+		}
+
 		// Returns true when `program`'s grit profile declares a
 		// `tick_multiplier` outside `[1, max_tick_multiplier]`, which `start`
 		// rejects with `StartError::invalid_program`.
@@ -833,7 +853,9 @@ namespace glirps::impl
 
 		// Writes `block`'s filter and chip-gain fields from the shared
 		// filter's tables at scaled instance time `time`, clamped to their
-		// stated ranges. The filter's tables use instance time directly: the
+		// stated ranges. The cutoff is scaled by `key_tracking_factor` before
+		// its clamp; `filter_state` keeps it unscaled, so the factor never
+		// compounds. The filter's tables use instance time directly: the
 		// filter is shared, so it has no per-voice `start_subtick` to offset by.
 		void advanceFilterAndChipGain(ParameterBlock& block,
 			FilterTableState& filter_state,
@@ -842,7 +864,8 @@ namespace glirps::impl
 			float cutoff_ceiling,
 			ScaledTime time,
 			std::uint32_t multiplier,
-			std::uint64_t instance_table_seed) noexcept
+			std::uint64_t instance_table_seed,
+			float key_tracking_factor) noexcept
 		{
 			// Before a table's first segment, on any pass, its parameter
 			// takes the base value, as for an absent table.
@@ -863,7 +886,8 @@ namespace glirps::impl
 													 .value_or(filter.resonance_q);
 			}
 			block.filter_modes = filter.modes;
-			block.cutoff_hz = clampToRange(filter_state.cutoff_current, cutoff_hz_floor, cutoff_ceiling);
+			block.cutoff_hz
+				= clampToRange(filter_state.cutoff_current * key_tracking_factor, cutoff_hz_floor, cutoff_ceiling);
 			block.resonance_q = clampToRange(filter_state.resonance_current, resonance_q_floor, resonance_q_ceiling);
 			block.output_gain = clampToRange(output_gain, gain_floor, gain_ceiling);
 		}
@@ -980,6 +1004,18 @@ namespace glirps::impl
 			return blocks_before_onset * subticks_per_base_tick;
 		}
 
+		// The semitone a voice plays before cents: the base note plus the seeded
+		// variation and the arpeggio offset, summed in 64 bits so a huge value
+		// cannot overflow, and clamped to the playable range.
+		[[nodiscard]] std::int32_t clampedSemitone(std::int32_t base_semitone,
+			std::int64_t pitch_variation_semitones,
+			std::int32_t arpeggio_offset) noexcept
+		{
+			const std::int64_t total_semitones
+				= static_cast<std::int64_t>(base_semitone) + pitch_variation_semitones + arpeggio_offset;
+			return static_cast<std::int32_t>(std::clamp<std::int64_t>(total_semitones, min_semitone, max_semitone));
+		}
+
 		// Assembles one voice's oscillator frequency in hertz from the base
 		// pitch, the seeded per-instance variation, the arpeggio offset, and
 		// `offset_cents`: the accumulated pitch slide, the `pitch_offset`
@@ -994,11 +1030,36 @@ namespace glirps::impl
 			std::int32_t base_cents,
 			float offset_cents) noexcept
 		{
-			const std::int64_t total_semitones
-				= static_cast<std::int64_t>(base_semitone) + pitch_variation_semitones + arpeggio_offset;
-			return frequencyHertz(
-				static_cast<std::int32_t>(std::clamp<std::int64_t>(total_semitones, min_semitone, max_semitone)),
+			return frequencyHertz(clampedSemitone(base_semitone, pitch_variation_semitones, arpeggio_offset),
 				static_cast<float>(base_cents) + offset_cents);
+		}
+
+		// The pitch `assembleVoiceFrequency` turns into hertz for the same
+		// arguments, in cents above C-0, for key tracking.
+		[[nodiscard]] double assembleVoicePitchCents(std::int32_t base_semitone,
+			std::int64_t pitch_variation_semitones,
+			std::int32_t arpeggio_offset,
+			std::int32_t base_cents,
+			float offset_cents) noexcept
+		{
+			return (static_cast<double>(clampedSemitone(base_semitone, pitch_variation_semitones, arpeggio_offset))
+					   * cents_per_semitone)
+				+ static_cast<double>(base_cents) + static_cast<double>(offset_cents);
+		}
+
+		// The factor key tracking scales the program's cutoff by at a pitch of
+		// `pitch_cents` above C-0: `2^(amount * octaves above the reference)`.
+		// Exactly 1 for an `amount` of 0, so a program without key tracking
+		// keeps its cutoff bit for bit.
+		[[nodiscard]] float keyTrackingFactor(const FilterKeyTracking& tracking, double pitch_cents) noexcept
+		{
+			if (tracking.amount == 0.0f)
+				return 1.0f;
+			constexpr double cents_per_octave = 1200.0;
+			const double reference_cents = (static_cast<double>(tracking.reference_pitch.semitone) * cents_per_semitone)
+				+ static_cast<double>(tracking.reference_pitch.cents);
+			return static_cast<float>(
+				std::exp2(static_cast<double>(tracking.amount) * (pitch_cents - reference_cents) / cents_per_octave));
 		}
 
 		// Evaluates one block's gate state: a one-shot program
@@ -1659,7 +1720,8 @@ namespace glirps::impl
 		// against the multiplier, so the multiplier is checked before it.
 		if (hasInvalidVoiceCount(program) || hasOutOfRangeTickMultiplier(program) || hasInvalidTable(program)
 			|| hasOutOfRangeBitDepths(program) || hasInvalidAccumulateBounds(program)
-			|| hasInvalidRoutingSource(program) || hasInvalidLfo(program) || hasInvalidPitchGlide(program))
+			|| hasInvalidRoutingSource(program) || hasInvalidKeyTracking(program) || hasInvalidLfo(program)
+			|| hasInvalidPitchGlide(program))
 			return std::unexpected(StartError::invalid_program);
 
 		// Slots are checked before voices, so `chip_instances_exhausted` wins
@@ -1720,9 +1782,23 @@ namespace glirps::impl
 		render_slot.renderer->resetState();
 		render_slot.renderer->setSidRingMod(program.grit.enable_sid_ring_mod);
 
+		// The base block tracks the base pitch with the initial live pitch,
+		// and for a voice source that voice's initial live pitch too, as its
+		// tables have not run yet.
+		const FilterKeyTracking& key_tracking = program.filter.key_tracking;
+		const float tracked_offset_cents = control.external_pitch_cents
+			+ (key_tracking.source == KeyTrackingSource::voice
+					? control.external_voices.at(key_tracking.voice).pitch_cents
+					: 0.0f);
 		ParameterBlock base_block;
 		base_block.filter_modes = program.filter.modes;
-		base_block.cutoff_hz = program.filter.cutoff_hz;
+		base_block.cutoff_hz = program.filter.cutoff_hz
+			* keyTrackingFactor(key_tracking,
+				assembleVoicePitchCents(program.base_pitch.semitone,
+					control.pitch_variation_semitones,
+					0,
+					program.base_pitch.cents,
+					tracked_offset_cents));
 		base_block.resonance_q = program.filter.resonance_q;
 		// The base block carries the initial external controls too, so a
 		// render before the first evaluated block already uses them.
@@ -1756,14 +1832,14 @@ namespace glirps::impl
 			base_voice.gate_on = voice.start_subtick == 0 && onset_delay_base_ticks == 0 && external.gate;
 			// The base block does not carry the envelope, so `start` sets it,
 			// with the initial external controls applied and the values clamped.
+			// The behavior comes first, as the rates depend on it.
+			render_slot.renderer->setVoiceEnvelopeBehavior(i, envelopeBehavior(program.grit));
 			const EnvelopeSpec envelope = external.envelopeOr(voice.envelope);
 			render_slot.renderer->setVoiceEnvelopeSeconds(i,
 				envelope.attack_seconds,
 				envelope.decay_seconds,
 				envelope.release_seconds,
 				envelope.sustain_level);
-			render_slot.renderer->setVoiceEnvelopeRateCounterDelay(i, program.grit.enable_sid_adsr_delay_bug);
-			render_slot.renderer->setVoiceEnvelopeSustainNoRise(i, program.grit.enable_sid_sustain_no_rise);
 			// Every LFSR is seeded per chip instance, deterministically: every
 			// voice of this instance shares `instance_seed`.
 			render_slot.renderer->seedVoiceNoise(i, instance_seed);
@@ -1932,32 +2008,6 @@ namespace glirps::impl
 			block.voice_count = program.voice_count;
 
 			const ScaledTime block_time = (blocks_before + t) * subticks_per_base_tick;
-			advanceFilterAndChipGain(block,
-				slot.filter_table_state,
-				program.filter,
-				slot.chip_output_gain,
-				cutoff_ceiling,
-				block_time,
-				multiplier,
-				slot.table_seed);
-			// External filter overrides replace the authored values for
-			// this tick, so a consumer can drive the filter from its own
-			// state instead of a time-based table. A flagged zero cutoff is a
-			// genuine override, so the active flag rather than a sign check
-			// gates each.
-			slot.applyFilterOverrides(block);
-			// The cutoff LFO applies on top of an override too: the override
-			// moves the center it wobbles around.
-			if (program.filter.lfos.cutoff.enabled)
-			{
-				const LfoSample sample = evaluateLfo(program.filter.lfos.cutoff,
-					block_time,
-					multiplier,
-					lfoSeed(slot.table_seed, 0, LfoSlot::cutoff));
-				block.cutoff_hz = clampToRange(block.cutoff_hz * std::exp2(sample.depth * sample.value),
-					cutoff_hz_floor,
-					cutoff_ceiling);
-			}
 
 			// Per-block, not per-voice: computed once here rather than
 			// inside the voice loop below, since every voice in a block
@@ -1968,6 +2018,16 @@ namespace glirps::impl
 			const float shared_pitch_cents = slot.shared_pitch_glide.advance(slot.external_pitch_cents,
 				slot.external_pitch_glide_active ? slot.external_pitch_glide_seconds : program.pitch_glide_seconds,
 				ticks_per_second);
+
+			// The pitch key tracking follows in this block: the sound's base
+			// pitch with its live pitch, unless the voice loop below replaces
+			// it with the tracked voice's pitch.
+			const FilterKeyTracking& key_tracking = program.filter.key_tracking;
+			double tracked_pitch_cents = assembleVoicePitchCents(program.base_pitch.semitone,
+				slot.pitch_variation_semitones,
+				0,
+				program.base_pitch.cents,
+				shared_pitch_cents);
 
 			const std::span<const VoiceProgram> voices(program.voices, program.voice_count);
 			const std::span<VoiceParameters> block_voices(block.voices.data(), block.voice_count);
@@ -2013,12 +2073,21 @@ namespace glirps::impl
 				const float voice_pitch_cents = slot.voice_pitch_glides.at(v).advance(external.pitch_cents,
 					external.pitch_glide_active ? external.pitch_glide_seconds : voice.pitch_glide_seconds,
 					ticks_per_second);
+				const float offset_cents = state.pitch_slide_accum_cents + shared_pitch_cents
+					+ state.pitch_offset_cents + lfo_values.pitch_cents + voice_pitch_cents;
 				const float frequency = assembleVoiceFrequency(program.base_pitch.semitone,
 					slot.pitch_variation_semitones,
 					state.arpeggio_offset,
 					program.base_pitch.cents,
-					state.pitch_slide_accum_cents + shared_pitch_cents + state.pitch_offset_cents
-						+ lfo_values.pitch_cents + voice_pitch_cents);
+					offset_cents);
+				if (key_tracking.source == KeyTrackingSource::voice && key_tracking.voice == v)
+				{
+					tracked_pitch_cents = assembleVoicePitchCents(program.base_pitch.semitone,
+						slot.pitch_variation_semitones,
+						state.arpeggio_offset,
+						program.base_pitch.cents,
+						offset_cents);
+				}
 				const bool gate_on = voice_active && chip_gate_on && state.gate_on && external.gate;
 
 				VoiceParameters& block_voice = block_voices.subspan(v, 1).front();
@@ -2039,6 +2108,36 @@ namespace glirps::impl
 					block_voice.sustain_level = envelope.sustain_level;
 					block_voice.release_seconds = envelope.release_seconds;
 				}
+			}
+
+			// After the voices, so that key tracking follows the pitch of this
+			// block rather than the one before.
+			advanceFilterAndChipGain(block,
+				slot.filter_table_state,
+				program.filter,
+				slot.chip_output_gain,
+				cutoff_ceiling,
+				block_time,
+				multiplier,
+				slot.table_seed,
+				keyTrackingFactor(key_tracking, tracked_pitch_cents));
+			// External filter overrides replace the authored values for
+			// this tick, so a consumer can drive the filter from its own
+			// state instead of a time-based table. A flagged zero cutoff is a
+			// genuine override, so the active flag rather than a sign check
+			// gates each. A live cutoff replaces the tracked one.
+			slot.applyFilterOverrides(block);
+			// The cutoff LFO applies on top of an override too: the override
+			// moves the center it wobbles around.
+			if (program.filter.lfos.cutoff.enabled)
+			{
+				const LfoSample sample = evaluateLfo(program.filter.lfos.cutoff,
+					block_time,
+					multiplier,
+					lfoSeed(slot.table_seed, 0, LfoSlot::cutoff));
+				block.cutoff_hz = clampToRange(block.cutoff_hz * std::exp2(sample.depth * sample.value),
+					cutoff_hz_floor,
+					cutoff_ceiling);
 			}
 
 			// Grit stage: quantizes every numeric field to the playing

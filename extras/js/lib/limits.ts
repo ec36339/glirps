@@ -1,6 +1,6 @@
 // The numeric ranges and the defaults of the API.
 
-import type { BitDepths, Envelope, Filter, GritProfile, Pitch, Voice } from './program.js';
+import type { BitDepths, Envelope, Filter, GritProfile, KeyTracking, Pitch, Voice } from './program.js';
 
 /** Both ends are included. */
 export interface ValueRange {
@@ -20,8 +20,8 @@ export const subticksPerBaseTick = 16;
 export type LimitName =
 	| 'voices' | 'semitone' | 'cents' | 'outputGain' | 'tickMultiplier' | 'bitDepth'
 	| 'pulseWidth' | 'voiceGain' | 'attackSeconds' | 'decaySeconds' | 'sustainLevel'
-	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation' | 'lfoHz' | 'lfoCutoffOctaves'
-	| 'pitchGlideSeconds'
+	| 'releaseSeconds' | 'cutoffHz' | 'resonanceQ' | 'saturation' | 'keyTrackingAmount' | 'lfoHz'
+	| 'lfoCutoffOctaves' | 'pitchGlideSeconds'
 	| 'arpeggio' | 'pitchOffset' | 'pitchSlide' | 'pulseWidthDelta'
 	| 'subtick' | 'releaseSubtick' | 'intervalSubticks' | 'segmentsPerTable' | 'valuesPerTable'
 	| 'tick' | 'releaseTick' | 'intervalTicks'
@@ -94,6 +94,7 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	cutoffHz: range(20, 20000),
 	resonanceQ: range(0.5, 20),
 	saturation: range(0, 1),
+	keyTrackingAmount: range(-2, 2),
 	lfoHz: range(0.05, 20),
 	lfoCutoffOctaves: range(-10, 10),
 	pitchGlideSeconds: range(0, 10),
@@ -134,10 +135,17 @@ const voiceDefaults = Object.defineProperty(
 export const defaults: {
 	/** The defaults of `SoundProgram.basePitch`. */
 	readonly basePitch: Required<Pitch>;
-	/** The defaults of `SoundProgram.grit`, with every one of its `bitDepths`. */
-	readonly grit: Required<Omit<GritProfile, 'bitDepths'>> & { readonly bitDepths: Required<BitDepths> };
-	/** The defaults of `SoundProgram.filter`, apart from its tables and LFOs. */
-	readonly filter: Required<Omit<Filter, 'tables' | 'lfos'>>;
+	/**
+	 * The defaults of `SoundProgram.grit`, with every one of its `bitDepths`.
+	 * The deprecated `enableSidSustainNoRise` is not included, so that a grit
+	 * profile spread from these defaults is valid.
+	 */
+	readonly grit: Required<Omit<GritProfile, 'bitDepths' | 'enableSidSustainNoRise'>>
+		& { readonly bitDepths: Required<BitDepths> };
+	/** The defaults of `SoundProgram.filter`, apart from its tables, its key tracking, and its LFOs. */
+	readonly filter: Required<Omit<Filter, 'tables' | 'keyTracking' | 'lfos'>>;
+	/** The defaults of `Filter.keyTracking`, with those of its reference pitch. */
+	readonly keyTracking: Required<Omit<KeyTracking, 'referencePitch'>> & { readonly referencePitch: Required<Pitch> };
 	/** The default of `SoundProgram.outputGain`. */
 	readonly outputGain: number;
 	/** The default of `SoundProgram.pitchGlideSeconds`. */
@@ -159,10 +167,14 @@ export const defaults: {
 		steppingMode: 'truncate' as const,
 		bitDepths: { pitch: 16, pulseWidth: 12, cutoff: 11, resonance: 4, gain: 4 },
 		enableSidAdsrDelayBug: false,
-		enableSidSustainNoRise: false,
+		enableSidDecayRate: false,
+		raisedSustain: 'rise' as const,
+		snapSustainChanges: false,
+		releaseFromSustainLevel: false,
 		enableSidRingMod: false,
 	},
 	filter: { modes: ['lowpass' as const], cutoffHz: 20000, resonanceQ: 0.707, saturation: 0 },
+	keyTracking: { amount: 0, referencePitch: { semitone: 36, cents: 0 }, source: 'basePitch' as const },
 	outputGain: 1,
 	pitchGlideSeconds: 0,
 	voice: voiceDefaults,
