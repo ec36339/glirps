@@ -84,7 +84,7 @@ export interface SoundProgram {
 	 * version 4 `grit.enableSidDecayRate`, `grit.raisedSustain`,
 	 * `grit.snapSustainChanges`, `grit.releaseFromSustainLevel`,
 	 * `grit.enableSidRingMod`, the interpolation mode `'exponential'`,
-	 * `filter.keyTracking`, the `restart` of tables,
+	 * `filter.keyTracking`, the `restart` of tables, `Segment.durationsSubticks`,
 	 * `Voice.restartPhaseOnGate`, `Voice.lfos`, `Filter.lfos`, and the
 	 * `pitchGlideSeconds` of the sound and of a voice. A program of any version
 	 * is read the same way.
@@ -408,7 +408,7 @@ export type RandomRange = readonly [min: number, max: number];
 /** A number in a table: fixed or random. */
 export type NumberValue = number | RandomRange;
 
-/** A run of values at a regular interval. */
+/** A run of values at a regular interval, or held for durations of their own. */
 export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
 	/** When the first value starts, in table time, an integer from 0 to 480000. Default 0. */
 	readonly startSubtick?: number;
@@ -431,6 +431,13 @@ export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
 	 * Removed in 1.0.
 	 */
 	readonly intervalTicks?: number;
+	/**
+	 * How long each value holds, one integer from 1 to 65535 for each value, in
+	 * place of `intervalSubticks`. Only in a segment with the mode `'step'`. In a
+	 * segment of several values, each must last at least one effective tick, as
+	 * `intervalSubticks` must. The segment ends after the sum of its durations.
+	 */
+	readonly durationsSubticks?: readonly number[];
 	/** Default `'step'`. */
 	readonly mode?: M;
 }
@@ -440,7 +447,7 @@ export interface Segment<V, M extends InterpolationMode = InterpolationMode> {
  * segments that follow each other without overlapping.
  *
  * - One segment is written with the fields of `Segment`: `startSubtick`,
- *   `values`, `intervalSubticks`, and `mode`.
+ *   `values`, `intervalSubticks` or `durationsSubticks`, and `mode`.
  * - A list of segments is written as `segments`, without those fields.
  * - `loop` repeats the table: `true` from table time 0, which repeats any time
  *   before the first segment too, and `{ fromSubtick }` from that time, which
@@ -465,6 +472,7 @@ export type Table<V, M extends InterpolationMode = InterpolationMode> = (
 		readonly values?: never;
 		readonly intervalSubticks?: never;
 		readonly intervalTicks?: never;
+		readonly durationsSubticks?: never;
 		readonly mode?: never;
 	}
 ) & {

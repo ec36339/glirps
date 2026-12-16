@@ -466,6 +466,65 @@ describe('tables', () => {
 		}]);
 	});
 
+	test('with durations are encoded as one segment for each value', () => {
+		const { tables } = checkProgram(withTable('arpeggio',
+			{ startSubtick: 16, values: [0, [5, 7], 12], durationsSubticks: [32, 16, 48], loop: { fromSubtick: 50 } }));
+		assert.deepEqual(tables[0]?.segments, [
+			{ startSubtick: 16, valueCount: 1, intervalSubticks: 32, mode: 0 },
+			{ startSubtick: 48, valueCount: 1, intervalSubticks: 16, mode: 0 },
+			{ startSubtick: 64, valueCount: 1, intervalSubticks: 48, mode: 0 },
+		]);
+		assert.deepEqual(tables[0]?.values, [[0, 0], [5, 7], [12, 12]]);
+		// Also in a list of segments, between others.
+		const listed = checkProgram(withTable('gate', { segments: [
+			{ values: [true] },
+			{ startSubtick: 16, values: [false, true], durationsSubticks: [16, 64], mode: 'step' },
+			{ startSubtick: 96, values: [false] },
+		] })).tables[0]?.segments.map(({ startSubtick, intervalSubticks }) => [startSubtick, intervalSubticks]);
+		assert.deepEqual(listed, [[0, 16], [16, 16], [32, 64], [96, 16]]);
+	});
+
+	test('with durations end after the sum of the durations', () => {
+		const table = (more: object) => ({ startSubtick: 16, values: [1, 2], durationsSubticks: [16, 32], ...more });
+		assert.deepEqual(errorsOf(withTable('arpeggio', table({ loop: { fromSubtick: 63 } }))), []);
+		assert.deepEqual(errorsOf(withTable('arpeggio', table({ loop: { fromSubtick: 64 } }))),
+			['voices[0].tables.arpeggio.loop: must start before the table ends, at subtick 64']);
+		const overlapping = { segments: [{ values: [1, 2], durationsSubticks: [16, 32] }, { startSubtick: 47, values: [3] }] };
+		assert.deepEqual(errorsOf(withTable('arpeggio', overlapping)),
+			['voices[0].tables.arpeggio.segments[1].startSubtick: must not overlap the segment before it']);
+		assert.deepEqual(errorsOf(withTable('arpeggio',
+			{ segments: [{ values: [1, 2], durationsSubticks: [16, 32] }, { startSubtick: 48, values: [3] }] })), []);
+	});
+
+	test('check durations', () => {
+		const at = 'voices[0].tables.gain.durationsSubticks';
+		const gain = (more: object, grit?: object) => errorsOf(withTable('gain', { values: [0.5, 1], ...more }, grit));
+		assert.deepEqual(gain({ durationsSubticks: [16, 65535] }), []);
+		for (const bad of [[16], [16, 16, 16], 16, null, 'x']) {
+			assert.deepEqual(gain({ durationsSubticks: bad }), [`${at}: must be an array with one duration for each value`],
+				JSON.stringify(bad));
+		}
+		for (const bad of [0, 65536, 1.5, -16, '16', null, NaN]) {
+			assert.deepEqual(gain({ durationsSubticks: [16, bad] }), [`${at}[1]: must be an integer from 1 to 65535`],
+				String(bad));
+		}
+		const both = `${at}: takes the place of the interval, so the segment must not have both`;
+		assert.deepEqual(gain({ durationsSubticks: [16, 16], intervalSubticks: 16 }), [both]);
+		assert.deepEqual(gain({ durationsSubticks: [16, 16], intervalTicks: 1 }), [both]);
+		assert.deepEqual(gain({ durationsSubticks: [16, 16], mode: 'linear' }), [`${at}: needs the mode 'step'`]);
+		assert.deepEqual(gain({ durationsSubticks: [16, 16], mode: 'step' }), []);
+		// Each value of several lasts at least one effective tick, a single one need not.
+		assert.deepEqual(gain({ durationsSubticks: [16, 15] }),
+			[`${at}[1]: must be at least 16, so that each step lasts an effective tick`]);
+		assert.deepEqual(gain({ durationsSubticks: [4, 4] }, { tickMultiplier: 4 }), []);
+		assert.deepEqual(gain({ durationsSubticks: [3, 4] }, { tickMultiplier: 4 }),
+			[`${at}[0]: must be at least 4, so that each step lasts an effective tick`]);
+		assert.deepEqual(errorsOf(withTable('gain', { values: [1], durationsSubticks: [1] })), []);
+		// Wrong values hide a count that does not match them.
+		assert.deepEqual(errorsOf(withTable('gain', { values: [2], durationsSubticks: [16, 16] })),
+			['voices[0].tables.gain.values[0]: must be a number from 0 to 1, or [min, max] of two']);
+	});
+
 	test('are written as one segment or as a list', () => {
 		assert.deepEqual(errorsOf(withTable('gain', { values: [1], segments: [{ values: [1] }] })),
 			['voices[0].tables.gain: takes either segments or values, not both']);

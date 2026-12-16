@@ -58,6 +58,10 @@ Differences from the C++ library:
 - How sounds line up with each other is set for the whole synth by `CreateOptions.controlAlignment`, `'baseTick'` by default. See [Timing](#timing).
 - The [output stage](../../docs/output-stage.md) filters each bus, `'c64'` by default as in the C++ library. `CreateOptions.outputStage` chooses it when the synth is created, and it cannot change later.
 - The oversampling factor is 4 unless `CreateOptions.oversampling` names another, of at most 16. The C++ library's `default_oversampling_factor` is 16, so a program can sound different with the defaults of the two.
+- A `'step'` segment can give each value its own duration with `durationsSubticks`. The C++ library has no such field, and needs none:
+  - It adds no sound. A value that holds for its own duration is a step segment of one value with that interval. glirps-js sends such a segment to the engine as exactly that, one segment for each value, and the engine plays it the same, random values included, as the values keep their places in the table.
+  - It answers limits of the JavaScript format, not of the engine. A program written as data would need one segment for each value, which is verbose and soon reaches the limit of 256 segments in a table. In C++ a program is built by code, which writes the segments in a loop, and a table may have any number of them.
+  - It would cost the core more than it gives. One segment for each value takes about as much memory as a list of durations, and the engine finds the segment at a time with a binary search either way. A field in `Segment` or `Table` would change their layout, so the ABI, and give every table a second way to say when a value starts, which the evaluator, its checks and its loops would all have to handle.
 
 ## Timing
 
