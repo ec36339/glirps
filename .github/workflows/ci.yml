@@ -640,16 +640,20 @@ jobs:
             gh api --method DELETE "$api/git/refs/tags/$TAG" --silent
           fi
 
-          # As in `release.yml`: the draft gets its files, and the tag is
-          # created on the commit when it is published.
-          gh release create "$TAG" "$ZIP" "$ZIP.sha256" --draft --prerelease --latest=false \
-            --target "$GITHUB_SHA" --title "GLIRPS development build" --notes "$notes"
-          id=$(gh api "$api/releases?per_page=100" \
-            --jq "[.[] | select(.draft and .tag_name == \"$TAG\")] | if length == 1 then .[0].id else empty end")
-          if [[ -z $id ]]; then
-            echo "::error::Expected one draft of $TAG."
+          # The tag is created on the commit when the draft is published. The
+          # draft is used by its id: a list of the releases may not show it yet.
+          read -r id upload < <(gh api --method POST "$api/releases" -f tag_name="$TAG" \
+            -f target_commitish="$GITHUB_SHA" -f name="GLIRPS development build" -f body="$notes" \
+            -F draft=true -F prerelease=true -f make_latest=false --jq '"\(.id) \(.upload_url)"')
+          if [[ -z $id || -z $upload ]]; then
+            echo "::error::The draft of $TAG was not created."
             exit 1
           fi
+          upload=${upload%%\{*}
+          for file in "$ZIP" "$ZIP.sha256"; do
+            gh api --method POST "$upload?name=$file" -H "Content-Type: application/octet-stream" \
+              --input "$file" --silent
+          done
 
           assets=$(gh api "$api/releases/$id/assets" --jq '.[].name')
           if [[ $assets != "$ZIP"$'\n'"$ZIP.sha256" && $assets != "$ZIP.sha256"$'\n'"$ZIP" ]]; then
@@ -659,7 +663,12 @@ jobs:
 
           url=$(gh api --method PATCH "$api/releases/$id" -F draft=false -F prerelease=true \
             -f make_latest=false --jq .html_url)
-          tagged=$(gh api "$api/git/ref/tags/$TAG" --jq .object.sha)
+          # The tag may take a moment to appear.
+          for attempt in 1 2 3 4 5; do
+            tagged=$(gh api "$api/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)
+            [[ -n $tagged ]] && break
+            sleep 3
+          done
           if [[ $tagged != "$GITHUB_SHA" ]]; then
             echo "::error::The tag $TAG is on $tagged, not on $GITHUB_SHA."
             exit 1
