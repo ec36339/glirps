@@ -200,7 +200,7 @@ const drum: SoundProgram = {
 
 A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It has the same version as the C++ library.
 
-The package of the latest development build is in the pre-release [`develop-build`](https://github.com/ec36339/glirps/releases/tag/develop-build).
+The package of the latest development build is in the latest pre-release on the [releases page](https://github.com/ec36339/glirps/releases), with a tag such as `dev-abc1234`.
 
 | Files | Content |
 | --- | --- |

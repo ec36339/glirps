@@ -186,7 +186,7 @@ Then open `out/build/debug/docs/html/index.html`.
 
 GLIRPS also runs in the browser, as WebAssembly with a TypeScript API. See [`extras/js`](extras/js/README.md), and the [API reference](https://ec36339.github.io/glirps/js/) of the `develop` branch.
 
-A [release](../../releases) covers both: the C++ library and the JavaScript package have the same version. Development builds of the JavaScript package are in the pre-release [`develop-build`](../../releases/tag/develop-build).
+A [release](../../releases) covers both: the C++ library and the JavaScript package have the same version. Development builds of the JavaScript package are in the latest [pre-release](../../releases).
 
 ## Documentation
 
