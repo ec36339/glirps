@@ -2,7 +2,7 @@
 # page needs, and a file with its SHA-256.
 #
 # SOURCE_DIR is `extras/js`, and BUILD_DIR its build folder. VERSION is the
-# version of the library. EMSCRIPTEN_DIR is the Emscripten that made the build.
+# version of the library, with the suffix of a development build if it has one. EMSCRIPTEN_DIR is the Emscripten that made the build.
 cmake_minimum_required(VERSION 3.25)
 
 foreach(variable IN ITEMS SOURCE_DIR BUILD_DIR VERSION EMSCRIPTEN_DIR EMSCRIPTEN_VERSION)
@@ -82,7 +82,9 @@ string(SUBSTRING "${readme}" 0 ${building} readme)
 if(commit MATCHES "^([0-9a-f]+)")
 	set(ref ${CMAKE_MATCH_1})
 else()
-	set(ref v${VERSION})
+	# The tag of the release, without the suffix of a development build.
+	string(REGEX REPLACE "[-+].*$" "" release_version "${VERSION}")
+	set(ref v${release_version})
 endif()
 string(REGEX REPLACE "lib/([a-z-]+)\\.ts" "\\1.d.ts" readme "${readme}")
 string(REPLACE "](../../" "](https://github.com/ec36339/glirps/blob/${ref}/" readme "${readme}")

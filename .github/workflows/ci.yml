@@ -268,10 +268,12 @@ jobs:
         working-directory: extras/js
         run: npm ci --ignore-scripts
 
-      # The browser is the one that comes with the runner image.
+      # The browser is the one that comes with the runner image. Every run
+      # makes the package of a development build, named for its commit, so
+      # that pull requests test the package that a push to `develop` publishes.
       - name: Configure
         working-directory: extras/js
-        run: cmake --preset wasm -DGLIRPS_JS_BROWSER_TEST=ON
+        run: cmake --preset wasm -DGLIRPS_JS_BROWSER_TEST=ON "-DGLIRPS_JS_VERSION_SUFFIX=-dev.${GITHUB_SHA::7}"
 
       # Checks the types and compiles the TypeScript too.
       - name: Build
@@ -298,6 +300,32 @@ jobs:
       - name: Test the release package in a headless browser
         working-directory: extras/js
         run: ctest --preset wasm -R '^package-browser$' --no-tests=error --verbose
+
+      - name: Check that the package names the commit
+        run: |
+          shopt -s nullglob
+          staged=(out/build/wasm/package/staging/glirps-js-*-dev."${GITHUB_SHA::7}")
+          if ((${#staged[@]} != 1)); then
+            echo "::error::Expected one package of a development build of ${GITHUB_SHA::7}."
+            exit 1
+          fi
+          built=$(jq -r .commit "${staged[0]}/build.json")
+          if [[ $built != "$GITHUB_SHA" ]]; then
+            echo "::error::The package says it was built from $built, not from $GITHUB_SHA."
+            exit 1
+          fi
+
+      # For `publish`, which runs only if the whole run passes.
+      - name: Keep the package for publishing
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: glirps-js-development-build
+          path: |
+            out/build/wasm/package/glirps-js-*.zip
+            out/build/wasm/package/glirps-js-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 1
 
       # Last, so that a failing check cannot keep a test from running. It needs
       # the build, which creates the Emscripten sysroot.
@@ -446,8 +474,9 @@ jobs:
           bash .github/scripts/check-commit-messages.sh "$BASE_SHA..HEAD" "$title" "$description"
 
   # The single check to mark as required in branch protection. Every other job
-  # but `deploy`, which follows it, belongs in `needs` and in the loop below. It
-  # runs in every run: GitHub treats a skipped required check as passed.
+  # but `deploy` and `publish`, which follow it, belongs in `needs` and in the
+  # loop below. It runs in every run: GitHub treats a skipped required check as
+  # passed.
   ci-result:
     name: CI Result
     if: always()
@@ -532,3 +561,105 @@ jobs:
         id: publish
         if: steps.head.outputs.current == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Publishes the JavaScript package of a push to `develop` that passed as the
+  # pre-release `develop-build`, which holds the latest development build only.
+  # The only job that may write contents. It checks out nothing and runs no code
+  # that the build downloads.
+  publish:
+    name: Publish the development build
+    needs: ci-result
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.ci-result.result == 'success'
+    runs-on: ubuntu-24.04
+    # One publication at a time, and a running one is not cut off, so that the
+    # check of the head and the upload of two runs cannot interleave.
+    concurrency:
+      group: development-build
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: develop-build
+    steps:
+      # The runs of two pushes may finish in either order. Only the newest commit
+      # publishes, so an older one cannot replace its package.
+      - name: Check that this commit is the head of develop
+        id: head
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)
+          if [[ $head == "$GITHUB_SHA" ]]; then
+            echo "current=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not published: develop has moved on to $head."
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.head.outputs.current == 'true'
+        with:
+          name: glirps-js-development-build
+          path: ${{ runner.temp }}/package
+
+      - name: Check the package
+        id: package
+        if: steps.head.outputs.current == 'true'
+        working-directory: ${{ runner.temp }}/package
+        run: |
+          shopt -s nullglob
+          zips=(glirps-js-*-dev."${GITHUB_SHA::7}".zip)
+          files=(*)
+          if ((${#zips[@]} != 1 || ${#files[@]} != 2)); then
+            echo "::error::Expected the package of ${GITHUB_SHA::7} and its checksum, not: ${files[*]}"
+            exit 1
+          fi
+          sha256sum --check "${zips[0]}.sha256"
+          echo "zip=${zips[0]}" >>"$GITHUB_OUTPUT"
+
+      # The new files are uploaded before the old ones are deleted, so the
+      # release always holds a package. GitHub may rename a file whose name it
+      # does not accept, which would break the checksum file, so the names are
+      # checked after the upload.
+      - name: Publish the pre-release
+        if: steps.head.outputs.current == 'true'
+        working-directory: ${{ runner.temp }}/package
+        env:
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          short=${GITHUB_SHA::7}
+          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: it is replaced by every merge."
+          title="GLIRPS development build"
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
+              -f sha="$GITHUB_SHA" -F force=true --silent
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --prerelease --latest=false --title "$title" --notes "$notes"
+          else
+            gh release create "$TAG" --verify-tag --prerelease --latest=false \
+              --title "$title" --notes "$notes"
+          fi
+
+          gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for name in "$ZIP" "$ZIP.sha256"; do
+            if ! grep -qxF "$name" <<<"$assets"; then
+              echo "::error::GitHub did not keep the name $name. It has: $assets"
+              exit 1
+            fi
+          done
+          while IFS= read -r name; do
+            if [[ -n $name && $name != "$ZIP" && $name != "$ZIP.sha256" ]]; then
+              gh release delete-asset "$TAG" "$name" --yes
+            fi
+          done <<<"$assets"
+
+          url=$(gh release view "$TAG" --json url --jq .url)
+          echo "Published $ZIP ($short): $url" >>"$GITHUB_STEP_SUMMARY"

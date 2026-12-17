@@ -24,7 +24,7 @@ runs_query='[.workflow_runs[] | select(.display_title | startswith("Text-only ru
 	| max_by(.run_number) | if . then "\(.id) \(.status)" else "" end'
 builds_query='.jobs[]
 	| select(.name != "Earlier build results" and .name != "Repository hygiene" and .name != "CI Result"
-		and .name != "Publish documentation")
+		and .name != "Publish documentation" and .name != "Publish the development build")
 	| "\(.conclusion) \(.name)"'
 
 for ((poll = 1; poll <= max_polls; poll++)); do
