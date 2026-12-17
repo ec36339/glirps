@@ -73,6 +73,15 @@ get_directory_property(glirps_js_version
 if(NOT glirps_js_version)
 	message(FATAL_ERROR "The version of the library was not found.")
 endif()
+# A development build adds a suffix to the version of its package, such as
+# `-dev.abc1234`. Releases have none. It has the form of a pre-release and build
+# metadata of Semantic Versioning.
+set(GLIRPS_JS_VERSION_SUFFIX "" CACHE STRING
+	"Appended to the version of the release package, such as -dev.abc1234")
+if(NOT GLIRPS_JS_VERSION_SUFFIX MATCHES "^(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$")
+	message(FATAL_ERROR "GLIRPS_JS_VERSION_SUFFIX is not of the form -dev.abc1234 or -dev+abc1234: ${GLIRPS_JS_VERSION_SUFFIX}")
+endif()
+set(glirps_js_package_version ${glirps_js_version}${GLIRPS_JS_VERSION_SUFFIX})
 
 # The page and the worklet script go here, and are what a web server serves.
 set(glirps_js_lib_dir ${CMAKE_CURRENT_BINARY_DIR}/lib)
@@ -157,7 +166,7 @@ add_custom_target(glirps_js_package ALL
 	COMMAND ${CMAKE_COMMAND}
 		-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
 		-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
-		-DVERSION=${glirps_js_version}
+		-DVERSION=${glirps_js_package_version}
 		-DEMSCRIPTEN_DIR=${EMSCRIPTEN_ROOT_PATH}
 		-DEMSCRIPTEN_VERSION=${EMSCRIPTEN_VERSION}
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/make-package.cmake
@@ -182,7 +191,7 @@ set_tests_properties(unit-output-stage-none PROPERTIES ENVIRONMENT GLIRPS_TEST_O
 set(glirps_js_package_test
 	-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
 	-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
-	-DVERSION=${glirps_js_version}
+	-DVERSION=${glirps_js_package_version}
 	-DNODE=${GLIRPS_JS_NODE}
 	-DTSC=${glirps_js_tsc})
 add_test(NAME package
