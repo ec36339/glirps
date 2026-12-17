@@ -617,49 +617,51 @@ jobs:
           sha256sum --check "${zips[0]}.sha256"
           echo "zip=${zips[0]}" >>"$GITHUB_OUTPUT"
 
-      # The new files are uploaded before the old ones are deleted, so the
-      # release always holds a package. GitHub may rename a file whose name it
-      # does not accept, which would break the checksum file, so the names are
-      # checked after the upload.
+      # Releases are immutable once published: their files cannot change, and
+      # their tag cannot move. So the old release and its tag are deleted, and
+      # the new one is made as a draft, which can take files, and published
+      # last. A draft that a failed run left behind is deleted too. GitHub may
+      # rename a file whose name it does not accept, which would break the
+      # checksum file, so the names are checked before publishing.
       - name: Publish the pre-release
         if: steps.head.outputs.current == 'true'
         working-directory: ${{ runner.temp }}/package
         env:
           ZIP: ${{ steps.package.outputs.zip }}
         run: |
-          short=${GITHUB_SHA::7}
-          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: it is replaced by every merge."
-          title="GLIRPS development build"
+          api=repos/$GITHUB_REPOSITORY
+          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: every merge replaces it."
 
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
-              -f sha="$GITHUB_SHA" -F force=true --silent
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
-          fi
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --prerelease --latest=false --title "$title" --notes "$notes"
-          else
-            gh release create "$TAG" --verify-tag --prerelease --latest=false \
-              --title "$title" --notes "$notes"
-          fi
-
-          gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
-
-          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-          for name in "$ZIP" "$ZIP.sha256"; do
-            if ! grep -qxF "$name" <<<"$assets"; then
-              echo "::error::GitHub did not keep the name $name. It has: $assets"
-              exit 1
-            fi
+          old=$(gh api "$api/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          for id in $old; do
+            gh api --method DELETE "$api/releases/$id" --silent
           done
-          while IFS= read -r name; do
-            if [[ -n $name && $name != "$ZIP" && $name != "$ZIP.sha256" ]]; then
-              gh release delete-asset "$TAG" "$name" --yes
-            fi
-          done <<<"$assets"
+          if gh api "$api/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            gh api --method DELETE "$api/git/refs/tags/$TAG" --silent
+          fi
 
-          url=$(gh release view "$TAG" --json url --jq .url)
-          echo "Published $ZIP ($short): $url" >>"$GITHUB_STEP_SUMMARY"
+          # As in `release.yml`: the draft gets its files, and the tag is
+          # created on the commit when it is published.
+          gh release create "$TAG" "$ZIP" "$ZIP.sha256" --draft --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "GLIRPS development build" --notes "$notes"
+          id=$(gh api "$api/releases?per_page=100" \
+            --jq "[.[] | select(.draft and .tag_name == \"$TAG\")] | if length == 1 then .[0].id else empty end")
+          if [[ -z $id ]]; then
+            echo "::error::Expected one draft of $TAG."
+            exit 1
+          fi
+
+          assets=$(gh api "$api/releases/$id/assets" --jq '.[].name')
+          if [[ $assets != "$ZIP"$'\n'"$ZIP.sha256" && $assets != "$ZIP.sha256"$'\n'"$ZIP" ]]; then
+            echo "::error::The draft should hold $ZIP and $ZIP.sha256, but holds: $assets"
+            exit 1
+          fi
+
+          url=$(gh api --method PATCH "$api/releases/$id" -F draft=false -F prerelease=true \
+            -f make_latest=false --jq .html_url)
+          tagged=$(gh api "$api/git/ref/tags/$TAG" --jq .object.sha)
+          if [[ $tagged != "$GITHUB_SHA" ]]; then
+            echo "::error::The tag $TAG is on $tagged, not on $GITHUB_SHA."
+            exit 1
+          fi
+          echo "Published $ZIP: $url" >>"$GITHUB_STEP_SUMMARY"
