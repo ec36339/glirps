@@ -29,6 +29,11 @@ namespace glirps::impl
 	class StateVariableFilter
 	{
 	public:
+		// State values smaller than this in magnitude become zero, so a
+		// decaying state never turns subnormal: WebAssembly has no
+		// flush-to-zero mode.
+		static constexpr float flush_threshold = 1e-20f;
+
 		// Constructs a filter advancing at `sample_rate_hz`.
 		explicit StateVariableFilter(std::uint32_t sample_rate_hz) noexcept
 			: sample_rate_hz_(sample_rate_hz)
@@ -97,6 +102,10 @@ namespace glirps::impl
 
 				state_ic1_ = integrator_reflection * bandpass - state_ic1_;
 				state_ic2_ = integrator_reflection * lowpass - state_ic2_;
+				if (std::fabs(state_ic1_) < flush_threshold)
+					state_ic1_ = 0.0f;
+				if (std::fabs(state_ic2_) < flush_threshold)
+					state_ic2_ = 0.0f;
 
 				low = lowpass;
 				band = bandpass;
