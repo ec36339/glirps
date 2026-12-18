@@ -308,7 +308,17 @@ export interface Controls {
 	readonly pitchGlideSeconds?: number;
 	/** Replaces the filter's cutoff, 20 to 20000 Hz, including a cutoff that `Filter.keyTracking` moves. */
 	readonly cutoffHz?: number;
-	/** Multiplies the program's `outputGain`, 0 to 4. */
+	/**
+	 * Multiplies the program's `outputGain`, 0 to 4.
+	 *
+	 * The product is quantized like the master volume of the reference chip,
+	 * to the program's `grit.bitDepths.gain`. By default that is 4 bits, 15
+	 * steps from 0 to 1, truncated, so a fade written with this control steps
+	 * audibly: 0.97 plays as 0.933, and 0.05 as 0. To fade smoothly, raise
+	 * `grit.bitDepths.gain`, set the grit scale to 0 with `Synth.setGritScale`,
+	 * or fade each voice instead, with `VoiceControls.gainMultiplier` or
+	 * `VoiceControls.sustainLevel`.
+	 */
 	readonly gainMultiplier?: number;
 	/** Replaces the filter's resonance, 0.5 to 20. */
 	readonly resonanceQ?: number;
