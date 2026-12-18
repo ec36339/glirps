@@ -1027,8 +1027,8 @@ describe('debugStats', () => {
 		const samples = await next(0.2, 0);
 		const stats = await synth.debugStats();
 		near(stats.peak, peak(samples), 1e-6);
-		assert.deepEqual({ ...stats, peak: 0 }, { peak: 0, nonFinite: 0, rejected: 0, late: 0 });
-		assert.deepEqual(await synth.debugStats(), { peak: 0, nonFinite: 0, rejected: 0, late: 0 });
+		assert.deepEqual({ ...stats, peak: 0 }, { peak: 0, nonFinite: 0, rejected: 0, late: 0, skipped: 0 });
+		assert.deepEqual(await synth.debugStats(), { peak: 0, nonFinite: 0, rejected: 0, late: 0, skipped: 0 });
 		await context.render(0.1);
 		assert.ok((await synth.debugStats()).peak > 0.1);
 		close();

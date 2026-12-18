@@ -17,6 +17,9 @@ import {
 /** The frames the engine renders at a time. */
 const subBlockFrames = 64;
 
+/** The frames of a render quantum when no output says how many. */
+const defaultQuantumFrames = 128;
+
 /** A command waiting for its time. */
 interface Scheduled {
 	/**
@@ -34,7 +37,7 @@ interface Scheduled {
 /** Counted in place, so that rendering does not allocate for it. */
 type Counts = { -readonly [Key in keyof Stats]: Stats[Key] };
 
-const noStats = (): Counts => ({ peak: 0, nonFinite: 0, rejected: 0, late: 0 });
+const noStats = (): Counts => ({ peak: 0, nonFinite: 0, rejected: 0, late: 0, skipped: 0 });
 
 class GlirpsProcessor extends AudioWorkletProcessor {
 	#engine: EngineModule | undefined;
@@ -53,9 +56,13 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	readonly #waitingStarts = new Set<number>();
 	/**
 	 * The context frame of the engine's first frame, which the engine counts
-	 * its frames and its global grid from, once it has rendered.
+	 * its frames and its global grid from, once it has rendered. It moves by
+	 * the frames that the context skips without the engine rendering them, so
+	 * that engine frame `n` is always context frame `#origin + n`.
 	 */
 	#origin: number | undefined;
+	/** The frames the engine has rendered. */
+	#rendered = 0;
 	/** Disposed programs that a waiting start still needs. */
 	readonly #disposing = new Set<number>();
 	#stats = noStats();
@@ -71,22 +78,33 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
 		if (this.#closed) return false;
 		const engine = this.#engine;
-		const first = outputs[0]?.[0];
-		if (!engine || !first) return true;
+		if (!engine) return true;
 		const buses = this.#buses;
+		// A browser may give an output no channels, for example while it is
+		// not connected. The engine renders all the same, so that it keeps time
+		// and the other outputs are heard.
+		let length = defaultQuantumFrames;
+		for (const channels of outputs) {
+			const lead = channels[0];
+			if (lead) {
+				length = lead.length;
+				break;
+			}
+		}
 		try {
 			// A render quantum need not be a whole number of sub-blocks, so
 			// what is left of one is kept for the next call.
 			let written = 0;
-			while (written < first.length) {
+			while (written < length) {
 				if (this.#blockOffset === subBlockFrames) {
 					// The sub-block rendered now is heard from here on.
 					const boundary = currentFrame + written;
-					this.#origin ??= boundary;
+					if (this.#origin === undefined) this.#origin = boundary;
+					else this.#keepTime(boundary);
 					this.#runQueue(engine, boundary);
 					this.#renderSubBlock(engine);
 				}
-				const count = Math.min(first.length - written, subBlockFrames - this.#blockOffset);
+				const count = Math.min(length - written, subBlockFrames - this.#blockOffset);
 				// Each output is one bus, and holds the same signal in every channel.
 				for (let bus = 0; bus < buses; ++bus) {
 					const channels = outputs[bus];
@@ -113,12 +131,34 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		// The heap views are read anew, as memory growth replaces them.
 		this.#block.set(engine.HEAPF32.subarray(start, start + subBlockFrames * this.#buses));
 		this.#blockOffset = 0;
+		this.#rendered += subBlockFrames;
 		for (const sample of this.#block) {
 			if (Number.isFinite(sample)) this.#stats.peak = Math.max(this.#stats.peak, Math.abs(sample));
 			else ++this.#stats.nonFinite;
 		}
 		for (let token = engine._gjs_take_ended(); token !== 0; token = engine._gjs_take_ended()) {
 			this.#end(token, 'completed');
+		}
+	}
+
+	/**
+	 * Keeps the engine's frames on the context's, when the sub-block at
+	 * context frame `boundary` is next. A browser may advance its frames
+	 * without calling `process`, for example around a dropout, or call it
+	 * twice for the same frames. The engine has not rendered those frames, or
+	 * has rendered them twice, so without this, starts, which carry an engine
+	 * time, would part from the calls that the worklet makes when they are
+	 * due, for the life of the synth.
+	 */
+	#keepTime(boundary: number): void {
+		const origin = this.#origin as number;
+		const drift = boundary - origin - this.#rendered;
+		if (drift === 0) return;
+		this.#stats.skipped += drift;
+		this.#origin = origin + drift;
+		// A known run frame is the origin plus an engine frame, so it moves too.
+		for (const entry of this.#queue) {
+			if (entry.run !== undefined) entry.run += drift;
 		}
 	}
 
