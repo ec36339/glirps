@@ -49,7 +49,7 @@ const cases: readonly Case[] = [
 		sounds: [{ program: pulse, seed: 0 }],
 		seconds: 0.6,
 		sha256: {
-			none: '876fb00671805b5d262b866b4010907bfc69eaa088e6005c370fd2923f889d8d',
+			none: '8ef7f20614cea5f9e21a39be59afa26c7585cfbb82a3eef22aef81704ef93975',
 			c64: '866d8e602b3c8121a186146f9d8d5ff6807d39c21e29eb87fae0b3885eb23ae7',
 		},
 	},
@@ -67,7 +67,7 @@ const cases: readonly Case[] = [
 		sounds: [{ program: noise, seed: 7 }],
 		seconds: 0.5,
 		sha256: {
-			none: '18a33f452c174f7b4d0ad94e4164a7f7c70c7d500c3dac99efb0066db959b53f',
+			none: '79c77854abe86cb3780b39739c2cda50d64cc1221d247b97ff357d72e1bbb83e',
 			c64: '36a341f7977c9708be2c8ca80e44724f258eb6f51b708eaa71171b3d2a4a1295',
 		},
 	},
@@ -76,7 +76,7 @@ const cases: readonly Case[] = [
 		sounds: [{ program: gritty, seed: 3 }],
 		seconds: 0.9,
 		sha256: {
-			none: 'a38b90f62efdf428b7c9aa9b14f62a4c642203f7b7779d9cabbe5a276a56d604',
+			none: 'b6dd980c71b584db40a98146085d39909d0b929a53a907f773cf482ba41b8141',
 			c64: 'd597745f8ace79896be69cd4cf323ad598520c6935066a5269fa02e0b7de67f5',
 		},
 	},
@@ -90,7 +90,7 @@ const cases: readonly Case[] = [
 		],
 		seconds: 1,
 		sha256: {
-			none: 'c79d70c1dce3f28b161f76c682868e1c330f0bff584020b859ccb35974e99771',
+			none: '06abe83b61652d29b1799a9db9cda00b902d6ce3bcb9559d9fe8ab27d83c5830',
 			c64: '0111e79de38b78e860ef14826175d9dfd7e117950c13fbad9826673d3f06dd29',
 		},
 	},

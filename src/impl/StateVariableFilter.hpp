@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FlushToZero.hpp"
 #include "glirps/FilterMode.hpp"
 
 #include <cmath>
@@ -95,8 +96,8 @@ namespace glirps::impl
 				const float bandpass = coefficient_a1_ * state_ic1_ + coefficient_a2_ * drive;
 				const float lowpass = state_ic2_ + coefficient_a2_ * state_ic1_ + coefficient_a3_ * drive;
 
-				state_ic1_ = integrator_reflection * bandpass - state_ic1_;
-				state_ic2_ = integrator_reflection * lowpass - state_ic2_;
+				state_ic1_ = flushToZero(integrator_reflection * bandpass - state_ic1_);
+				state_ic2_ = flushToZero(integrator_reflection * lowpass - state_ic2_);
 
 				low = lowpass;
 				band = bandpass;
