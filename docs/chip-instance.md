@@ -235,6 +235,12 @@ These fields of the whole instance can be driven this way:
 - **`filter_modes`** overrides the shared filter's authored responses. All four false passes the filtered voices through unfiltered, as for authored modes.
 - **`gain_multiplier`** scales the shared output gain, letting a held cue follow a continuous gameplay quantity such as engine throttle. A flagged 1 leaves the level unchanged, 0 silences the instance without releasing its gate. The product is clamped to the block's gain range, which extends above 1.
 
+  The product then passes through the [grit stage](parameter-blocks.md#the-grit-lattice) like an authored output gain, quantized to `GritProfile::bit_depths.gain`. Those bits model the 4-bit master volume register of the reference chip, and a volume fade on the chip steps the same way, so a fade written with `gain_multiplier` steps audibly although the control looks continuous. With the default profile, 4 bits truncated, the gain moves in 15 steps of 1/15 from 0 to 1: 0.97 plays as 0.933, and 0.05 as 0. For a smooth fade:
+
+  - raise `GritProfile::bit_depths.gain`;
+  - lower the grit scale with `synthSetGritScale`, to 0 for no quantization at all; or
+  - fade each voice instead, with its `gain_multiplier`, which quantizes to the 8 bits of the chip's envelope, 255 steps, or with its `envelope.sustain_level`, which the envelope follows without steps.
+
 An override replaces the authored value, or the current value of its table. The table keeps running underneath, so a reset returns to wherever the table has got to.
 
 The `cutoff_hz` override applies after key tracking, so it also replaces a tracked cutoff. A flagged zero is a genuine override that clamps to the 1 Hz floor, not a signal to restore the authored value.
