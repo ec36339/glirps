@@ -180,3 +180,33 @@ TEST(StateVariableFilterTests, Modes_AllFalse_PassesInputUnfiltered)
 	for (const float frequency : {cutoff_hz * 0.25f, cutoff_hz, cutoff_hz * 4.0f})
 		EXPECT_NEAR(magnitudeDb(filter, frequency), 0.0, 0.1);
 }
+
+// A decaying state must reach exactly zero without passing through the
+// subnormal range, which WebAssembly computes slowly. The test runs the filter
+// directly, so no flush-to-zero mode of the processor hides the problem.
+TEST(StateVariableFilterTests, Silence_AfterSignal_NeverSubnormalAndEndsAtZero)
+{
+	for (const float saturation : {0.0f, 0.5f})
+	{
+		// ARRANGE
+		glirps::impl::StateVariableFilter filter(test_sample_rate_hz_variable_filter);
+		const glirps::FilterModeSet modes{.lowpass = true, .bandpass = true, .highpass = true, .notch = true};
+		filter.setParameters(1000.0f, 0.7f, modes, saturation);
+		for (std::uint32_t i = 0; i < 1000; ++i)
+			filter.process(std::sin(0.3f * static_cast<float>(i)));
+
+		// ACT
+		std::uint32_t subnormal_count = 0;
+		float last_output = 1.0f;
+		for (std::uint32_t i = 0; i < 20000; ++i)
+		{
+			last_output = filter.process(0.0f);
+			if (std::fpclassify(last_output) == FP_SUBNORMAL)
+				++subnormal_count;
+		}
+
+		// ASSERT
+		EXPECT_EQ(subnormal_count, 0u) << "saturation " << saturation;
+		EXPECT_EQ(last_output, 0.0f) << "saturation " << saturation;
+	}
+}

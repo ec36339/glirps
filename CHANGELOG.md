@@ -61,6 +61,7 @@ While a version is in development, its changes collect under [Unreleased]. The p
 ### Fixes
 
 - **Strict warnings** ([#66](https://github.com/ec36339/glirps/issues/66)): the public headers, and the library sources that `FetchContent` builds with the flags of the consumer, compile without warnings under `-Wall -Wextra`, so a consumer can build with `-Werror`. Before, `glirps_handles.hpp` warned about unused parameters in release builds, and the sources about missing designated initializers.
+- **Performance of glirps-js** ([#129](https://github.com/ec36339/glirps/issues/129)): fixes a major performance issue. A sound that runs through the filter, as every sound does by default, used about eight times its normal CPU for as long as it stayed silent but alive, such as a held note after its envelope had decayed. The filter states decayed into denormal numbers, which WebAssembly cannot flush to zero; they are now set to zero below 1e-20. The output with the `c64` stage does not change, and with `'none'` by less than 1e-20.
 
 ## [0.2.1] - 2026-12-08
 

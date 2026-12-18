@@ -99,6 +99,7 @@ target_sources(glirps
 		src/impl/DenormalGuard.hpp
 		src/impl/Envelope.hpp
 		src/impl/ExternalVoiceControl.hpp
+		src/impl/FlushToZero.hpp
 		src/impl/GritStage.hpp
 		src/impl/LfoEvaluation.hpp
 		src/impl/LfsrNoise.hpp

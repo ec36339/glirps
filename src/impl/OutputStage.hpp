@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Allocator.hpp"
+#include "FlushToZero.hpp"
 #include "glirps/parameters.hpp"
 
 #include <cmath>
@@ -32,9 +33,6 @@ namespace glirps::impl
 		static constexpr double low_pass_hz = 16000.0;
 		// The highest output rate at which the low-pass is skipped.
 		static constexpr std::uint32_t max_rate_without_low_pass_hz = 32000;
-		// State values smaller than this in magnitude become zero, so a decaying
-		// state never turns subnormal: WebAssembly has no flush-to-zero mode.
-		static constexpr float flush_threshold = 1e-20f;
 
 		// Reserves the state of one channel, so the default mixer never needs
 		// an allocation. Throws `std::bad_alloc`.
@@ -142,20 +140,15 @@ namespace glirps::impl
 			float low_pass_output = 0.0f;
 		};
 
-		// Returns `value`, or zero when it is below the flush threshold.
-		[[nodiscard]] static float flush(float value) noexcept
-		{
-			return std::fabs(value) < flush_threshold ? 0.0f : value;
-		}
-
 		[[nodiscard]] float processSample(ChannelState& channel, float input) const noexcept
 		{
-			const float high = flush(high_pass_ * ((input - channel.high_pass_input) + channel.high_pass_output));
+			const float high = flushToZero(high_pass_ * ((input - channel.high_pass_input) + channel.high_pass_output));
 			channel.high_pass_input = input;
 			channel.high_pass_output = high;
 			if (!low_pass_enabled_)
 				return high;
-			const float low = flush(channel.low_pass_output + ((1.0f - low_pass_) * (high - channel.low_pass_output)));
+			const float low
+				= flushToZero(channel.low_pass_output + ((1.0f - low_pass_) * (high - channel.low_pass_output)));
 			channel.low_pass_output = low;
 			return low;
 		}
