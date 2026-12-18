@@ -168,9 +168,11 @@ export class FakeContext {
 	/**
 	 * Renders at least `seconds` of the newest synth, and returns the samples of
 	 * each of its outputs, one array per bus. An output with more channels than
-	 * one has the same samples in every channel, which is checked.
+	 * one has the same samples in every channel, which is checked. The outputs
+	 * in `withoutChannels` get no channels, as a browser may give an output
+	 * that is not connected; their samples stay 0.
 	 */
-	async renderBuses(seconds: number): Promise<Float32Array[]> {
+	async renderBuses(seconds: number, withoutChannels: readonly number[] = []): Promise<Float32Array[]> {
 		const node = this.nodes.at(-1);
 		if (!node) throw new Error('there is no synth');
 		globals['sampleRate'] = this.sampleRate;
@@ -186,7 +188,8 @@ export class FakeContext {
 			const range = (samples: Float32Array) =>
 				samples.subarray(i * this.quantumFrames, (i + 1) * this.quantumFrames);
 			globals['currentFrame'] = this.frame;
-			node.processor.process([], buses.map((bus, b) => [range(bus), ...(extra[b] ?? []).map(range)]));
+			node.processor.process([], buses.map((bus, b) =>
+				withoutChannels.includes(b) ? [] : [range(bus), ...(extra[b] ?? []).map(range)]));
 			this.frame += this.quantumFrames;
 			globals['currentFrame'] = this.frame;
 			// Ends of sounds reach the page between render quanta.

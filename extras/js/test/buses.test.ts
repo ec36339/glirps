@@ -23,6 +23,10 @@ const nodeOf = (context: FakeContext) => context.nodes.at(-1) as NonNullable<(ty
 
 const isSilent = (samples: Float32Array) => samples.every((sample) => sample === 0);
 
+/** The first sample at which two outputs differ, or -1. */
+const firstDifference = (a: Float32Array, b: Float32Array) =>
+	a.length === b.length ? a.findIndex((sample, i) => sample !== b[i]) : Math.min(a.length, b.length);
+
 /** Renders sounds on the buses of a new synth and returns each bus. */
 async function renderOn(buses: number, starts: readonly { program: SoundProgram; bus?: number; seed?: number;
 	at?: number }[], seconds = 0.5, create: CreateOptions = {}): Promise<Float32Array[]> {
@@ -155,6 +159,41 @@ describe('routing', () => {
 		assert.equal(firstSound(output[0] as Float32Array), expected);
 		assert.equal(firstSound(output[2] as Float32Array), expected);
 		assert.ok(isSilent(output[1] as Float32Array));
+	});
+
+	test('a bus is heard when output 0 has no channels', async () => {
+		// A browser may give an output that is not connected no channels (#133).
+		const heard = [];
+		for (const withoutChannels of [[], [0]]) {
+			const { context, synth, warnings } = await createSynth(undefined, { buses: 2, ...exact });
+			synth.start(await synth.loadProgram(tone), { bus: 1 });
+			const samples = await context.renderBuses(0.3, withoutChannels);
+			assert.deepEqual(warnings, []);
+			synth.close();
+			heard.push(samples[1] as Float32Array);
+		}
+		assert.ok(peak(heard[0] as Float32Array) > 0.1);
+		assert.equal(firstDifference(heard[1] as Float32Array, heard[0] as Float32Array), -1);
+	});
+
+	test('quanta without channels on output 0 do not move later sounds', async () => {
+		const heard = [];
+		for (const withoutChannels of [[], [0]]) {
+			const { context, synth, warnings } = await createSynth(undefined, exact);
+			const program = await synth.loadProgram(held({ waveform: 'pulse', pulseWidth: 0.5 }));
+			await context.render(0.1);
+			await context.renderBuses(0.05, withoutChannels);
+			const at = context.currentTime + 0.05;
+			const sound = synth.start(program, { at });
+			sound.setGate(false, { at: at + 0.1 });
+			heard.push(await context.render(0.3));
+			assert.deepEqual(warnings, []);
+			assert.equal(sound.result?.reason, 'completed');
+			assert.equal((await synth.debugStats()).skipped, 0);
+			synth.close();
+		}
+		assert.ok(peak(heard[0] as Float32Array) > 0.1);
+		assert.equal(firstDifference(heard[1] as Float32Array, heard[0] as Float32Array), -1);
 	});
 
 	test('does not depend on the size of the render quantum', async () => {

@@ -17,6 +17,9 @@ import {
 /** The frames the engine renders at a time. */
 const subBlockFrames = 64;
 
+/** The frames of a render quantum when no output says how many. */
+const defaultQuantumFrames = 128;
+
 /** A command waiting for its time. */
 interface Scheduled {
 	/**
@@ -75,14 +78,24 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
 		if (this.#closed) return false;
 		const engine = this.#engine;
-		const first = outputs[0]?.[0];
-		if (!engine || !first) return true;
+		if (!engine) return true;
 		const buses = this.#buses;
+		// A browser may give an output no channels, for example while it is
+		// not connected. The engine renders all the same, so that it keeps time
+		// and the other outputs are heard.
+		let length = defaultQuantumFrames;
+		for (const channels of outputs) {
+			const lead = channels[0];
+			if (lead) {
+				length = lead.length;
+				break;
+			}
+		}
 		try {
 			// A render quantum need not be a whole number of sub-blocks, so
 			// what is left of one is kept for the next call.
 			let written = 0;
-			while (written < first.length) {
+			while (written < length) {
 				if (this.#blockOffset === subBlockFrames) {
 					// The sub-block rendered now is heard from here on.
 					const boundary = currentFrame + written;
@@ -91,7 +104,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 					this.#runQueue(engine, boundary);
 					this.#renderSubBlock(engine);
 				}
-				const count = Math.min(first.length - written, subBlockFrames - this.#blockOffset);
+				const count = Math.min(length - written, subBlockFrames - this.#blockOffset);
 				// Each output is one bus, and holds the same signal in every channel.
 				for (let bus = 0; bus < buses; ++bus) {
 					const channels = outputs[bus];
