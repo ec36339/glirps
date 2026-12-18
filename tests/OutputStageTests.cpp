@@ -132,5 +132,5 @@ TEST(OutputStageTests, Process_LongSilenceAfterImpulse_FlushesToExactZero)
 
 	EXPECT_EQ(samples.back(), 0.0f);
 	for (const float sample : samples)
-		EXPECT_TRUE(sample == 0.0f || std::fabs(sample) >= OutputStage::flush_threshold);
+		EXPECT_TRUE(sample == 0.0f || std::fabs(sample) >= glirps::impl::flush_threshold);
 }

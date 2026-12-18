@@ -3,8 +3,6 @@
 // of them is a change of the sound: do not update them for a feature. Each case
 // renders in both output stages. The stage came later: the hashes of 'none' are
 // the ones from before it, and those of 'c64' were recorded when it was added.
-// Four of the 'none' hashes were re-recorded when the filter started to flush
-// tiny states (#129): they differ from the old ones by less than 1e-20.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

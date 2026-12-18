@@ -61,7 +61,7 @@ While a version is in development, its changes collect under [Unreleased]. The p
 ### Fixes
 
 - **Strict warnings** ([#66](https://github.com/ec36339/glirps/issues/66)): the public headers, and the library sources that `FetchContent` builds with the flags of the consumer, compile without warnings under `-Wall -Wextra`, so a consumer can build with `-Werror`. Before, `glirps_handles.hpp` warned about unused parameters in release builds, and the sources about missing designated initializers.
-- **Filter on subnormal numbers in WebAssembly** ([#129](https://github.com/ec36339/glirps/issues/129)): the states of the state variable filter are set to zero when their magnitude falls below 1e-20, as those of the output stage already are. In WebAssembly, which has no flush-to-zero mode, they decayed into subnormal numbers after a held sound fell silent, and a sound with its filter on cost up to 0.4 of the CPU for as long as it lived. The output with the `c64` output stage does not change. The output with `'none'` differs by less than 1e-20, so four of the `'none'` golden hashes of glirps-js are re-recorded. Native builds are not affected.
+- **Performance of glirps-js** ([#129](https://github.com/ec36339/glirps/issues/129)): fixes a major performance issue. A sound that runs through the filter, as every sound does by default, used about eight times its normal CPU for as long as it stayed silent but alive, such as a held note after its envelope had decayed. The filter states decayed into denormal numbers, which WebAssembly cannot flush to zero; they are now set to zero below 1e-20. The output with the `c64` stage does not change, and with `'none'` by less than 1e-20.
 
 ## [0.2.1] - 2026-12-08
 
