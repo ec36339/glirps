@@ -24,6 +24,17 @@ namespace glirps_js
 			return ceilDiv(frame, sub_block_frames) * sub_block_frames;
 		}
 
+		// The send gain after `mix` changes `gain`: a reset, which wins over a
+		// flag, returns it to the default.
+		float mixedSendGain(float gain, const MixControls& mix)
+		{
+			if ((mix.reset_flags & MixControlFlag::send_gain) != 0)
+				return default_send_gain;
+			if ((mix.flags & MixControlFlag::send_gain) != 0)
+				return mix.send_gain;
+			return gain;
+		}
+
 		// Slots run out only until the next render frees the released ones.
 		bool isTemporary(glirps::StartError error)
 		{
@@ -152,12 +163,14 @@ namespace glirps_js
 	int Engine::start(std::uint32_t program_id,
 		std::uint64_t seed,
 		std::uint32_t bus,
+		std::uint32_t send_bus,
 		std::uint64_t at,
 		bool immediate,
-		const glirps::ControlParams& controls)
+		const glirps::ControlParams& controls,
+		const MixControls& mix)
 	{
 		if (program_id >= max_programs || !programs_.at(program_id).used || programs_.at(program_id).disposed
-			|| bus >= bus_mixer_.busCount())
+			|| bus >= bus_mixer_.busCount() || (send_bus != no_send_bus && send_bus >= bus_mixer_.busCount()))
 			return result_invalid;
 		for (Sound& sound : sounds_)
 		{
@@ -168,6 +181,9 @@ namespace glirps_js
 			sound.token = next_token_;
 			sound.program = program_id;
 			sound.bus = bus;
+			// A send to the sound's own bus is no send.
+			sound.send_bus = send_bus == bus ? no_send_bus : send_bus;
+			sound.send_gain = mixedSendGain(default_send_gain, mix);
 			sound.seed = seed;
 			sound.at = at;
 			sound.immediate = immediate;
@@ -231,11 +247,19 @@ namespace glirps_js
 		return true;
 	}
 
-	bool Engine::updateControls(int token, const glirps::ControlParams& controls)
+	bool Engine::updateControls(int token, const glirps::ControlParams& controls, const MixControls& mix)
 	{
 		Sound* sound = findPlaying(token);
 		if (sound == nullptr)
 			return false;
+		// Kept in the sound until its next base tick, or until its start, which
+		// takes it as it is.
+		const float send_gain = mixedSendGain(sound->send_gain, mix);
+		if (send_gain != sound->send_gain)
+		{
+			sound->send_gain = send_gain;
+			sound->send_gain_changed = sound->started;
+		}
 		if (sound->started)
 		{
 			glirps::synthUpdateControlParams(synth_, sound->instance, controls);
@@ -327,7 +351,7 @@ namespace glirps_js
 		sound.multiplier = glirps::synthGetBlocksPerBaseTick(synth_, sound.instance);
 		sound.grid = grid;
 		sound.short_first_tick = short_first_tick;
-		bus_mixer_.assign(started.instance.getSlot(), sound.bus);
+		bus_mixer_.assign(started.instance.getSlot(), sound.bus, sound.send_bus, sound.send_gain);
 		sound.started = true;
 		if (!sound.gate_on)
 			glirps::synthSetGate(synth_, sound.instance, false);
@@ -444,6 +468,13 @@ namespace glirps_js
 		{
 			finish(sound, SoundState::ended);
 			return;
+		}
+		if (sound.send_gain_changed)
+		{
+			// Before the first base tick nothing has been heard, so there is
+			// nothing to fade from.
+			bus_mixer_.setSendGain(sound.instance.getSlot(), sound.send_gain, sound.ticking);
+			sound.send_gain_changed = false;
 		}
 		sound.block_count = glirps::synthEvaluateTick(synth_,
 			sound.instance,

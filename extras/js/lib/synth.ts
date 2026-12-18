@@ -6,6 +6,8 @@ import { defaults, limits, type LimitName, type ValueRange } from './limits.js';
 import { filterModes, waveforms, type FilterMode, type SoundProgram, type Waveform } from './program.js';
 import {
 	controlFlags,
+	mixControlFlags,
+	noSendBus,
 	startPhaseFlag,
 	tableStartSubticksFlag,
 	engineFull,
@@ -22,6 +24,8 @@ const defaultBuses = 1;
 const defaultControlAlignment: ControlAlignment = 'baseTick';
 const defaultOutputStage: OutputStage = 'c64';
 const initialOutputGain = 0.5;
+/** The `Controls.sendGain` of a sound that names none, and that a reset restores. */
+const defaultSendGain = 1;
 
 /**
  * Why a synth could not be created.
@@ -158,6 +162,15 @@ export interface StartOptions extends ScheduleOptions {
 	 * sounds of a bus are summed. It cannot change while the sound plays. Default 0.
 	 */
 	readonly bus?: number;
+	/**
+	 * A second bus the sound is also heard on, an integer from 0 to
+	 * `busCount - 1`: its level there is `Controls.sendGain` times its level on
+	 * `bus`, for example for a dry/wet split, a parallel effect bus, or a sound
+	 * panned to two places. It cannot change while the sound plays. A `sendBus`
+	 * equal to `bus` is the same as none: the sound is heard on `bus` only, at
+	 * its own level. Default: none.
+	 */
+	readonly sendBus?: number;
 	/** Live controls that apply from the start. */
 	readonly controls?: Controls;
 	/**
@@ -320,6 +333,13 @@ export interface Controls {
 	 * `VoiceControls.sustainLevel`.
 	 */
 	readonly gainMultiplier?: number;
+	/**
+	 * The sound's level on its `StartOptions.sendBus`, as a fraction of its
+	 * level on its `bus`, 0 to 1. A change fades over one block of 64 samples.
+	 * A reset returns it to 1, the default. It does nothing for a sound
+	 * without a send bus.
+	 */
+	readonly sendGain?: number;
 	/** Replaces the filter's resonance, 0.5 to 20. */
 	readonly resonanceQ?: number;
 	/**
@@ -542,7 +562,8 @@ const controlLimits = {
 	resonanceQ: 'resonanceQ',
 	pitchGlideSeconds: 'pitchGlideSeconds',
 } as const satisfies Partial<Record<keyof Controls, LimitName>>;
-const controlNames = [...Object.keys(controlLimits), 'filterModes', 'voices'] as readonly (keyof Controls)[];
+const controlNames =
+	[...Object.keys(controlLimits), 'filterModes', 'sendGain', 'voices'] as readonly (keyof Controls)[];
 const voiceControlLimits = {
 	pitchCents: 'pitchCentsControl',
 	pulseWidth: 'pulseWidthOffset',
@@ -563,7 +584,8 @@ const maxVoices = limits.voices.max;
 function noControls(changes: Partial<CheckedControls> = {}): CheckedControls {
 	return {
 		flags: 0, resetFlags: 0, pitchCents: 0, cutoffHz: 0, gainMultiplier: 1,
-		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, pitchGlideSeconds: 0, voices: [], tableStartSubticks: 0, ...changes,
+		resonanceQ: defaults.filter.resonanceQ, filterModes: 0, pitchGlideSeconds: 0, voices: [], tableStartSubticks: 0,
+		mixFlags: 0, mixResetFlags: 0, sendGain: defaultSendGain, ...changes,
 	};
 }
 
@@ -578,7 +600,9 @@ function noVoiceControls(changes: Partial<CheckedVoiceControls> = {}): CheckedVo
 
 /** Whether the call applies or resets any control, named by its flags field. */
 function changesControls(controls: CheckedControls, field: 'flags' | 'resetFlags'): boolean {
-	return controls[field] !== 0 || controls.voices.some((voice) => voice !== undefined && voice[field] !== 0);
+	const mixField = field === 'flags' ? 'mixFlags' : 'mixResetFlags';
+	return controls[field] !== 0 || controls[mixField] !== 0
+		|| controls.voices.some((voice) => voice !== undefined && voice[field] !== 0);
 }
 
 function readControls(controls: Controls, name: string): CheckedControls {
@@ -598,8 +622,14 @@ function readControls(controls: Controls, name: string): CheckedControls {
 		filterModeBits = readFilterModes(controls.filterModes, `${name}.filterModes`);
 		flags |= controlFlags.filterModes;
 	}
+	let mixFlags = 0;
+	let sendGain = defaultSendGain;
+	if (controls.sendGain !== undefined) {
+		sendGain = checkNumber(controls.sendGain, `${name}.sendGain`, 'sendGain');
+		mixFlags |= mixControlFlags.sendGain;
+	}
 	const voices = controls.voices === undefined ? [] : readVoices(controls.voices, `${name}.voices`);
-	return noControls({ flags, ...values, filterModes: filterModeBits, voices });
+	return noControls({ flags, ...values, filterModes: filterModeBits, voices, mixFlags, sendGain });
 }
 
 /** One bit for each of `filterModes`, as the engine reads them. */
@@ -703,18 +733,20 @@ function withStartControls(controls: CheckedControls, tableStartSubticks: unknow
 function readControlNames(names: readonly (keyof Controls)[] = controlNames): CheckedControls {
 	if (!Array.isArray(names)) throw new TypeError('names must be an array');
 	let resetFlags = 0;
+	let mixResetFlags = 0;
 	let allVoices = false;
 	for (const name of names as readonly unknown[]) {
 		if (!(controlNames as readonly unknown[]).includes(name)) {
 			throw new TypeError(`names must hold only ${controlNames.join(', ')}`);
 		}
 		if (name === 'voices') allVoices = true;
+		else if (name === 'sendGain') mixResetFlags |= mixControlFlags.sendGain;
 		else resetFlags |= controlFlags[name as keyof typeof controlFlags];
 	}
 	const voices = allVoices
 		? Array.from({ length: maxVoices }, () => noVoiceControls({ resetFlags: allVoiceControlFlags }))
 		: [];
-	return noControls({ resetFlags, voices });
+	return noControls({ resetFlags, voices, mixResetFlags });
 }
 
 /** The controls that reset the named controls of one voice, or all of them. */
@@ -958,11 +990,12 @@ export class Synth {
 		}
 		if (program.disposed) throw new TypeError('the program is disposed');
 		checkOptions(options, 'options',
-			['seed', 'bus', 'controls', 'at', 'immediate', 'tableStartSubticks', 'startPhases']);
+			['seed', 'bus', 'sendBus', 'controls', 'at', 'immediate', 'tableStartSubticks', 'startPhases']);
 		const { seed = 0, bus = 0, controls = {}, immediate = false } = options;
 		if (typeof immediate !== 'boolean') throw new TypeError('options.immediate must be a boolean');
 		const { seedLow, seedHigh } = splitSeed(seed);
 		this.#checkBus(bus, 'options.bus');
+		const sendBus = options.sendBus === undefined ? noSendBus : this.#checkBus(options.sendBus, 'options.sendBus');
 		const values = withStartControls(readControls(controls, 'options.controls'), options.tableStartSubticks,
 			options.startPhases);
 		const when = checkTime(options.at);
@@ -970,7 +1003,7 @@ export class Synth {
 		const id = this.#nextSound++;
 		const sound = new Sound(id, program.held, (message) => this.#send(message));
 		this.#sounds.set(id, sound);
-		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, bus, immediate,
+		this.#send({ type: 'start', sound: id, program: program.id, seedLow, seedHigh, bus, sendBus, immediate,
 			controls: encodeControls(values), ...when });
 		return sound;
 	}

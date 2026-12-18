@@ -43,8 +43,8 @@ namespace glirps_js
 	inline constexpr std::uint32_t program_value_size = 2;
 
 	// The live controls of a sound arrive as a flat array of numbers too, the
-	// image of a `glirps::ControlParams`. Values the flags do not name are
-	// ignored.
+	// image of a `glirps::ControlParams` followed by that of a `MixControls`.
+	// Values the flags do not name are ignored.
 	//
 	// Shared part: flags, reset flags (`glirps::ControlFlag` bits), pitch in
 	// cents, cutoff, gain multiplier, resonance, filter mode bits (as in the
@@ -56,8 +56,10 @@ namespace glirps_js
 	// seconds, decay seconds, sustain level, release seconds, ring modulation,
 	// hard sync, restart phase on gate, start phase, pitch glide seconds.
 	inline constexpr std::uint32_t controls_voice_size = 17;
-	// Then the table start in subticks, which only a start reads.
-	inline constexpr std::uint32_t controls_tail_size = 1;
+	// Then the table start in subticks, which only a start reads. Then the
+	// controls of the bus mixer, the image of a `MixControls`, which the core
+	// never sees: flags, reset flags (`MixControlFlag` bits), send gain.
+	inline constexpr std::uint32_t controls_tail_size = 4;
 	inline constexpr std::size_t controls_size = controls_shared_size
 		+ std::size_t{glirps::max_voices_per_instance} * controls_voice_size + controls_tail_size;
 

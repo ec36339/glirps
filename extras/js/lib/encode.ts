@@ -90,6 +90,10 @@ export interface CheckedControls {
 	readonly voices: readonly (CheckedVoiceControls | undefined)[];
 	/** Read only when the sound starts. */
 	readonly tableStartSubticks: number;
+	/** The flags of the controls that the engine's bus mixer reads. */
+	readonly mixFlags: number;
+	readonly mixResetFlags: number;
+	readonly sendGain: number;
 }
 
 /** The number of voices that the controls address, as in `Layout.hpp`. */
@@ -109,5 +113,6 @@ export function encodeControls(controls: CheckedControls): Float64Array {
 				Number(voice.ringMod), Number(voice.hardSync), Number(voice.restartPhaseOnGate), voice.startPhase,
 				voice.pitchGlideSeconds]),
 		controls.tableStartSubticks,
+		controls.mixFlags, controls.mixResetFlags, controls.sendGain,
 	]);
 }

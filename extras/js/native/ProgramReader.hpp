@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BusMixer.hpp"
 #include "Layout.hpp"
 
 #include <glirps/glirps.hpp>
@@ -28,8 +29,8 @@ namespace glirps_js
 	[[nodiscard]] bool readProgram(std::span<const double> values, ProgramData& data);
 
 	// Reads the control image described in `Layout.hpp`, which must have
-	// exactly `controls_size` values. Returns false if reading it, or converting
-	// a value, would not be memory safe. The TypeScript side checks the value
-	// ranges.
-	[[nodiscard]] bool readControls(std::span<const double> values, glirps::ControlParams& controls);
+	// exactly `controls_size` values, into the core's controls and the bus
+	// mixer's. Returns false if reading it, or converting a value, would not be
+	// memory safe. The TypeScript side checks the value ranges.
+	[[nodiscard]] bool readControls(std::span<const double> values, glirps::ControlParams& controls, MixControls& mix);
 }

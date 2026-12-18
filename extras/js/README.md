@@ -53,7 +53,7 @@ Differences from the C++ library:
 - A sound that has finished is released, also a held one, so its gate cannot be opened again. `setGate` throws for a program with a timed gate.
 - Up to 16 sounds can play at once, and up to 128 programs can be loaded. A disposed program keeps its place while sounds play it or wait to.
 - The seed is 0 unless a start names one, and the gain of each output bus starts at 0.5.
-- A synth has one mono output bus unless `CreateOptions.buses` asks for up to 16, and a sound is heard on the bus that its start names, 0 by default.
+- A synth has one mono output bus unless `CreateOptions.buses` asks for up to 16, and a sound is heard on the bus that its start names, 0 by default, and on a second bus if its start names a `sendBus`.
 - There is no onset delay. `CreateOptions.controlAlignment` and `StartOptions.immediate` decide where a sound's onset lands, and `StartOptions.at` and `Voice.startSubtick` serve most other uses.
 - How sounds line up with each other is set for the whole synth by `CreateOptions.controlAlignment`, `'baseTick'` by default. See [Timing](#timing).
 - The [output stage](../../docs/output-stage.md) filters each bus, `'c64'` by default as in the C++ library. `CreateOptions.outputStage` chooses it when the synth is created, and it cannot change later.
@@ -114,6 +114,22 @@ panner.positionX.value = 3; // metres to the right of the listener
 
 Give each sound that needs its own position a bus of its own. With 16 buses, every sound of the 16 that can play at once can have one.
 
+### Sends
+
+A sound can also be heard on a second bus, for a dry/wet split, a parallel effect bus, or a sound panned to two places. `StartOptions.sendBus` names that bus, and the live control `sendGain`, from 0 to 1 and 1 by default, sets the sound's level there as a fraction of its level on its own bus. The sound on its own bus does not change. Like `bus`, `sendBus` cannot change while the sound plays, and `start` throws if it is not an integer from 0 to `busCount - 1`. A `sendBus` equal to `bus` is the same as none: the sound is heard on `bus` only, at its own level.
+
+```js
+const synth = await Synth.create(context, { buses: 2 });
+synth.bus(0).connect(context.destination); // dry
+const reverb = new ConvolverNode(context, { buffer: impulse });
+synth.bus(1).connect(reverb).connect(context.destination); // wet
+
+const sound = synth.start(program, { bus: 0, sendBus: 1, controls: { sendGain: 0.3 } });
+sound.updateControls({ sendGain: 0.6 }); // wetter, from the next base tick
+```
+
+A change of `sendGain` is heard from the sound's next base tick, as other live controls are, and fades over one block of 64 samples. A send costs one multiply-add per sample.
+
 ## Live controls
 
 `SoundInstance.updateControls` changes a playing sound without restarting it, and `resetControls` and `resetVoiceControls` return controls to the program's own values. `StartOptions.controls` applies them from the start, and calls on a sound that is still waiting for a free slot are kept until it starts.
@@ -121,6 +137,7 @@ Give each sound that needs its own position a bus of its own. With 16 buses, eve
 | Control | Effect |
 | --- | --- |
 | `pitchCents`, `gainMultiplier` | Added to the pitch of the sound, and a multiplier of its output gain. A change of a pitch glides over the program's `pitchGlideSeconds`, or the voice's |
+| `sendGain` | The level of the sound on its `sendBus`, as a fraction of its level on its `bus`. A reset returns it to 1. See [Sends](#sends) |
 | `cutoffHz`, `resonanceQ`, `filterModes` | Replace the shared filter's cutoff, resonance, and modes. No mode passes the sound through the filter unfiltered |
 | `voices[i].pitchCents` | Added to the pitch of voice `i`, on top of `pitchCents` |
 | `pitchGlideSeconds`, `voices[i].pitchGlideSeconds` | Replace the program's glide times of `pitchCents` and of `voices[i].pitchCents` |

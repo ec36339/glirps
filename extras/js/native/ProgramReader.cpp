@@ -376,10 +376,11 @@ namespace glirps_js
 		return reader.ok() && reader.atEnd();
 	}
 
-	bool readControls(std::span<const double> values, glirps::ControlParams& controls)
+	bool readControls(std::span<const double> values, glirps::ControlParams& controls, MixControls& mix)
 	{
 		Reader reader(values);
 		controls = glirps::ControlParams{};
+		mix = MixControls{};
 
 		controls.flags = reader.within(0, all_control_flags);
 		controls.reset_flags = reader.within(0, all_control_flags);
@@ -411,6 +412,9 @@ namespace glirps_js
 			voice.pitch_glide_seconds = reader.real();
 		}
 		controls.table_start_subticks = reader.integer<std::uint32_t>();
+		mix.flags = reader.within(0, MixControlFlag::send_gain);
+		mix.reset_flags = reader.within(0, MixControlFlag::send_gain);
+		mix.send_gain = reader.real();
 		return reader.ok() && reader.atEnd();
 	}
 }

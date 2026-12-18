@@ -9,13 +9,22 @@ namespace glirps_js
 		if (bus_count < 1 || bus_count > max_buses)
 			return false;
 		bus_count_ = bus_count;
-		bus_of_slot_.assign(slot_count, 0);
+		routes_.assign(slot_count, Route{});
 		return true;
 	}
 
-	void BusMixer::assign(glirps::ChipSlotIndex slot, std::uint32_t bus)
+	void BusMixer::assign(glirps::ChipSlotIndex slot, std::uint32_t bus, std::uint32_t send_bus, float send_gain)
 	{
-		bus_of_slot_.at(slot.get()) = static_cast<std::uint8_t>(bus);
+		routes_.at(slot.get())
+			= Route{.bus = bus, .send_bus = send_bus, .send_gain = send_gain, .send_target = send_gain};
+	}
+
+	void BusMixer::setSendGain(glirps::ChipSlotIndex slot, float send_gain, bool fade)
+	{
+		Route& route = routes_.at(slot.get());
+		route.send_target = send_gain;
+		if (!fade)
+			route.send_gain = send_gain;
 	}
 
 	glirps::MixerCallbacks BusMixer::callbacks() noexcept
@@ -44,7 +53,10 @@ namespace glirps_js
 	}
 
 	// Adds in the order and layout of the core's default mono mixer, so with one
-	// bus the output is the same, sample for sample.
+	// bus the output is the same, sample for sample. A send adds the instance
+	// into its send bus too, scaled: at a steady gain that costs one
+	// multiply-add per frame, and a changed gain fades in a straight line from
+	// its old value, at the start of the block, to the new one, at its end.
 	// The synth's slots are those that `configure` counted, and each index is
 	// below the size of the block.
 	// NOLINTNEXTLINE(bugprone-exception-escape)
@@ -54,10 +66,29 @@ namespace glirps_js
 	{
 		BusMixer& mixer = *static_cast<BusMixer*>(context);
 		const std::uint32_t buses = mixer.bus_count_;
-		const std::uint32_t bus = mixer.bus_of_slot_.at(instance.getSlot().get());
+		Route& route = mixer.routes_.at(instance.getSlot().get());
 		const std::size_t frames = std::min<std::size_t>(mixer.frame_count_, mono.size());
 		for (std::size_t frame = 0; frame < frames; ++frame)
-			mixer.output_.at(frame * buses + bus) += mono.at(frame);
+			mixer.output_.at(frame * buses + route.bus) += mono.at(frame);
+		if (route.send_bus == no_send_bus)
+			return;
+		const float start = route.send_gain;
+		const float end = route.send_target;
+		if (start == end)
+		{
+			for (std::size_t frame = 0; frame < frames; ++frame)
+				mixer.output_.at(frame * buses + route.send_bus) += end * mono.at(frame);
+			return;
+		}
+		// The gain at frame `f` is `start + (f + 1) * step`, so the last frame
+		// of the block has the new gain.
+		const float step = (end - start) / static_cast<float>(std::max<std::uint32_t>(mixer.frame_count_, 1));
+		for (std::size_t frame = 0; frame < frames; ++frame)
+		{
+			const float gain = start + (static_cast<float>(frame + 1) * step);
+			mixer.output_.at(frame * buses + route.send_bus) += gain * mono.at(frame);
+		}
+		route.send_gain = end;
 	}
 
 	void BusMixer::endBlock(void*) noexcept {}

@@ -299,7 +299,7 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 
 	#start(engine: EngineModule, command: Extract<SoundCommand, { type: 'start' }>, at: number): void {
 		const token = engine._gjs_start(command.program, command.seedLow, command.seedHigh, command.bus,
-			Math.max(at, 0), command.immediate ? 1 : 0, this.#writeControls(engine, command.controls));
+			command.sendBus, Math.max(at, 0), command.immediate ? 1 : 0, this.#writeControls(engine, command.controls));
 		if (token > 0) {
 			this.#tokens.set(command.sound, token);
 			this.#sounds.set(token, command.sound);
