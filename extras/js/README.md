@@ -67,7 +67,7 @@ Differences from the C++ library:
 
 - Connect `Synth.output`, which is bus 0, and every other bus you start sounds on. Until the buses lead to a destination, a browser need not run the synth, and its sounds may never end.
 - `at` is a time of the `AudioContext` in seconds.
-- Each sound ticks on a grid of base ticks, every 20 ms, and its effective ticks, with a tick multiplier above 1, divide its base ticks. The synth has a global grid of base ticks too, every 20 ms from its first rendered frame.
+- Each sound ticks on a grid of base ticks, every 20 ms, and its effective ticks, with a tick multiplier above 1, divide its base ticks. The synth has a global grid of base ticks too, every 20 ms from its first rendered frame. If the browser skips frames without rendering them, as it may around a dropout, the grid moves by them. Calls are still made at the first tick at or after their time `at`.
 - A change to a playing sound's gate or live controls is heard from the sound's next base tick at or after its time, up to 20 ms later, whatever the sound's tick multiplier. So is a new grit scale.
 - `CreateOptions.controlAlignment` decides where each sound's grid lies, and so when a sound starts and stops and when it hears a call. It is fixed for the life of the synth:
 

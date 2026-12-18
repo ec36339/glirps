@@ -88,7 +88,9 @@ export interface CreateOptions {
 	 * Default `'baseTick'`.
 	 *
 	 * - `'baseTick'`: all sounds share one grid of base ticks, every 20 ms from
-	 *   the synth's first rendered frame, as the voices of one player do. A
+	 *   the synth's first rendered frame, as the voices of one player do. If
+	 *   the browser skips frames without rendering them, the grid moves by
+	 *   them, so it stays every 20 ms of what the synth renders. A
 	 *   start or a stop is made at the first base tick at or after its time. A
 	 *   call made to several sounds at once is heard by all of them at the same
 	 *   time.
@@ -143,7 +145,8 @@ export interface ScheduleOptions {
 	 * a sound's base ticks lie, and when it starts and stops, depends on
 	 * `CreateOptions.controlAlignment`. With the default, `'baseTick'`, all
 	 * sounds of a synth share one grid of base ticks, every 20 ms from the
-	 * synth's first rendered frame, and a call made to several sounds at once
+	 * synth's first rendered frame, moved by any frames that the browser skips
+	 * without rendering them, and a call made to several sounds at once
 	 * is heard by all of them at the same time. A start with
 	 * `StartOptions.immediate` is made in the block that holds its time.
 	 */
@@ -369,6 +372,11 @@ export interface DebugStats {
 	readonly rejected: number;
 	/** Calls that reached the engine after their time `at`. */
 	readonly late: number;
+	/**
+	 * Frames by which the audio context advanced without the engine rendering
+	 * them, less those it was given twice. The synth's grid moves by them.
+	 */
+	readonly skipped: number;
 }
 
 /**

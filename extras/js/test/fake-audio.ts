@@ -147,6 +147,15 @@ export class FakeContext {
 		return gain;
 	}
 
+	/**
+	 * Advances the context by `frames` without rendering them, as a browser may
+	 * around a dropout. A negative count goes back, so that frames are rendered
+	 * twice.
+	 */
+	skip(frames: number): void {
+		this.frame += frames;
+	}
+
 	asAudioContext(): AudioContext {
 		return this as unknown as AudioContext;
 	}

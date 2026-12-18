@@ -50,6 +50,7 @@ export interface Stats {
 	readonly nonFinite: number;
 	readonly rejected: number;
 	readonly late: number;
+	readonly skipped: number;
 }
 
 /**

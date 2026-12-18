@@ -34,7 +34,7 @@ interface Scheduled {
 /** Counted in place, so that rendering does not allocate for it. */
 type Counts = { -readonly [Key in keyof Stats]: Stats[Key] };
 
-const noStats = (): Counts => ({ peak: 0, nonFinite: 0, rejected: 0, late: 0 });
+const noStats = (): Counts => ({ peak: 0, nonFinite: 0, rejected: 0, late: 0, skipped: 0 });
 
 class GlirpsProcessor extends AudioWorkletProcessor {
 	#engine: EngineModule | undefined;
@@ -53,9 +53,13 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 	readonly #waitingStarts = new Set<number>();
 	/**
 	 * The context frame of the engine's first frame, which the engine counts
-	 * its frames and its global grid from, once it has rendered.
+	 * its frames and its global grid from, once it has rendered. It moves by
+	 * the frames that the context skips without the engine rendering them, so
+	 * that engine frame `n` is always context frame `#origin + n`.
 	 */
 	#origin: number | undefined;
+	/** The frames the engine has rendered. */
+	#rendered = 0;
 	/** Disposed programs that a waiting start still needs. */
 	readonly #disposing = new Set<number>();
 	#stats = noStats();
@@ -82,7 +86,8 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 				if (this.#blockOffset === subBlockFrames) {
 					// The sub-block rendered now is heard from here on.
 					const boundary = currentFrame + written;
-					this.#origin ??= boundary;
+					if (this.#origin === undefined) this.#origin = boundary;
+					else this.#keepTime(boundary);
 					this.#runQueue(engine, boundary);
 					this.#renderSubBlock(engine);
 				}
@@ -113,12 +118,34 @@ class GlirpsProcessor extends AudioWorkletProcessor {
 		// The heap views are read anew, as memory growth replaces them.
 		this.#block.set(engine.HEAPF32.subarray(start, start + subBlockFrames * this.#buses));
 		this.#blockOffset = 0;
+		this.#rendered += subBlockFrames;
 		for (const sample of this.#block) {
 			if (Number.isFinite(sample)) this.#stats.peak = Math.max(this.#stats.peak, Math.abs(sample));
 			else ++this.#stats.nonFinite;
 		}
 		for (let token = engine._gjs_take_ended(); token !== 0; token = engine._gjs_take_ended()) {
 			this.#end(token, 'completed');
+		}
+	}
+
+	/**
+	 * Keeps the engine's frames on the context's, when the sub-block at
+	 * context frame `boundary` is next. A browser may advance its frames
+	 * without calling `process`, for example around a dropout, or call it
+	 * twice for the same frames. The engine has not rendered those frames, or
+	 * has rendered them twice, so without this, starts, which carry an engine
+	 * time, would part from the calls that the worklet makes when they are
+	 * due, for the life of the synth.
+	 */
+	#keepTime(boundary: number): void {
+		const origin = this.#origin as number;
+		const drift = boundary - origin - this.#rendered;
+		if (drift === 0) return;
+		this.#stats.skipped += drift;
+		this.#origin = origin + drift;
+		// A known run frame is the origin plus an engine frame, so it moves too.
+		for (const entry of this.#queue) {
+			if (entry.run !== undefined) entry.run += drift;
 		}
 	}
 
