@@ -562,10 +562,12 @@ jobs:
         if: steps.head.outputs.current == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  # Publishes the JavaScript package of a push to `develop` that passed as the
-  # pre-release `develop-build`, which holds the latest development build only.
-  # The only job that may write contents. It checks out nothing and runs no code
-  # that the build downloads.
+  # Publishes the JavaScript package of a push to `develop` that passed as a
+  # pre-release with the tag `dev-<commit>`, and deletes the older ones, so that
+  # only the latest development build is kept. Releases are immutable once
+  # published, and the name of a tag that an immutable release used cannot be
+  # used again, so every build has its own tag. The only job that may write
+  # contents. It checks out nothing and runs no code that the build downloads.
   publish:
     name: Publish the development build
     needs: ci-result
@@ -573,7 +575,7 @@ jobs:
       !cancelled() && github.event_name == 'push' && needs.ci-result.result == 'success'
     runs-on: ubuntu-24.04
     # One publication at a time, and a running one is not cut off, so that the
-    # check of the head and the upload of two runs cannot interleave.
+    # check of the head and the publication of two runs cannot interleave.
     concurrency:
       group: development-build
       cancel-in-progress: false
@@ -582,7 +584,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: develop-build
     steps:
       # The runs of two pushes may finish in either order. Only the newest commit
       # publishes, so an older one cannot replace its package.
@@ -617,60 +618,102 @@ jobs:
           sha256sum --check "${zips[0]}.sha256"
           echo "zip=${zips[0]}" >>"$GITHUB_OUTPUT"
 
-      # Releases are immutable once published: their files cannot change, and
-      # their tag cannot move. So the old release and its tag are deleted, and
-      # the new one is made as a draft, which can take files, and published
-      # last. A draft that a failed run left behind is deleted too. GitHub may
-      # rename a file whose name it does not accept, which would break the
-      # checksum file, so the names are checked before publishing.
+      # The new release is made as a draft, which can take files, and published
+      # once its files are checked: GitHub may rename a file whose name it does
+      # not accept, which would break the checksum file. Then the older
+      # development builds and their tags are deleted. Drafts that failed runs
+      # left are deleted first. A run again of the same commit finds its release
+      # published and changes nothing.
       - name: Publish the pre-release
         if: steps.head.outputs.current == 'true'
         working-directory: ${{ runner.temp }}/package
         env:
           ZIP: ${{ steps.package.outputs.zip }}
         run: |
+          set -o pipefail
           api=repos/$GITHUB_REPOSITORY
-          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: every merge replaces it."
+          tag=dev-${GITHUB_SHA::7}
+          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: the next merge replaces it."
 
-          old=$(gh api "$api/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
-          for id in $old; do
-            gh api --method DELETE "$api/releases/$id" --silent
-          done
-          if gh api "$api/git/ref/tags/$TAG" --silent 2>/dev/null; then
-            gh api --method DELETE "$api/git/refs/tags/$TAG" --silent
+          # Calls GitHub, and shows its whole answer if the call fails.
+          call() {
+            local answer
+            if ! answer=$(gh api "$@"); then
+              echo "::error::GitHub refused: gh api $*" >&2
+              echo "$answer" >&2
+              return 1
+            fi
+            printf '%s' "$answer"
+          }
+          # The development builds, drafts included, as `id draft tag` lines.
+          # Drafts of the former tag `develop-build` count too.
+          builds() {
+            call "$api/releases?per_page=100" | jq -r '.[]
+              | select(.tag_name | startswith("dev-") or . == "develop-build")
+              | "\(.id) \(.draft) \(.tag_name)"'
+          }
+
+          published=no
+          list=$(builds)
+          while read -r id draft name; do
+            [[ -z $id ]] && continue
+            if [[ $draft == true ]]; then
+              call --method DELETE "$api/releases/$id" >/dev/null
+            elif [[ $name == "$tag" ]]; then
+              published=yes
+            fi
+          done <<<"$list"
+
+          if [[ $published == yes ]]; then
+            echo "::notice::$tag is already published."
+          else
+            release=$(call --method POST "$api/releases" -f tag_name="$tag" \
+              -f target_commitish="$GITHUB_SHA" -f name="GLIRPS development build ${GITHUB_SHA::7}" \
+              -f body="$notes" -F draft=true -F prerelease=true -f make_latest=false)
+            id=$(jq -r .id <<<"$release")
+            upload=$(jq -r .upload_url <<<"$release")
+            upload=${upload%%\{*}
+            for file in "$ZIP" "$ZIP.sha256"; do
+              call --method POST "$upload?name=$file" -H "Content-Type: application/octet-stream" \
+                --input "$file" >/dev/null
+            done
+
+            assets=$(call "$api/releases/$id/assets" | jq -r '.[].name' | sort)
+            if [[ $assets != "$(printf '%s\n' "$ZIP" "$ZIP.sha256" | sort)" ]]; then
+              echo "::error::The draft should hold $ZIP and $ZIP.sha256, but holds: $assets"
+              exit 1
+            fi
+            call --method PATCH "$api/releases/$id" -F draft=false -F prerelease=true \
+              -f make_latest=false >/dev/null
           fi
 
-          # The tag is created on the commit when the draft is published. The
-          # draft is used by its id: a list of the releases may not show it yet.
-          read -r id upload < <(gh api --method POST "$api/releases" -f tag_name="$TAG" \
-            -f target_commitish="$GITHUB_SHA" -f name="GLIRPS development build" -f body="$notes" \
-            -F draft=true -F prerelease=true -f make_latest=false --jq '"\(.id) \(.upload_url)"')
-          if [[ -z $id || -z $upload ]]; then
-            echo "::error::The draft of $TAG was not created."
-            exit 1
-          fi
-          upload=${upload%%\{*}
-          for file in "$ZIP" "$ZIP.sha256"; do
-            gh api --method POST "$upload?name=$file" -H "Content-Type: application/octet-stream" \
-              --input "$file" --silent
-          done
-
-          assets=$(gh api "$api/releases/$id/assets" --jq '.[].name')
-          if [[ $assets != "$ZIP"$'\n'"$ZIP.sha256" && $assets != "$ZIP.sha256"$'\n'"$ZIP" ]]; then
-            echo "::error::The draft should hold $ZIP and $ZIP.sha256, but holds: $assets"
-            exit 1
-          fi
-
-          url=$(gh api --method PATCH "$api/releases/$id" -F draft=false -F prerelease=true \
-            -f make_latest=false --jq .html_url)
-          # The tag may take a moment to appear.
+          # The tag is created when the draft is published, and may take a
+          # moment to appear.
           for attempt in 1 2 3 4 5; do
-            tagged=$(gh api "$api/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)
+            tagged=$(gh api "$api/git/ref/tags/$tag" --jq .object.sha 2>/dev/null || true)
             [[ -n $tagged ]] && break
             sleep 3
           done
           if [[ $tagged != "$GITHUB_SHA" ]]; then
-            echo "::error::The tag $TAG is on $tagged, not on $GITHUB_SHA."
+            echo "::error::The tag $tag is on '$tagged', not on $GITHUB_SHA."
             exit 1
           fi
+
+          # A tag can be deleted once its release is gone. A tag that is left
+          # over is deleted by the next run.
+          list=$(builds)
+          while read -r id draft name; do
+            if [[ -n $id && $name != "$tag" ]]; then
+              call --method DELETE "$api/releases/$id" >/dev/null
+            fi
+          done <<<"$list"
+          refs=$(call "$api/git/matching-refs/tags/dev-" | jq -r '.[].ref')
+          while read -r ref; do
+            if [[ -n $ref && $ref != "refs/tags/$tag" ]]; then
+              gh api --method DELETE "$api/git/$ref" --silent ||
+                echo "::warning::Could not delete $ref. The next run tries again."
+            fi
+          done <<<"$refs"
+
+          url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
           echo "Published $ZIP: $url" >>"$GITHUB_STEP_SUMMARY"
