@@ -6,7 +6,14 @@ import { describe, test } from 'node:test';
 
 import { FakeContext, type FakeGain } from './fake-audio.js';
 import { createSynth, exact, firstSound, held, peak, timed } from './play.js';
-import { Synth, limits, type CreateOptions, type SoundProgram } from '../lib/glirps.js';
+import {
+	Synth,
+	limits,
+	type CreateOptions,
+	type SoundInstance,
+	type SoundProgram,
+	type StartOptions,
+} from '../lib/glirps.js';
 
 const tone = timed({ waveform: 'sawtooth' }, 320);
 const hiss = timed({ waveform: 'noise' }, 320);
@@ -210,6 +217,170 @@ describe('the bus of a sound', () => {
 		const program = await synth.loadProgram(tone);
 		assert.throws(() => synth.start(program, { bus: 1 }), RangeError);
 		synth.start(program, { bus: 0 }).stop();
+		synth.close();
+	});
+});
+
+describe('sends', () => {
+	const saw = held({ waveform: 'sawtooth' });
+	const rate = 48000;
+	const baseTickFrames = rate / 50;
+
+	/** Renders one sound, started with `options`, on a new synth with `buses` buses, without the output stage. */
+	async function sendOn(buses: number, options: StartOptions, seconds = 0.3,
+		then?: (sound: SoundInstance, context: FakeContext) => Promise<Float32Array[]>) {
+		const { context, synth, warnings } = await createSynth(undefined, { buses, ...exact });
+		const sound = synth.start(await synth.loadProgram(saw), options);
+		const first = await context.renderBuses(seconds);
+		const rest = then ? await then(sound, context) : [];
+		assert.deepEqual(warnings, []);
+		synth.close();
+		return { first, rest };
+	}
+
+	/**
+	 * Each sample of `samples` times `gain`, as the mixer computes it: in single
+	 * precision, and added to a silent bus, which makes -0 a 0.
+	 */
+	const scaled = (samples: Float32Array, gain: number) =>
+		samples.map((sample) => 0 + Math.fround(Math.fround(gain) * sample));
+
+	/** The send's level relative to the main bus at each frame where the main bus is not near 0. */
+	const ratios = (send: Float32Array, main: Float32Array) =>
+		Array.from(main, (sample, i) => (Math.abs(sample) > 1e-3 ? send[i]! / sample : undefined));
+
+	test('a sound is heard on its bus as before, and on its send bus at its send gain', async () => {
+		const { first: alone } = await sendOn(3, { bus: 0 });
+		for (const sendGain of [1, 0.5, 0.3, 0]) {
+			const { first: output } = await sendOn(3, { bus: 0, sendBus: 2, controls: { sendGain } });
+			assert.deepEqual(output[0], alone[0], `the bus is unchanged by a send at ${sendGain}`);
+			assert.deepEqual(output[2], scaled(alone[0] as Float32Array, sendGain), `the send at ${sendGain}`);
+			assert.ok(isSilent(output[1] as Float32Array));
+		}
+	});
+
+	test('the send gain is 1 unless the start names one', async () => {
+		const { first: output } = await sendOn(2, { bus: 1, sendBus: 0 });
+		assert.ok(peak(output[1] as Float32Array) > 0.05);
+		assert.deepEqual(output[0], output[1]);
+	});
+
+	test('a send bus equal to the bus is no send, and its send gain changes nothing', async () => {
+		const later = (sound: SoundInstance, context: FakeContext) => {
+			sound.updateControls({ sendGain: 0.25 });
+			return context.renderBuses(0.2);
+		};
+		const plain = await sendOn(2, { bus: 1 }, 0.3, later);
+		const same = await sendOn(2, { bus: 1, sendBus: 1, controls: { sendGain: 0.5 } }, 0.3, later);
+		assert.deepEqual(same, plain);
+		assert.ok(isSilent(same.first[0] as Float32Array) && isSilent(same.rest[0] as Float32Array));
+	});
+
+	test('a send gain without a send bus changes nothing', async () => {
+		const plain = await sendOn(2, {});
+		const unsent = await sendOn(2, { controls: { sendGain: 0.5 } });
+		assert.deepEqual(unsent, plain);
+	});
+
+	test('a send adds to the sounds of its send bus', async () => {
+		const { context, synth, warnings } = await createSynth(undefined, { buses: 3, ...exact });
+		synth.start(await synth.loadProgram(tone), { seed: 1, bus: 0, sendBus: 2, controls: { sendGain: 0.5 } });
+		synth.start(await synth.loadProgram(hiss), { seed: 2, bus: 2 });
+		const output = await context.renderBuses(0.5);
+		assert.deepEqual(warnings, []);
+		synth.close();
+		const [a] = await renderOn(1, [{ program: tone, seed: 1 }], 0.5, exact);
+		const [b] = await renderOn(1, [{ program: hiss, seed: 2 }], 0.5, exact);
+		assert.deepEqual(output[0], a);
+		(output[2] as Float32Array).forEach((sample, i) => {
+			const expected = 0.5 * a![i]! + b![i]!;
+			assert.ok(Math.abs(sample - expected) <= 1e-6, `frame ${i}: ${sample} is not ${expected}`);
+		});
+	});
+
+	test('a live send gain changes at a base tick and fades over one block', async () => {
+		const { first, rest } = await sendOn(2, { bus: 0, sendBus: 1 }, 0.1, async (sound, context) => {
+			sound.updateControls({ sendGain: 0.25 });
+			return context.renderBuses(0.1);
+		});
+		assert.deepEqual(first[1], first[0], 'the send is at 1 before the call');
+		const main = rest[0] as Float32Array;
+		const levels = ratios(rest[1] as Float32Array, main);
+		const before = levels.findIndex((level) => level !== undefined && Math.abs(level - 1) > 1e-6);
+		assert.ok(before > 0, 'the send gain changes');
+		const fadeStart = Math.floor(before / 64) * 64;
+		// The fade's block holds a base tick of the sound, which started at frame 0.
+		const frame = first[0]!.length + fadeStart;
+		assert.ok(Math.ceil(frame / baseTickFrames) * baseTickFrames < frame + 64,
+			`the fade at frame ${frame} holds a base tick`);
+		levels.forEach((level, i) => {
+			if (level === undefined) return;
+			const expected = i < fadeStart ? 1 : i >= fadeStart + 64 ? 0.25 : 1 - 0.75 * (i - fadeStart + 1) / 64;
+			assert.ok(Math.abs(level - expected) <= 1e-5, `frame ${i}: ${level} is not ${expected}`);
+		});
+	});
+
+	test('a reset returns the send gain to 1, alone or with every control', async () => {
+		for (const names of [['sendGain'] as const, undefined]) {
+			const { rest } = await sendOn(2, { bus: 0, sendBus: 1, controls: { sendGain: 0.25 } }, 0.1,
+				async (sound, context) => {
+					sound.resetControls(names);
+					await context.renderBuses(0.05);
+					return context.renderBuses(0.1);
+				});
+			assert.ok(peak(rest[0] as Float32Array) > 0.05);
+			assert.deepEqual(rest[1], rest[0], `after resetControls(${JSON.stringify(names)})`);
+		}
+	});
+
+	test('a sound that waits starts with the send gain it was given, without a fade', async () => {
+		// A scheduled sound, and one that waits for a slot.
+		const { context, synth, warnings } = await createSynth(undefined, { buses: 2, ...exact });
+		const program = await synth.loadProgram(saw);
+		for (let i = 0; i < 40; ++i) synth.start(program).stop();
+		const waiting = synth.start(program, { bus: 0, sendBus: 1, controls: { sendGain: 0.5 } });
+		waiting.updateControls({ sendGain: 0.25 });
+		const output = await context.renderBuses(0.2);
+		assert.ok(peak(output[0] as Float32Array) > 0.05);
+		assert.deepEqual(output[1], scaled(output[0] as Float32Array, 0.25));
+		waiting.stop();
+		const scheduled = synth.start(program, { bus: 0, sendBus: 1, at: 0.3, controls: { sendGain: 0.5 } });
+		scheduled.updateControls({ sendGain: 0.25 });
+		const later = await context.renderBuses(0.3);
+		assert.ok(peak(later[0] as Float32Array) > 0.05);
+		assert.deepEqual(later[1], scaled(later[0] as Float32Array, 0.25));
+		assert.deepEqual(warnings, []);
+		synth.close();
+	});
+
+	test('the send bus and the send gain are checked before anything reaches the worklet', async () => {
+		const { context, synth } = await createSynth(undefined, { buses: 2 });
+		const program = await synth.loadProgram(saw);
+		const port = nodeOf(context).port;
+		const original = port.postMessage.bind(port);
+		const sent: unknown[] = [];
+		port.postMessage = (message, transfer) => {
+			sent.push(message);
+			original(message, transfer);
+		};
+		for (const sendBus of [-1, 2, 0.5, NaN, Infinity]) {
+			assert.throws(() => synth.start(program, { sendBus }), RangeError, `sendBus: ${sendBus}`);
+		}
+		for (const sendBus of ['1', null, {}]) {
+			assert.throws(() => synth.start(program, { sendBus: sendBus as never }), TypeError);
+		}
+		for (const sendGain of [-0.1, 1.1, NaN, Infinity]) {
+			assert.throws(() => synth.start(program, { sendBus: 1, controls: { sendGain } }), RangeError);
+		}
+		assert.throws(() => synth.start(program, { sendBus: 1, controls: { sendGain: '1' as never } }), TypeError);
+		assert.deepEqual(sent, []);
+		const sound = synth.start(program, { sendBus: 1, controls: { sendGain: limits.sendGain.min } });
+		assert.equal(sent.length, 1);
+		assert.throws(() => sound.updateControls({ sendGain: 2 }), RangeError);
+		assert.equal(sent.length, 1);
+		sound.updateControls({ sendGain: limits.sendGain.max });
+		sound.resetControls(['sendGain']);
+		assert.equal(sent.length, 3);
 		synth.close();
 	});
 });

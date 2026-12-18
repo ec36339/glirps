@@ -94,7 +94,8 @@ extern "C"
 	// `controls` is the image of the live controls that apply from the start,
 	// in the layout of `Layout.hpp`: the control scratch buffer, or any other
 	// array of `controls_size` numbers.
-	// The sound is heard on bus `bus`, from 0 to `gjs_bus_count() - 1`, from
+	// The sound is heard on bus `bus`, from 0 to `gjs_bus_count() - 1`, and is
+	// sent to bus `send_bus` too, unless that is -1 or `bus`. It is heard from
 	// its first base tick at or after frame `at`, counted from the first
 	// rendered frame. Frames are whole numbers in doubles, which hold them
 	// exactly for far longer than a context runs. If `immediate` is not 0,
@@ -103,16 +104,19 @@ extern "C"
 		std::uint32_t seed_low,
 		std::uint32_t seed_high,
 		std::uint32_t bus,
+		std::int32_t send_bus,
 		double at,
 		int immediate,
 		const double* controls)
 	{
 		glirps::ControlParams params;
-		if (!glirps_js::readControls(std::span<const double>(controls, glirps_js::controls_size), params))
+		glirps_js::MixControls mix;
+		if (!glirps_js::readControls(std::span<const double>(controls, glirps_js::controls_size), params, mix))
 			return glirps_js::result_invalid;
 		constexpr std::uint32_t seed_low_bits = 32;
 		const std::uint64_t seed = (static_cast<std::uint64_t>(seed_high) << seed_low_bits) | seed_low;
-		return engine.start(program_id, seed, bus, toFrame(at), immediate != 0, params);
+		const std::uint32_t send = send_bus < 0 ? glirps_js::no_send_bus : static_cast<std::uint32_t>(send_bus);
+		return engine.start(program_id, seed, bus, send, toFrame(at), immediate != 0, params, mix);
 	}
 
 	// The frame at which a start of the program asked for frame `at` is heard,
@@ -134,9 +138,10 @@ extern "C"
 	EMSCRIPTEN_KEEPALIVE int gjs_update_controls(int token, const double* controls)
 	{
 		glirps::ControlParams params;
-		if (!glirps_js::readControls(std::span<const double>(controls, glirps_js::controls_size), params))
+		glirps_js::MixControls mix;
+		if (!glirps_js::readControls(std::span<const double>(controls, glirps_js::controls_size), params, mix))
 			return glirps_js::result_invalid;
-		return engine.updateControls(token, params) ? 0 : glirps_js::result_invalid;
+		return engine.updateControls(token, params, mix) ? 0 : glirps_js::result_invalid;
 	}
 
 	EMSCRIPTEN_KEEPALIVE void gjs_set_grit_scale(float scale) { engine.setGritScale(scale); }

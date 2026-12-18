@@ -27,7 +27,7 @@ export type LimitName =
 	| 'tick' | 'releaseTick' | 'intervalTicks'
 	| 'scaleDegree' | 'scaleLength'
 	| 'oversampling' | 'buses' | 'pitchCentsControl' | 'pulseWidthOffset' | 'gainMultiplier' | 'gritScale'
-	| 'startPhase';
+	| 'startPhase' | 'sendGain';
 
 function frozen<T extends object>(object: T): T {
 	for (const value of Object.values(object)) {
@@ -68,6 +68,7 @@ const range = (min: number, max: number): ValueRange => ({ min, max });
  * - `pitchCentsControl`, `pulseWidthOffset`, `gainMultiplier`, and
  *   `gritScale`: the live pitch, pulse width, and gain controls, of the sound
  *   and of each of its voices, and the grit scale.
+ * - `sendGain`: the level of a sound on its `StartOptions.sendBus`.
  *
  * `tick`, `releaseTick`, and `intervalTicks` are the same ranges in base ticks,
  * for the deprecated fields named in ticks.
@@ -120,6 +121,7 @@ export const limits: Readonly<Record<Exclude<LimitName, DeprecatedLimitName>, Va
 	gainMultiplier: range(0, 4),
 	gritScale: range(0, 1),
 	startPhase: range(0, 1),
+	sendGain: range(0, 1),
 });
 
 type VoiceDefaults = Required<Pick<Voice, 'waveform' | 'pulseWidth' | 'gain' | 'startSubtick' | 'startTick'

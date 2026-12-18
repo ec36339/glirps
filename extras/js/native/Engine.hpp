@@ -99,13 +99,19 @@ namespace glirps_js
 		// from its first base tick, which is at or after both frame `at` and
 		// the coming sub-block. If `immediate`, and the alignment is not
 		// `none`, it is heard from the coming sub-block instead, with a short
-		// first base tick. `controls` apply from the start.
+		// first base tick. `controls` and `mix` apply from the start.
+		//
+		// It is also sent to bus `send_bus`, scaled by its send gain, unless
+		// that is `no_send_bus`. A `send_bus` equal to `bus` is the same as
+		// `no_send_bus`.
 		[[nodiscard]] int start(std::uint32_t program_id,
 			std::uint64_t seed,
 			std::uint32_t bus,
+			std::uint32_t send_bus,
 			std::uint64_t at,
 			bool immediate,
-			const glirps::ControlParams& controls);
+			const glirps::ControlParams& controls,
+			const MixControls& mix);
 
 		// The frame at which a start of the program asked for frame `at` is
 		// heard, if the sound starts at once, or a negative result. That is
@@ -120,7 +126,9 @@ namespace glirps_js
 		[[nodiscard]] std::uint64_t callFrame(int token, bool is_stop, std::uint64_t at) const;
 
 		// Sets and restores live controls, as `synthUpdateControlParams` does.
-		[[nodiscard]] bool updateControls(int token, const glirps::ControlParams& controls);
+		// The send gain in `mix` changes at the sound's next base tick too, and
+		// fades to its new value over that tick's sub-block.
+		[[nodiscard]] bool updateControls(int token, const glirps::ControlParams& controls, const MixControls& mix);
 
 		// From 0, no quantization, to 1, each program's grit profile.
 		void setGritScale(float scale);
@@ -173,6 +181,11 @@ namespace glirps_js
 			int token = 0;
 			std::uint32_t program = 0;
 			std::uint32_t bus = 0;
+			std::uint32_t send_bus = no_send_bus;
+			// The send gain the sound has, or is to have from its next base
+			// tick if `send_gain_changed`.
+			float send_gain = default_send_gain;
+			bool send_gain_changed = false;
 			// False while the sound waits for a free instance slot.
 			bool started = false;
 			std::uint64_t seed = 0;
