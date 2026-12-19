@@ -1,8 +1,9 @@
 // That a synth with one bus renders exactly what it did before buses existed.
-// The hashes were recorded from the build before the engine had buses. A change
-// of them is a change of the sound: do not update them for a feature. Each case
-// renders in both output stages. The stage came later: the hashes of 'none' are
-// the ones from before it, and those of 'c64' were recorded when it was added.
+// A change of the hashes is a change of the sound: do not update them for a
+// feature. Each case renders in both output stages. The hashes were recorded
+// again when the decimator changed how it sums its filter (#143), which changes
+// the output very slightly. Before that, the buses and the output stage left
+// them unchanged.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -49,8 +50,8 @@ const cases: readonly Case[] = [
 		sounds: [{ program: pulse, seed: 0 }],
 		seconds: 0.6,
 		sha256: {
-			none: '8ef7f20614cea5f9e21a39be59afa26c7585cfbb82a3eef22aef81704ef93975',
-			c64: '866d8e602b3c8121a186146f9d8d5ff6807d39c21e29eb87fae0b3885eb23ae7',
+			none: '54833dbb620ed042daddc25b0b8ecfb98505e32f9c9cf84025f7b516a8a06f9d',
+			c64: '62e1ec60dc30b5dfc1b0b27a7b3c10f4aebeaa8641b5270468e07cb22a7e80a4',
 		},
 	},
 	{
@@ -58,8 +59,8 @@ const cases: readonly Case[] = [
 		sounds: [{ program: chord, seed: 1 }],
 		seconds: 0.8,
 		sha256: {
-			none: 'aadb9769e08f4dc08340f5e6e998a055c943bb842ee798e2f311154e85317e33',
-			c64: 'a813b9fd376d341649857dc29f8d24fe1a26d6d5534c32d23ed17ca5a29d0aa4',
+			none: '45ae657f6e3ff5d9ec24fa4863825ee880f2de33e0551fa7abfc3e122032b31a',
+			c64: '70aacdfba06704eaf30fd049b568bd53071f8bc3dbc9d36c168f80c126f3ad7f',
 		},
 	},
 	{
@@ -67,8 +68,8 @@ const cases: readonly Case[] = [
 		sounds: [{ program: noise, seed: 7 }],
 		seconds: 0.5,
 		sha256: {
-			none: '79c77854abe86cb3780b39739c2cda50d64cc1221d247b97ff357d72e1bbb83e',
-			c64: '36a341f7977c9708be2c8ca80e44724f258eb6f51b708eaa71171b3d2a4a1295',
+			none: '7dc2fb7af021cbeee47882e00cb0c2ac0701465bc7029e7bf9a89cc56578eaa2',
+			c64: '8fb75037ef777476b20d6c486489a7f040f2b6d484a851c83aa71cfa6944325a',
 		},
 	},
 	{
@@ -76,8 +77,8 @@ const cases: readonly Case[] = [
 		sounds: [{ program: gritty, seed: 3 }],
 		seconds: 0.9,
 		sha256: {
-			none: 'b6dd980c71b584db40a98146085d39909d0b929a53a907f773cf482ba41b8141',
-			c64: 'd597745f8ace79896be69cd4cf323ad598520c6935066a5269fa02e0b7de67f5',
+			none: '23cc9ad1b51ecc2aafe63707480c363eafd4dac80278d4c0cc254814fd2d3aea',
+			c64: '84753ecef3421055fde891b4d96cecfcbd253e542db0904ef60df6381cd436ee',
 		},
 	},
 	{
@@ -90,8 +91,8 @@ const cases: readonly Case[] = [
 		],
 		seconds: 1,
 		sha256: {
-			none: '06abe83b61652d29b1799a9db9cda00b902d6ce3bcb9559d9fe8ab27d83c5830',
-			c64: '0111e79de38b78e860ef14826175d9dfd7e117950c13fbad9826673d3f06dd29',
+			none: '24b7e31843bca95a339b1e895aad521c6a3e0d237a048c3241dc4173b0e0e5c0',
+			c64: '053173234eadd909e2c0901f3dec311501c3995e65423e5ffac9c4247ae2a707',
 		},
 	},
 ];

@@ -4,11 +4,13 @@
 #include "BesselI0.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -25,7 +27,11 @@ namespace glirps::impl
 	//
 	// The history holds every input twice, one tap count apart, so that the
 	// latest inputs are always one contiguous window and the filter needs no
-	// wrapping index.
+	// wrapping index. The taps are symmetric, so the two inputs that share a
+	// tap are added before they are multiplied, and the products are summed in
+	// `sum_lanes` separate sums that are added at the end. The order of every
+	// addition is fixed by the code, not by the compiler, so the output does
+	// not depend on how the loop is vectorized.
 	class Decimator
 	{
 	public:
@@ -79,10 +85,7 @@ namespace glirps::impl
 				return std::nullopt;
 			phase_ = 0;
 
-			// The latest `tap_count` inputs, oldest first. The first tap weighs
-			// the latest input, as the taps are added in order from the first.
-			const std::span<const float> window = std::span<const float>(history_).subspan(write_pos_, tap_count);
-			return std::inner_product(taps_.begin(), taps_.end(), window.rbegin(), 0.0f);
+			return filter();
 		}
 
 		// Group delay in decimated output frames, `(taps - 1) / (2 * factor)`.
@@ -102,6 +105,46 @@ namespace glirps::impl
 		}
 
 	private:
+		// The number of separate sums of the filter. Part of the result, as it
+		// sets the order of the additions.
+		static constexpr std::size_t sum_lanes = 16;
+
+		// Applies the filter to the latest inputs. The tap at either end weighs
+		// the oldest and the latest input, and the center tap the middle one.
+		// NOLINTNEXTLINE(bugprone-exception-escape): the window starts below the tap count and has its length.
+		[[nodiscard]] float filter() const noexcept
+		{
+			const std::size_t tap_count = taps_.size();
+			const std::size_t half = tap_count / 2;
+			// The latest `tap_count` inputs, oldest first.
+			const std::span<const float> window = std::span<const float>(history_).subspan(write_pos_, tap_count);
+			const std::span<const float> outer_taps = std::span<const float>(taps_).first(half);
+			const std::span<const float> older = window.first(half);
+			const std::span<const float> newer = window.last(half);
+
+			// Lane `j` sums the taps `j`, `j + sum_lanes`, `j + 2 * sum_lanes`
+			// and so on, from the outside in.
+			std::array<float, sum_lanes> lanes{};
+			auto tap = outer_taps.begin();
+			auto old_input = older.begin();
+			auto new_input = newer.rbegin();
+			const auto add = [&](float& lane)
+			{
+				lane += *tap * (*old_input + *new_input);
+				++tap;
+				++old_input;
+				++new_input;
+			};
+			for (std::size_t full = half / sum_lanes; full > 0; --full)
+				std::ranges::for_each(lanes, add);
+			std::ranges::for_each(std::span<float>(lanes).first(half % sum_lanes), add);
+
+			float sum = taps_.at(half) * history_.at(write_pos_ + half);
+			for (const float lane : lanes)
+				sum += lane;
+			return sum;
+		}
+
 		// Kaiser design with band edges relative to the output rate so no
 		// rate aliases: the stopband begins at the output Nyquist, which
 		// is where folding starts, and the transition band is one sixth
@@ -176,6 +219,9 @@ namespace glirps::impl
 			// Normalize to unity DC gain, so the passband sits at 0 dB.
 			for (float& tap : taps_)
 				tap = static_cast<float>(static_cast<double>(tap) / gain);
+			// The window and the ideal response are even functions of the same
+			// argument, so the taps are exactly symmetric. `filter` relies on it.
+			assert(std::ranges::equal(taps_, taps_ | std::views::reverse));
 		}
 
 		std::uint32_t output_rate_hz_;
