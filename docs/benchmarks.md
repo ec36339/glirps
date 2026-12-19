@@ -66,6 +66,25 @@ The repository keeps no results: a number from one machine, or from one day, is 
 
 In the pull request, give a summary: the machine, the compiler, the benchmarks that changed, and by how much. Do not attach the JSON unless someone needs it. If you do, remove `host_name` and `executable` from its `context` first, as `run.sh` does: they name the machine and its folders.
 
+## Instruction counts in CI
+
+Timing on CI's shared machines varies too much to fail a pull request on it. CI counts instructions instead: the job *Instruction Counts* runs a set of benchmarks under Valgrind's Cachegrind, in the pull request and in its target branch, on Linux with Clang 22 and libc++. An instruction count does not depend on the machine or its load: the same build gives the same count, to about one instruction in a million.
+
+The set covers the engine at oversampling 16 and 4, each part of the render on its own (the decimator, a voice step, the envelope, the filter), and the control side. The parts have benchmarks of their own, so that a change of one part does not hide behind the others in the engine's count. Each benchmark runs with one iteration and with many, and the difference, divided by the iterations, is the count per iteration, without the work of starting the program.
+
+The job writes a table of both counts to the summary of its run. If a count grows by more than 2%, the job fails. If that is intended, as when a change does more work for a better sound, say why in the pull request, add the label `performance-accepted`, and re-run the failed jobs: the job then passes with a warning. Adding the label alone starts no run.
+
+A count is not a time. It sees more work, but not work that waits less or misses the cache less: a change that made the decimator 27 times as fast halved its instructions. A count that falls says little, and one that grows does not always mean slower code, so the timed benchmarks above still measure a change.
+
+To count locally, with Valgrind installed, in a Release build:
+
+```sh
+benchmarks/count-instructions.sh count out/build/linux-release/benchmarks/glirps_benchmarks out/bench/after.txt
+benchmarks/count-instructions.sh compare out/bench/before.txt out/bench/after.txt 2
+```
+
+Counts are comparable only from the same compiler and flags. Those of a Windows build, or another compiler, differ from CI's.
+
 ## glirps-js
 
 `extras/js/test/benchmark.ts` measures glirps-js. It is a Node program, not a Google Benchmark one, and is separate from the C++ benchmarks above.
