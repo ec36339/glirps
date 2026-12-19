@@ -36,23 +36,19 @@ option(GLIRPS_BUILD_EXAMPLES "Build the examples" ${glirps_build_examples_defaul
 option(GLIRPS_BUILD_GOLDEN "Add glirps::golden, the golden render checks for consumers" OFF)
 
 # The performance benchmarks, with Google Benchmark. See `docs/benchmarks.md`.
-# Built by default only when this is the top-level project, and only on Windows
-# and Linux, which their pinning to a core supports. OFF turns them off anywhere.
+# Built by default only when this is the top-level project. Not with Emscripten,
+# where there is no native process to time. OFF turns them off anywhere.
 set(glirps_build_benchmarks_default OFF)
 if(PROJECT_IS_TOP_LEVEL)
 	set(glirps_build_benchmarks_default ON)
 endif()
-option(GLIRPS_BUILD_BENCHMARKS "Build the performance benchmarks (Windows and Linux only)"
+option(GLIRPS_BUILD_BENCHMARKS "Build the performance benchmarks (not with Emscripten)"
 	${glirps_build_benchmarks_default})
-set(glirps_benchmarks_supported OFF)
-if(CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
-	set(glirps_benchmarks_supported ON)
-endif()
-if(GLIRPS_BUILD_BENCHMARKS AND NOT glirps_benchmarks_supported)
-	message(STATUS "Not building the benchmarks: ${CMAKE_SYSTEM_NAME} is not supported, only Windows and Linux.")
+if(GLIRPS_BUILD_BENCHMARKS AND EMSCRIPTEN)
+	message(STATUS "Not building the benchmarks: they do not support Emscripten.")
 endif()
 set(glirps_build_benchmarks OFF)
-if(GLIRPS_BUILD_BENCHMARKS AND glirps_benchmarks_supported)
+if(GLIRPS_BUILD_BENCHMARKS AND NOT EMSCRIPTEN)
 	set(glirps_build_benchmarks ON)
 endif()
 

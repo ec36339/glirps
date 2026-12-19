@@ -69,6 +69,8 @@ int main(int argc, char** argv)
 		benchmark::AddCustomContext("compiler", "msvc " + std::to_string(_MSC_FULL_VER));
 #elif defined(__GNUC__)
 		benchmark::AddCustomContext("compiler", std::string("gcc ") + __VERSION__);
+#else
+		benchmark::AddCustomContext("compiler", "unknown");
 #endif
 		benchmark::AddCustomContext("sub_block_frame_count", std::to_string(glirps::sub_block_frame_count));
 

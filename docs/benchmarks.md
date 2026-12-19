@@ -1,6 +1,6 @@
 # Benchmarks
 
-The benchmarks measure the cost of rendering and of the control side, so that a change can be compared with the code before it. They are for development of GLIRPS, not for consumers. `GLIRPS_BUILD_BENCHMARKS` is on by default when GLIRPS is the top-level project and off otherwise; setting it off turns them off anywhere. They build only on Windows and Linux, as pinning to a core is written for those two. On another system, CMake skips them with a message.
+The benchmarks measure the cost of rendering and of the control side, so that a change can be compared with the code before it. They are for development of GLIRPS, not for consumers. `GLIRPS_BUILD_BENCHMARKS` is on by default when GLIRPS is the top-level project and off otherwise; setting it off turns them off anywhere. They are not built with Emscripten. Pinning to a core uses `SetProcessAffinityMask` or `sched_setaffinity`, whichever the system has; where it has neither, the benchmarks still build and run, and only `--pin_core` fails.
 
 ## What they measure
 

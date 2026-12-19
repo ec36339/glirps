@@ -9,6 +9,8 @@ namespace glirps::benchmarks
 	// needs no special rights: on Windows, not on Linux. Throws
 	// `std::runtime_error` if the core cannot be used.
 	//
-	// The build compiles one implementation, for Windows or for Linux.
+	// The build compiles one implementation, chosen by the API the system has:
+	// `SetProcessAffinityMask`, `sched_setaffinity`, or neither, where this
+	// always throws.
 	void pinToCore(std::uint32_t core);
 }
