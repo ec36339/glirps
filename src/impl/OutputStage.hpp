@@ -37,7 +37,9 @@ namespace glirps::impl
 		// Reserves the state of one channel, so the default mixer never needs
 		// an allocation. Throws `std::bad_alloc`.
 		explicit OutputStage(const AllocatorRef& allocator)
-			: channels_(Allocator<ChannelState>(allocator))
+			// With a count, as the constructor that takes only an allocator is
+			// `noexcept`, yet allocates in MSVC debug builds.
+			: channels_(0, Allocator<ChannelState>(allocator))
 		{
 			channels_.reserve(1);
 		}
