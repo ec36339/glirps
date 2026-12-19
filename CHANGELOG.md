@@ -10,6 +10,7 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 - **Tests on Windows** ([#138](https://github.com/ec36339/glirps/issues/138)): the tests failed to compile with clang-cl, as the UCRT deprecates `getenv`, which they used to read `GLIRPS_TEST_OUTPUT_STAGE`, and warnings are errors. The tests now take the command-line option `--output-stage=c64|none` instead of the environment variable. The library itself was not affected.
 - **Failed allocations in Windows debug builds** ([#140](https://github.com/ec36339/glirps/issues/140)): with custom `AllocatorCallbacks`, `synthCreate` and `blockRendererCreate` could terminate the program when an allocation failed. They now return `allocation_failure`. Release builds were not affected.
+- **Render performance** ([#143](https://github.com/ec36339/glirps/issues/143)): the decimator, which takes most of the render time, is about 3.6 times as fast. It used an integer division for every tap of its filter. A chip instance now renders about 2.6 to 3 times as fast: at 48000 Hz with the default oversampling of 16, one instance takes about 4 to 5% of a core instead of 12 to 13%, measured on a Ryzen 7 7445HS. The output does not change.
 
 ## [0.3.0] "Bitcrush" - 2026-12-18
 

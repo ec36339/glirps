@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace glirps::impl
@@ -20,6 +22,10 @@ namespace glirps::impl
 	// Taps are never computed on the render path.
 	// Only the decimated output samples are computed, which avoids filtering
 	// samples that would be discarded.
+	//
+	// The history holds every input twice, one tap count apart, so that the
+	// latest inputs are always one contiguous window and the filter needs no
+	// wrapping index.
 	class Decimator
 	{
 	public:
@@ -37,7 +43,7 @@ namespace glirps::impl
 			, oversampling_factor_(oversampling_factor)
 			, generation_rate_hz_(output_rate_hz * oversampling_factor)
 			, taps_(computeTapCount(output_rate_hz_, generation_rate_hz_), 0.0f, Allocator<float>(allocator))
-			, history_(taps_.size(), 0.0f, Allocator<float>(allocator))
+			, history_(2 * taps_.size(), 0.0f, Allocator<float>(allocator))
 		{
 			computeTaps();
 		}
@@ -51,32 +57,32 @@ namespace glirps::impl
 			oversampling_factor_ = oversampling_factor;
 			generation_rate_hz_ = output_rate_hz * oversampling_factor;
 			computeTaps();
-			history_.assign(taps_.size(), 0.0f);
+			history_.assign(2 * taps_.size(), 0.0f);
 			write_pos_ = 0;
 			phase_ = 0;
 		}
 
 		// Feeds one oversampled input sample. Returns the decimated output
 		// every `oversampling_factor` inputs, otherwise no value.
-		// NOLINTNEXTLINE(bugprone-exception-escape): every index is reduced modulo the size.
+		// NOLINTNEXTLINE(bugprone-exception-escape): `write_pos_` is below the tap count.
 		std::optional<float> process(float input) noexcept
 		{
+			const std::size_t tap_count = taps_.size();
 			history_.at(write_pos_) = input;
-			write_pos_ = (write_pos_ + 1) % history_.size();
+			history_.at(write_pos_ + tap_count) = input;
+			++write_pos_;
+			if (write_pos_ == tap_count)
+				write_pos_ = 0;
 
 			++phase_;
 			if (phase_ < oversampling_factor_)
 				return std::nullopt;
 			phase_ = 0;
 
-			float sum = 0.0f;
-			std::size_t index = (write_pos_ + history_.size() - 1) % history_.size();
-			for (const float tap : taps_)
-			{
-				sum += tap * history_.at(index);
-				index = (index + history_.size() - 1) % history_.size();
-			}
-			return sum;
+			// The latest `tap_count` inputs, oldest first. The first tap weighs
+			// the latest input, as the taps are added in order from the first.
+			const std::span<const float> window = std::span<const float>(history_).subspan(write_pos_, tap_count);
+			return std::inner_product(taps_.begin(), taps_.end(), window.rbegin(), 0.0f);
 		}
 
 		// Group delay in decimated output frames, `(taps - 1) / (2 * factor)`.
@@ -90,7 +96,7 @@ namespace glirps::impl
 		// NOLINTNEXTLINE(bugprone-exception-escape): the size does not change, so nothing is allocated.
 		void reset() noexcept
 		{
-			history_.assign(taps_.size(), 0.0f);
+			history_.assign(2 * taps_.size(), 0.0f);
 			write_pos_ = 0;
 			phase_ = 0;
 		}
@@ -176,8 +182,10 @@ namespace glirps::impl
 		std::uint32_t oversampling_factor_;
 		std::uint32_t generation_rate_hz_;
 		std::vector<float, Allocator<float>> taps_;
+		// Twice the tap count: input `i` is at `i` and `i + taps_.size()`.
 		std::vector<float, Allocator<float>> history_;
-		std::uint32_t write_pos_ = 0;
+		// Where the next input goes, below the tap count.
+		std::size_t write_pos_ = 0;
 		std::uint32_t phase_ = 0;
 	};
 }
