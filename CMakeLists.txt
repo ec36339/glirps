@@ -35,6 +35,27 @@ option(GLIRPS_BUILD_EXAMPLES "Build the examples" ${glirps_build_examples_defaul
 
 option(GLIRPS_BUILD_GOLDEN "Add glirps::golden, the golden render checks for consumers" OFF)
 
+# The performance benchmarks, with Google Benchmark. See `docs/benchmarks.md`.
+# Built by default only when this is the top-level project, and only on Windows
+# and Linux, which their pinning to a core supports. OFF turns them off anywhere.
+set(glirps_build_benchmarks_default OFF)
+if(PROJECT_IS_TOP_LEVEL)
+	set(glirps_build_benchmarks_default ON)
+endif()
+option(GLIRPS_BUILD_BENCHMARKS "Build the performance benchmarks (Windows and Linux only)"
+	${glirps_build_benchmarks_default})
+set(glirps_benchmarks_supported OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	set(glirps_benchmarks_supported ON)
+endif()
+if(GLIRPS_BUILD_BENCHMARKS AND NOT glirps_benchmarks_supported)
+	message(STATUS "Not building the benchmarks: ${CMAKE_SYSTEM_NAME} is not supported, only Windows and Linux.")
+endif()
+set(glirps_build_benchmarks OFF)
+if(GLIRPS_BUILD_BENCHMARKS AND glirps_benchmarks_supported)
+	set(glirps_build_benchmarks ON)
+endif()
+
 if(GLIRPS_ENABLE_TSAN AND WIN32)
 	message(FATAL_ERROR "GLIRPS_ENABLE_TSAN is not supported on Windows: LLVM provides no ThreadSanitizer runtime for it.")
 endif()
@@ -179,10 +200,10 @@ if(GLIRPS_ENABLE_TSAN)
 	target_link_options(glirps_tsan PUBLIC -fsanitize=thread)
 endif()
 
-# The golden render checks, for consumers and the tests. Headers only, so their
-# code is compiled as part of the target that links them, with its flags. They
-# are not installed.
-if(GLIRPS_BUILD_GOLDEN OR GLIRPS_BUILD_TESTS)
+# The golden render checks, for consumers, the tests, and the benchmarks, which
+# build their programs with them. Headers only, so their code is compiled as part
+# of the target that links them, with its flags. They are not installed.
+if(GLIRPS_BUILD_GOLDEN OR GLIRPS_BUILD_TESTS OR glirps_build_benchmarks)
 	add_library(glirps_golden INTERFACE)
 	add_library(glirps::golden ALIAS glirps_golden)
 	target_sources(glirps_golden
@@ -251,4 +272,8 @@ endif()
 if(GLIRPS_BUILD_TESTS)
 	enable_testing()
 	add_subdirectory(tests)
+endif()
+
+if(glirps_build_benchmarks)
+	add_subdirectory(benchmarks)
 endif()

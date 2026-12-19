@@ -17,7 +17,7 @@ FetchContent_Declare(glirps
 	GIT_TAG v0.3.0)
 FetchContent_MakeAvailable(glirps)
 
-foreach(unwanted IN ITEMS glirps_tests glirps_tests_tsan hello-wav gtest glirps_docs glirps_golden glirps::golden)
+foreach(unwanted IN ITEMS glirps_tests glirps_tests_tsan hello-wav gtest glirps_docs glirps_benchmarks benchmark glirps_golden glirps::golden)
 	if(TARGET ${unwanted})
 		message(FATAL_ERROR "A consumer must not get the target `${unwanted}`.")
 	endif()
