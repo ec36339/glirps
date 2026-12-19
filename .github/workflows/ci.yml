@@ -416,7 +416,34 @@ jobs:
             exit 1
           fi
 
+      # The notes of the development build: the entries under `[Unreleased]` in
+      # `CHANGELOG.md`, with links to the files at this commit. Taken here, as
+      # `publish` runs no code of the repository. A release leaves `[Unreleased]`
+      # empty, which is no error. Every run takes them, so that a pull request
+      # shows what its push would publish.
+      - name: Take the notes from the changelog
+        run: |
+          mkdir -p "$RUNNER_TEMP/notes"
+          if section=$(bash .github/scripts/changelog-section.sh Unreleased "$GITHUB_SHA"); then
+            printf '%s\n' "$section" >"$RUNNER_TEMP/notes/notes.md"
+          else
+            if ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+              echo "::warning::CHANGELOG.md has no [Unreleased] section."
+            fi
+            echo 'No changes are listed yet.' >"$RUNNER_TEMP/notes/notes.md"
+          fi
+          cat "$RUNNER_TEMP/notes/notes.md"
+
       # For `publish`, which runs only if the whole run passes.
+      - name: Keep the notes for publishing
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: glirps-js-development-notes
+          path: ${{ runner.temp }}/notes/notes.md
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Keep the package for publishing
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -673,8 +700,10 @@ jobs:
   # pre-release with the tag `dev-<commit>`, and deletes the older ones, so that
   # only the latest development build is kept. Releases are immutable once
   # published, and the name of a tag that an immutable release used cannot be
-  # used again, so every build has its own tag. The only job that may write
-  # contents. It checks out nothing and runs no code that the build downloads.
+  # used again, so every build has its own tag. Its notes are the entries under
+  # `[Unreleased]` that `javascript` took from the changelog, and a link to the
+  # commits since the newest release. The only job that may write contents. It
+  # checks out nothing and runs no code that the build downloads.
   publish:
     name: Publish the development build
     needs: ci-result
@@ -725,6 +754,23 @@ jobs:
           sha256sum --check "${zips[0]}.sha256"
           echo "zip=${zips[0]}" >>"$GITHUB_OUTPUT"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.head.outputs.current == 'true'
+        with:
+          name: glirps-js-development-notes
+          path: ${{ runner.temp }}/notes
+
+      - name: Check the notes
+        if: steps.head.outputs.current == 'true'
+        working-directory: ${{ runner.temp }}/notes
+        run: |
+          shopt -s nullglob
+          files=(*)
+          if [[ ${files[*]} != notes.md ]]; then
+            echo "::error::Expected the notes, not: ${files[*]}"
+            exit 1
+          fi
+
       # The new release is made as a draft, which can take files, and published
       # once its files are checked: GitHub may rename a file whose name it does
       # not accept, which would break the checksum file. Then the older
@@ -740,7 +786,7 @@ jobs:
           set -o pipefail
           api=repos/$GITHUB_REPOSITORY
           tag=dev-${GITHUB_SHA::7}
-          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: the next merge replaces it."
+          repository=https://github.com/$GITHUB_REPOSITORY
 
           # Calls GitHub, and shows its whole answer if the call fails.
           call() {
@@ -759,6 +805,24 @@ jobs:
               | select(.tag_name | startswith("dev-") or . == "develop-build")
               | "\(.id) \(.draft) \(.tag_name)"'
           }
+
+          # The newest release, by version rather than by the date it was
+          # published, so that a later patch of an older version does not count.
+          base=$(call "$api/releases?per_page=100" | jq -r '.[]
+            | select((.draft or .prerelease) | not) | .tag_name | select(startswith("v"))' |
+            sort -V | tail -n 1)
+          notes="The JavaScript package of commit $GITHUB_SHA on \`develop\`, the latest one that passed CI. This is a development build, not a release: the next merge replaces it."
+          if [[ -n $base ]]; then
+            notes+=$'\n\n'"Changes since [$base]($repository/releases/tag/$base), as listed under \`[Unreleased]\` in [\`CHANGELOG.md\`]($repository/blob/$GITHUB_SHA/CHANGELOG.md), where they may still change before the next release. All commits: [$base...${GITHUB_SHA::7}]($repository/compare/$base...$GITHUB_SHA)."
+          else
+            notes+=$'\n\n'"Changes as listed under \`[Unreleased]\` in [\`CHANGELOG.md\`]($repository/blob/$GITHUB_SHA/CHANGELOG.md), where they may still change before the next release."
+          fi
+          section=$(<"$RUNNER_TEMP/notes/notes.md")
+          # GitHub takes at most 125,000 characters.
+          if ((${#notes} + ${#section} > 120000)); then
+            section="The list is too long for these notes; see \`CHANGELOG.md\`."
+          fi
+          notes+=$'\n\n'"$section"
 
           published=no
           list=$(builds)
