@@ -66,6 +66,51 @@ The repository keeps no results: a number from one machine, or from one day, is 
 
 In the pull request, give a summary: the machine, the compiler, the benchmarks that changed, and by how much. Do not attach the JSON unless someone needs it. If you do, remove `host_name` and `executable` from its `context` first, as `run.sh` does: they name the machine and its folders.
 
+## glirps-js
+
+`extras/js/test/benchmark.ts` measures glirps-js. It is a Node program, not a Google Benchmark one, and is separate from the C++ benchmarks above.
+
+It creates a synth through the real worklet script and wasm, which the tests run in Node with a fake `AudioContext`, and starts held sounds. Then it times the processor's `process()` call, one render quantum of 128 frames each, and nothing else: no messages arrive meanwhile. The engine's `render` does the control side and the render of each sub-block of 64 frames, so the time is both, as in the `Engine` group above. The scenarios have the names of that group, with `os:4` as the default oversampling of glirps-js. The `sounds:0` scenario is an empty synth: it shows the fixed overhead of the worklet and the engine.
+
+For each scenario it prints the median over the repetitions of the mean time per quantum, the time per sub-block (half of it, to compare with the C++ numbers), the load in percent of one core in real time (the time of a quantum divided by its 128 frames of audio), the coefficient of variation of the repetitions, and the longest single quantum. The longest quantum matters to the audio thread, but a single value is noisy: Node's garbage collector and the operating system add to it.
+
+Build it with the rest of glirps-js. [`extras/js/README.md`](https://github.com/ec36339/glirps/blob/develop/extras/js/README.md) says what the toolchain needs (Emscripten and Node). From `extras/js`:
+
+```sh
+cmake --preset wasm
+cmake --build --preset wasm
+```
+
+Run it from the repository root. The output folder of the preset is `out/build/wasm`:
+
+```sh
+node out/build/wasm/test/benchmark.js --repetitions=5 --min-time=0.5 --out=out/bench/js-before.json
+```
+
+`--filter=<regex>` selects scenarios by name, `--quick` makes a very short run to check that it works, and `--out=<file>` writes the results as JSON. The JSON names the commit, Node, Emscripten, the CPU and the operating system, and no host or folder. The `benchmark-smoke` test in `ctest --preset wasm` runs `--quick`, so the benchmark keeps working. Its numbers mean nothing.
+
+The advice on [running](#running) holds here too: AC power, a quiet machine, the same cores each time. But pin Node to a few fast cores, not to one: Node runs its garbage collector and compiler on threads of their own, which on a single core interrupt the benchmark. On a Ryzen 7 7445HS, a single core made the mean 8% slower and the longest quantum 5 to 10 ms instead of 0.5 to 2 ms. On Linux, with cores 0, 1, 8 and 9:
+
+```sh
+taskset -c 0,1,8,9 node out/build/wasm/test/benchmark.js
+```
+
+On Windows, from `cmd`, with the cores as a bit mask in hexadecimal (cores 0, 1, 8 and 9 are `303`):
+
+```bat
+start /affinity 303 /wait /high node out\build\wasm\test\benchmark.js
+```
+
+To find where the time goes, let Node profile the run. The wasm functions show up in the profile, but as `wasm-function[N]` with their index, as the release build of the module has no names:
+
+```sh
+node --cpu-prof --cpu-prof-dir=out/prof out/build/wasm/test/benchmark.js --filter=four_voices/sounds:1/
+```
+
+Open the `.cpuprofile` file in the Chrome DevTools or another viewer of the format.
+
+To measure a change, run before and after it in one session, as for the C++ benchmarks: see [comparing a change](#comparing-a-change).
+
 ## Before you change the render path
 
 A faster render must render the same output. Run the tests in a Debug build, so that assertions are active, and check that the golden hashes are unchanged. The stored hashes come from Clang with libc++ on x86-64 Linux, so other builds cannot compare them; see [the golden checks](golden-checks.md).

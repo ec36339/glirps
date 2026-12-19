@@ -160,6 +160,22 @@ export class FakeContext {
 		return this as unknown as AudioContext;
 	}
 
+	/**
+	 * Returns a function that makes the newest synth's processor render one
+	 * quantum into `outputs`, and moves the context on by it. It does not let
+	 * messages arrive, so a benchmark can time the processor alone.
+	 */
+	quantumRenderer(): (outputs: Float32Array[][]) => void {
+		const node = this.nodes.at(-1);
+		if (!node) throw new Error('there is no synth');
+		globals['sampleRate'] = this.sampleRate;
+		return (outputs) => {
+			globals['currentFrame'] = this.frame;
+			node.processor.process([], outputs);
+			this.frame += this.quantumFrames;
+		};
+	}
+
 	/** Renders at least `seconds` of the newest synth's first bus. */
 	async render(seconds: number): Promise<Float32Array> {
 		return (await this.renderBuses(seconds))[0] as Float32Array;

@@ -187,6 +187,12 @@ add_test(NAME unit-output-stage-none
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(unit-output-stage-none PROPERTIES ENVIRONMENT GLIRPS_TEST_OUTPUT_STAGE=none)
 
+# A short run of the benchmark, so that it keeps working. Its numbers mean
+# nothing; see docs/benchmarks.md for how to measure.
+add_test(NAME benchmark-smoke
+	COMMAND ${GLIRPS_JS_NODE} test/benchmark.js --quick
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
 # The same tests, with the unpacked release package in place of the build.
 set(glirps_js_package_test
 	-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
