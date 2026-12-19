@@ -77,6 +77,90 @@ jobs:
             exit 1
           fi
 
+  # The instructions of a set of benchmarks, counted with Valgrind, in the pull
+  # request and in its target branch; see `docs/benchmarks.md`. A count that
+  # grows by more than the threshold fails, unless the pull request has the
+  # label `performance-accepted`, which turns the failure into a warning. Adding
+  # the label starts no run: re-run the failed jobs. A push to `develop` has
+  # nothing to compare with.
+  instruction-counts:
+    name: Instruction Counts
+    if: github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      THRESHOLD_PERCENT: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The target branch is built from the history.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-clang
+
+      - name: Install Valgrind
+        run: sudo apt-get install -y valgrind
+
+      # Only the benchmarks, without the tests and the examples.
+      - name: Build the pull request
+        run: |
+          cmake --preset linux-release -DGLIRPS_BUILD_TESTS=OFF -DGLIRPS_BUILD_EXAMPLES=OFF
+          cmake --build out/build/linux-release --target glirps_benchmarks
+
+      - name: Build the target branch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          cmake --preset linux-release -DGLIRPS_BUILD_TESTS=OFF -DGLIRPS_BUILD_EXAMPLES=OFF
+          cmake --build out/build/linux-release --target glirps_benchmarks
+
+      # The script of the pull request counts both, so that both run the same
+      # benchmarks. The target branch may not have all of them yet.
+      - name: Count the instructions
+        run: |
+          bash benchmarks/count-instructions.sh count out/build/linux-release/benchmarks/glirps_benchmarks \
+            "$RUNNER_TEMP/head.txt"
+          bash benchmarks/count-instructions.sh count --allow-missing \
+            "$RUNNER_TEMP/base/out/build/linux-release/benchmarks/glirps_benchmarks" "$RUNNER_TEMP/base.txt"
+
+      # The labels are read now, not from the event, so that a re-run sees a
+      # label added after the first run.
+      - name: Compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          status=0
+          bash benchmarks/count-instructions.sh compare "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt" \
+            "$THRESHOLD_PERCENT" >"$RUNNER_TEMP/table.md" || status=$?
+          if ((status != 0 && status != 3)); then
+            exit "$status"
+          fi
+          {
+            echo "## Instruction counts"
+            echo
+            echo "Instructions per iteration of each benchmark, in the target branch (base) and in this pull request" \
+              "(head). A change of more than $THRESHOLD_PERCENT% is marked."
+            echo
+            cat "$RUNNER_TEMP/table.md"
+          } >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/table.md"
+          if ((status == 0)); then
+            exit 0
+          fi
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/labels" --jq '.[].name')
+          if grep -qx performance-accepted <<<"$labels"; then
+            echo "::warning::Instruction counts grew by more than $THRESHOLD_PERCENT%, accepted by the label performance-accepted."
+            exit 0
+          fi
+          echo "::error::Instruction counts grew by more than $THRESHOLD_PERCENT%. If this is intended, add the label" \
+            "performance-accepted and re-run the failed jobs."
+          exit 1
+
   tsan:
     name: TSan Tests
     if: github.event.action != 'edited' || github.event.changes.base
@@ -535,8 +619,8 @@ jobs:
   repository:
     name: Repository hygiene
     if: ${{ !cancelled() }}
-    needs: [debug, release, tsan, core, consumers, examples, windows-debug, windows-release, windows-consumers,
-      docs, javascript, format, tidy, earlier-builds]
+    needs: [debug, release, instruction-counts, tsan, core, consumers, examples, windows-debug, windows-release,
+      windows-consumers, docs, javascript, format, tidy, earlier-builds]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -609,8 +693,8 @@ jobs:
   ci-result:
     name: CI Result
     if: always()
-    needs: [debug, release, tsan, core, consumers, examples, windows-debug, windows-release, windows-consumers,
-      docs, javascript, format, tidy, earlier-builds, repository]
+    needs: [debug, release, instruction-counts, tsan, core, consumers, examples, windows-debug, windows-release,
+      windows-consumers, docs, javascript, format, tidy, earlier-builds, repository]
     runs-on: ubuntu-24.04
     steps:
       - name: Check job results
@@ -618,6 +702,8 @@ jobs:
           TEXT_ONLY: ${{ github.event.action == 'edited' && !github.event.changes.base }}
           DEBUG: ${{ needs.debug.result }}
           RELEASE: ${{ needs.release.result }}
+          INSTRUCTION_COUNTS: ${{ needs.instruction-counts.result }}
+          EVENT: ${{ github.event_name }}
           TSAN: ${{ needs.tsan.result }}
           CORE: ${{ needs.core.result }}
           CONSUMERS: ${{ needs.consumers.result }}
@@ -640,8 +726,15 @@ jobs:
             builds=skipped
             earlier=success
           fi
+          # Instruction counts compare a pull request with its target branch, so a
+          # push has none.
+          counts=$builds
+          if [ "$EVENT" = push ]; then
+            counts=skipped
+          fi
           status=0
           for entry in "debug:$builds:$DEBUG" "release:$builds:$RELEASE" \
+              "instruction-counts:$counts:$INSTRUCTION_COUNTS" \
               "tsan:$builds:$TSAN" "core:$builds:$CORE" \
               "consumers:$builds:$CONSUMERS" "examples:$builds:$EXAMPLES" \
               "windows-debug:$builds:$WINDOWS_DEBUG" "windows-release:$builds:$WINDOWS_RELEASE" \
