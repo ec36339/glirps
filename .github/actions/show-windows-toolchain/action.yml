@@ -1,0 +1,18 @@
+name: Show the Windows toolchain
+description: >-
+  Prints the versions of Visual Studio, its MSVC tools, and its clang-cl, which
+  `cmake/clang-cl-toolchain.cmake` selects, on a GitHub-hosted Windows runner.
+
+runs:
+  using: composite
+  steps:
+    # The image may move to a newer Visual Studio under the same label, so each
+    # run records what it built with.
+    - name: Show the Windows toolchain
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -property installationPath
+        Write-Output "Visual Studio $(& $vswhere -latest -property catalog_productDisplayVersion) in $vs"
+        Write-Output "MSVC tools $(Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt")"
+        & "$vs\VC\Tools\Llvm\x64\bin\clang-cl.exe" --version

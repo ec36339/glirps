@@ -192,6 +192,107 @@ jobs:
       - name: Run and check the output
         run: ctest --preset linux-release -R "^hello_wav_hash$" --no-tests=error
 
+  # The Windows presets with the clang-cl of the runner's Visual Studio, as on a
+  # local Windows machine. The golden hashes are not compared on Windows, so
+  # their tests are skipped.
+  windows-debug:
+    name: Build and Test Windows Debug
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/show-windows-toolchain
+
+      - name: Configure
+        run: cmake --preset debug
+
+      - name: Build
+        run: cmake --build --preset debug
+
+      - name: Test
+        run: ctest --preset debug
+
+  windows-release:
+    name: Build and Test Windows Release
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/show-windows-toolchain
+
+      - name: Configure
+        run: cmake --preset release
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Test
+        run: ctest --preset release
+
+  # The consumers of the `consumers` job, built with clang-cl and the MSVC STL,
+  # and with strict warnings as errors. The flags replace CMake's defaults, so
+  # they keep `/EHsc`.
+  windows-consumers:
+    name: Windows Consumers
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    env:
+      CONSUMER_CXX_FLAGS: /EHsc /W4 /WX
+      # Git Bash would otherwise turn the flags above into paths.
+      MSYS_NO_PATHCONV: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/show-windows-toolchain
+
+      # CMake needs Windows paths, not those of Git Bash.
+      - name: Set the consumer arguments
+        run: |
+          root=$(cygpath -m "$PWD")
+          echo "CONSUMER_ARGS=-G Ninja -DCMAKE_BUILD_TYPE=Release" \
+            "-DCMAKE_TOOLCHAIN_FILE=$root/cmake/clang-cl-toolchain.cmake" >>"$GITHUB_ENV"
+          echo "PACKAGE_PREFIX=$root/out/install/package" >>"$GITHUB_ENV"
+
+      - name: Build and run the FetchContent consumer
+        run: |
+          cmake -S tests/consumers/fetch_content -B out/consumers/fetch_content $CONSUMER_ARGS \
+            -DCMAKE_CXX_FLAGS="$CONSUMER_CXX_FLAGS"
+          cmake --build out/consumers/fetch_content
+          out/consumers/fetch_content/consumer.exe
+
+      # The hashes cannot be compared on Windows, so the consumer renders every
+      # case and exits with 77. Any other exit code fails the step: 1 is a
+      # failed render, and 0 would mean the hashes were compared.
+      - name: Build and run the golden consumer
+        run: |
+          cmake -S tests/consumers/golden -B out/consumers/golden $CONSUMER_ARGS \
+            -DCMAKE_CXX_FLAGS="$CONSUMER_CXX_FLAGS"
+          cmake --build out/consumers/golden
+          status=0
+          out/consumers/golden/golden_parity.exe || status=$?
+          if ((status != 77)); then
+            echo "::error::The golden consumer exited with $status instead of 77."
+            exit 1
+          fi
+
+      - name: Install the package
+        run: |
+          cmake --preset package
+          cmake --build --preset package
+
+      - name: Build and run the find_package consumer
+        run: |
+          cmake -S tests/consumers/find_package -B out/consumers/find_package $CONSUMER_ARGS \
+            -DCMAKE_CXX_FLAGS="$CONSUMER_CXX_FLAGS" \
+            -DCMAKE_PREFIX_PATH="$PACKAGE_PREFIX"
+          cmake --build out/consumers/find_package
+          out/consumers/find_package/consumer.exe
+
   # The C++ API reference and the guides, and under `js/` the TypeScript API
   # reference. A Doxygen warning fails the build. The site of a pull request is
   # a download only; `deploy` publishes `develop`.
@@ -407,7 +508,8 @@ jobs:
   repository:
     name: Repository hygiene
     if: ${{ !cancelled() }}
-    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, format, tidy, earlier-builds]
+    needs: [debug, release, tsan, core, consumers, examples, windows-debug, windows-release, windows-consumers,
+      docs, javascript, format, tidy, earlier-builds]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -480,8 +582,8 @@ jobs:
   ci-result:
     name: CI Result
     if: always()
-    needs: [debug, release, tsan, core, consumers, examples, docs, javascript, format, tidy, earlier-builds,
-      repository]
+    needs: [debug, release, tsan, core, consumers, examples, windows-debug, windows-release, windows-consumers,
+      docs, javascript, format, tidy, earlier-builds, repository]
     runs-on: ubuntu-24.04
     steps:
       - name: Check job results
@@ -493,6 +595,9 @@ jobs:
           CORE: ${{ needs.core.result }}
           CONSUMERS: ${{ needs.consumers.result }}
           EXAMPLES: ${{ needs.examples.result }}
+          WINDOWS_DEBUG: ${{ needs.windows-debug.result }}
+          WINDOWS_RELEASE: ${{ needs.windows-release.result }}
+          WINDOWS_CONSUMERS: ${{ needs.windows-consumers.result }}
           DOCS: ${{ needs.docs.result }}
           JAVASCRIPT: ${{ needs.javascript.result }}
           FORMAT: ${{ needs.format.result }}
@@ -512,6 +617,8 @@ jobs:
           for entry in "debug:$builds:$DEBUG" "release:$builds:$RELEASE" \
               "tsan:$builds:$TSAN" "core:$builds:$CORE" \
               "consumers:$builds:$CONSUMERS" "examples:$builds:$EXAMPLES" \
+              "windows-debug:$builds:$WINDOWS_DEBUG" "windows-release:$builds:$WINDOWS_RELEASE" \
+              "windows-consumers:$builds:$WINDOWS_CONSUMERS" \
               "docs:$builds:$DOCS" "javascript:$builds:$JAVASCRIPT" \
               "format:$builds:$FORMAT" "tidy:$builds:$TIDY" \
               "earlier-builds:$earlier:$EARLIER_BUILDS" "repository:success:$REPOSITORY"; do
