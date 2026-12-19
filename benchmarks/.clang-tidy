@@ -1,0 +1,8 @@
+# The benchmarks use the checks of the root configuration, except:
+# - Magic numbers: the values of a scenario read best where they are used.
+# - The static analyzer: it flags the unused loop variable that Google
+#   Benchmark's `for (auto _ : state)` requires.
+InheritParentConfig: true
+Checks: >-
+  -clang-analyzer-*,
+  -cppcoreguidelines-avoid-magic-numbers

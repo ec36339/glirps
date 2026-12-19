@@ -168,6 +168,7 @@ ctest --preset linux-tsan -R "^glirps_tests_tsan$"
 | `GLIRPS_BUILD_TESTS` | `top-level` | Builds the tests. |
 | `GLIRPS_BUILD_EXAMPLES` | `top-level` | Builds the examples. |
 | `GLIRPS_BUILD_GOLDEN` | `OFF` | Adds `glirps::golden`, the [golden render checks](docs/golden-checks.md). Tests add it too. |
+| `GLIRPS_BUILD_BENCHMARKS` | `top-level` | Builds the [benchmarks](docs/benchmarks.md), not with Emscripten. They add `glirps::golden` too. |
 | `GLIRPS_INSTALL` | `top-level` | Adds the install rules and the CMake package. |
 | `GLIRPS_WARNINGS_AS_ERRORS` | `top-level` | Treats warnings in GLIRPS's own targets as errors. |
 | `GLIRPS_ENABLE_TSAN` | `OFF` | Adds a ThreadSanitizer-instrumented library and, if tests are on, its test. Needs Clang; not available on Windows. |
