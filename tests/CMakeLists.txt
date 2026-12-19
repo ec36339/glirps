@@ -75,6 +75,11 @@ set(glirps_test_sources
 set(glirps_test_support_sources
 	support/ScopedAllocationCounter.cpp)
 
+# The `main` of every test executable, in place of `GTest::gtest_main`: it also
+# reads the options of the tests, such as `--output-stage`.
+set(glirps_test_main_sources
+	support/TestMain.cpp)
+
 set(glirps_test_support_headers
 	support/BlockRendererApiTestSupport.hpp
 	support/ChipInstanceTestAccess.hpp
@@ -82,11 +87,13 @@ set(glirps_test_support_headers
 	support/LegacyEnvelope.hpp
 	support/ScopedAllocationCounter.hpp
 	support/SoundProgramTestSupport.hpp
-	support/SynthApiTestSupport.hpp)
+	support/SynthApiTestSupport.hpp
+	support/TestMain.hpp)
 
 add_executable(glirps_tests
 	${glirps_test_sources}
-	${glirps_test_support_sources})
+	${glirps_test_support_sources}
+	${glirps_test_main_sources})
 
 target_sources(glirps_tests
 	PRIVATE
@@ -102,18 +109,17 @@ target_link_libraries(glirps_tests
 	PRIVATE
 		glirps::glirps
 		glirps::golden
-		GTest::gmock
-		GTest::gtest_main)
+		GTest::gmock)
 
 target_compile_features(glirps_tests PRIVATE cxx_std_23)
 target_compile_options(glirps_tests PRIVATE ${glirps_compile_options})
 
 # One ctest entry per executable, not per GoogleTest case.
 add_test(NAME glirps_tests COMMAND glirps_tests)
-# The tests whose synths follow `GLIRPS_TEST_OUTPUT_STAGE`, again without the
-# output stage, as before it existed.
-add_test(NAME glirps_tests_output_stage_none COMMAND glirps_tests --gtest_filter=SynthVoiceControlTests.*)
-set_tests_properties(glirps_tests_output_stage_none PROPERTIES ENVIRONMENT GLIRPS_TEST_OUTPUT_STAGE=none)
+# The tests whose synths follow `--output-stage`, again without the output
+# stage, as before it existed.
+add_test(NAME glirps_tests_output_stage_none
+	COMMAND glirps_tests --output-stage=none --gtest_filter=SynthVoiceControlTests.*)
 
 # The same concurrency test, linked against the instrumented `glirps_tsan` so
 # ThreadSanitizer can observe races inside the library. Also built into
@@ -122,7 +128,8 @@ if(GLIRPS_ENABLE_TSAN)
 	# Does not compile `ScopedAllocationCounter.cpp`: its global `operator new`
 	# replacement would collide with the one ThreadSanitizer installs.
 	add_executable(glirps_tests_tsan
-		SynthConcurrencyTests.cpp)
+		SynthConcurrencyTests.cpp
+		${glirps_test_main_sources})
 	target_sources(glirps_tests_tsan
 		PRIVATE
 			${glirps_test_support_headers})
@@ -138,8 +145,7 @@ if(GLIRPS_ENABLE_TSAN)
 	target_link_libraries(glirps_tests_tsan
 		PRIVATE
 			glirps::glirps_tsan
-			GTest::gmock
-			GTest::gtest_main)
+			GTest::gmock)
 	add_test(NAME glirps_tests_tsan COMMAND glirps_tests_tsan)
 endif()
 

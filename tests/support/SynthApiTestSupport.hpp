@@ -4,13 +4,12 @@
 #include "glirps/glirps_handles.hpp"
 
 #include "SoundProgramTestSupport.hpp"
+#include "TestMain.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <span>
-#include <string_view>
 #include <vector>
 
 // Shared helpers for the tests of the free functions in `glirps/glirps.hpp`.
@@ -19,21 +18,6 @@ namespace glirps::test_support
 	inline constexpr std::uint32_t test_sample_rate_hz = 48000;
 	inline constexpr std::uint32_t test_oversampling_factor = 16;
 	inline constexpr std::uint32_t frames_per_base_tick = test_sample_rate_hz / control_grid_base_rate_hz;
-
-	// The output stage of a synth whose test names none: `c64`, the default, or
-	// `none` when the environment variable `GLIRPS_TEST_OUTPUT_STAGE` is `none`.
-	// CTest runs the tests that use it in both modes.
-	inline OutputStageMode getTestOutputStage()
-	{
-		static const OutputStageMode mode = []
-		{
-			// Read once, and no test sets the environment.
-			// NOLINTNEXTLINE(concurrency-mt-unsafe): see above.
-			const char* const value = std::getenv("GLIRPS_TEST_OUTPUT_STAGE");
-			return value != nullptr && std::string_view(value) == "none" ? OutputStageMode::none : OutputStageMode::c64;
-		}();
-		return mode;
-	}
 
 	// A one-voice program with no authored release: a sustained instance the
 	// consumer gates through `synthSetGate`.
