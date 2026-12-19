@@ -21,11 +21,11 @@ Existing sounds change. The new output stage and the new envelope release change
 
 ### Getting GLIRPS
 
-For the browser, `glirps-js-0.3.0.zip`, attached to this release, holds what a web page needs; see its `README.md` or [`extras/js`](https://github.com/ec36339/glirps/blob/v0.3.0/extras/js/README.md). The TypeScript API may still change, and no compatibility is promised.
+For the browser, `glirps-js-0.3.0.zip`, attached to this release, holds what a web page needs; see its `README.md` or [`extras/js`](extras/js/README.md). The TypeScript API may still change, and no compatibility is promised.
 
 The C++ library is used from source, as before: with `FetchContent` and `GIT_TAG v0.3.0`, or as an installed package. Ask for version 0.3: an installed package accepts only the same minor version, so `find_package(glirps 0.2 …)` does not find this release.
 
-To learn the C++ library, see the [tutorial](https://github.com/ec36339/glirps/blob/v0.3.0/docs/tutorial.md), and the [online API reference and guides](https://ec36339.github.io/glirps/), which follow the `develop` branch.
+To learn the C++ library, see the [tutorial](docs/tutorial.md), and the [online API reference and guides](https://ec36339.github.io/glirps/), which follow the `develop` branch.
 
 ### Breaking changes
 
