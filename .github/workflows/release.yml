@@ -111,8 +111,9 @@ jobs:
       - name: Check that the version is unused
         run: bash .github/scripts/check-release.sh unused "$VERSION"
 
+      # Links to files point to the commit, so they work in the draft too.
       - name: Take the notes from the changelog
-        run: bash .github/scripts/changelog-section.sh "$VERSION" >"$RUNNER_TEMP/notes.md"
+        run: bash .github/scripts/changelog-section.sh "$VERSION" "$GITHUB_SHA" >"$RUNNER_TEMP/notes.md"
 
       # `--target` is the commit itself, so the tag that publishing creates is
       # on it even if `develop` has moved on. GitHub adds its generated notes
