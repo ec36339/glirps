@@ -6,6 +6,11 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 ## [Unreleased]
 
+### Fixes
+
+- **Tests on Windows** ([#138](https://github.com/ec36339/glirps/issues/138)): the tests failed to compile with clang-cl, as the UCRT deprecates `getenv`, which they used to read `GLIRPS_TEST_OUTPUT_STAGE`, and warnings are errors. The tests now take the command-line option `--output-stage=c64|none` instead of the environment variable. The library itself was not affected.
+- **Failed allocations in Windows debug builds** ([#140](https://github.com/ec36339/glirps/issues/140)): with custom `AllocatorCallbacks`, `synthCreate` and `blockRendererCreate` could terminate the program when an allocation failed. They now return `allocation_failure`. Release builds were not affected.
+
 ## [0.3.0] "Bitcrush" - 2026-12-18
 
 ### Highlights
