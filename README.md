@@ -77,8 +77,8 @@ With `FetchContent` (CMake 3.24 or later):
 include(FetchContent)
 FetchContent_Declare(glirps
 	GIT_REPOSITORY https://github.com/ec36339/glirps.git
-	GIT_TAG v0.2.1
-	FIND_PACKAGE_ARGS 0.2 CONFIG)
+	GIT_TAG v0.3.0
+	FIND_PACKAGE_ARGS 0.3 CONFIG)
 FetchContent_MakeAvailable(glirps)
 
 target_link_libraries(my_game PRIVATE glirps::glirps)
@@ -89,7 +89,7 @@ If CMake finds a compatible installed package, it uses that instead of downloadi
 With an [installed package](#installing), whose prefix is on `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(glirps 0.2 CONFIG REQUIRED)
+find_package(glirps 0.3 CONFIG REQUIRED)
 target_link_libraries(my_game PRIVATE glirps::glirps)
 ```
 
