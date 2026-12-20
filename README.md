@@ -77,7 +77,7 @@ With `FetchContent` (CMake 3.24 or later):
 include(FetchContent)
 FetchContent_Declare(glirps
 	GIT_REPOSITORY https://github.com/ec36339/glirps.git
-	GIT_TAG v0.3.0
+	GIT_TAG v0.3.1
 	FIND_PACKAGE_ARGS 0.3 CONFIG)
 FetchContent_MakeAvailable(glirps)
 
