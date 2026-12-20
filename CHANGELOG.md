@@ -6,6 +6,27 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-20
+
+### Highlights
+
+This is a bugfix release of 0.3.0 "Bitcrush". The decimator, which takes most of the render time, was slow from the start: it is now about 27 times as fast at the default oversampling of 16, and a chip instance renders about 5 to 9 times as fast. The tests, which failed to compile and could crash on Windows, now build and pass there, and CI runs them on Windows. The release also adds benchmarks, and profiling the renderer led to the speedup.
+
+The changes to the output are expected to be inaudible: they are at most about −120 dBFS, but the golden hashes change.
+
+### Getting GLIRPS
+
+For the browser, `glirps-js-0.3.1.zip`, attached to this release, holds what a web page needs; see its `README.md` or [`extras/js`](https://github.com/ec36339/glirps/blob/v0.3.1/extras/js/README.md). The TypeScript API may still change, and no compatibility is promised.
+
+The C++ library is used from source, as before: with `FetchContent` and `GIT_TAG v0.3.1`, or as an installed package. `find_package(glirps 0.3 …)` finds this release. There are no API or ABI changes from 0.3.0.
+
+To learn it, see the [tutorial](https://github.com/ec36339/glirps/blob/v0.3.1/docs/tutorial.md), and the [online API reference and guides](https://ec36339.github.io/glirps/), which follow the `develop` branch.
+
+### New features
+
+- **Benchmarks** ([#21](https://github.com/ec36339/glirps/issues/21), [#147](https://github.com/ec36339/glirps/issues/147)): the executable `glirps_benchmarks` (Google Benchmark) measures the engine as glirps-js runs it, the control side, and the decimator, a voice, the envelope and the filter on their own. `extras/js/test/benchmark.ts` times the real worklet of glirps-js in Node. `GLIRPS_BUILD_BENCHMARKS` is on by default when GLIRPS is the top-level project, on Windows and Linux. [`docs/benchmarks.md`](https://github.com/ec36339/glirps/blob/v0.3.1/docs/benchmarks.md) describes how to measure and profile.
+- **Instruction counts in CI** ([#21](https://github.com/ec36339/glirps/issues/21)): a job counts the instructions of a set of benchmarks with Cachegrind, for the pull request and for its target branch, and fails the pull request if a count grows by more than 2%, unless it has the label `performance-accepted`.
+
 ### Behavior changes
 
 - **Output of the decimator** ([#143](https://github.com/ec36339/glirps/issues/143)): the decimator sums its filter in a different order, which makes it much faster (see below). The output changes by at most about 1e-6, or −120 dBFS, which is far below the resolution of 16-bit audio. A few samples in a thousand round to a different 16-bit value, so the golden hashes change.
@@ -252,7 +273,8 @@ To learn it, see the [tutorial](https://github.com/ec36339/glirps/blob/v0.1.1/do
 - At high pitch and an oversampling factor below the default, noise can shift less often than it should ([#15](https://github.com/ec36339/glirps/issues/15)).
 - Most of the envelope rate presets, used by the block renderer's rate index inputs, differ from the reference chip's timings ([#16](https://github.com/ec36339/glirps/issues/16)).
 
-[Unreleased]: https://github.com/ec36339/glirps/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ec36339/glirps/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/ec36339/glirps/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ec36339/glirps/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/ec36339/glirps/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ec36339/glirps/compare/v0.1.1...v0.2.0
