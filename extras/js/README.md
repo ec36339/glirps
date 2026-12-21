@@ -218,6 +218,8 @@ const drum: SoundProgram = {
 
 A release package is a zip file, `glirps-js-<version>.zip`, with one folder. It has the same version as the C++ library.
 
+A build of the same commit with the same tools gives the same zip file, byte for byte, so you can check a release by [building it yourself](../../extras/js/README.md#reproducing-a-release).
+
 The package of the latest development build is in the latest pre-release on the [releases page](https://github.com/ec36339/glirps/releases), with a tag such as `dev-abc1234`.
 
 | Files | Content |
@@ -282,6 +284,41 @@ To listen, build, then run in `extras/js`, and open the address it prints:
 ```
 node tools/serve.mjs ../../out/build/wasm
 ```
+
+## Reproducing a release
+
+The zip file of a release can be built again from its source, byte for byte. You need:
+
+- Emscripten **7.0.1**, set up as under [Building](#building).
+- The exact release of Node that CI uses, which [`.github/actions/setup-node/action.yml`](../../.github/actions/setup-node/action.yml) names. Node compresses the zip file, so another release may give different bytes.
+- Linux on x86-64, as CI uses. Other systems and versions may give different bytes.
+- CMake, Ninja, and Git.
+
+Clone the repository, check out the tag of the release, such as `v<version>`, and build:
+
+```
+git clone https://github.com/ec36339/glirps.git
+cd glirps
+git checkout v<version>
+cd extras/js
+npm ci
+cmake --preset wasm
+cmake --build --preset wasm
+sha256sum ../../out/build/wasm/package/glirps-js-<version>.zip
+```
+
+The clone must have no local changes, and a release is built without `GLIRPS_JS_VERSION_SUFFIX`.
+
+Each release on the [releases page](https://github.com/ec36339/glirps/releases) has the file `glirps-js-<version>.zip.sha256` with the SHA-256 to expect. The build writes a file of the same name next to its zip file, so save the one of the release somewhere else, and give its path:
+
+```
+cd ../../out/build/wasm/package
+sha256sum --check <download folder>/glirps-js-<version>.zip.sha256
+```
+
+A development build is reproduced the same way. Check out its commit, which `build.json` in the package names, and configure with `-DGLIRPS_JS_VERSION_SUFFIX=-dev.<first 7 digits of the commit>`.
+
+The releases up to 0.3.1 were made before builds were reproducible. Their zip files differ from a new build in the times and the order of the files, but you can compare their unpacked files with those in `out/build/wasm/package/staging`.
 
 ## API reference
 

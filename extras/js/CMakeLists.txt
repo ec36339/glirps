@@ -169,6 +169,7 @@ add_custom_target(glirps_js_package ALL
 		-DVERSION=${glirps_js_package_version}
 		-DEMSCRIPTEN_DIR=${EMSCRIPTEN_ROOT_PATH}
 		-DEMSCRIPTEN_VERSION=${EMSCRIPTEN_VERSION}
+		-DNODE=${GLIRPS_JS_NODE}
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/make-package.cmake
 	COMMENT "Making the release package"
 	VERBATIM)
