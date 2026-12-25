@@ -230,6 +230,26 @@ The package of the latest development build is in the latest pre-release on the 
 | `LICENSE`, `THIRD-PARTY-NOTICES.txt` | The license of GLIRPS, and the notices for the third-party code in the engine |
 | `build.json` | The version, the commit, the Emscripten version, and the SHA-256 of the wasm file |
 
+### Checking a package
+
+The `.sha256` file next to the zip file shows that a download is intact. The [GitHub CLI](https://cli.github.com/) also checks where it came from.
+
+Releases after 0.3.1, and development builds made since then, have an attestation: a signed statement of which workflow of this repository built the zip file, from which commit, and in which run. For a release:
+
+```
+gh attestation verify glirps-js-<version>.zip --repo ec36339/glirps --signer-workflow ec36339/glirps/.github/workflows/release.yml
+```
+
+For a development build, use `ci.yml` in place of `release.yml`.
+
+Published releases are immutable, and this checks that the zip file is the one in the release:
+
+```
+gh release verify-asset v<version> glirps-js-<version>.zip --repo ec36339/glirps
+```
+
+For a development build, give its tag, such as `dev-abc1234`, in place of `v<version>`. That works only until the next development build replaces it.
+
 ## Building
 
 You need:

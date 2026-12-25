@@ -802,7 +802,8 @@ jobs:
   # used again, so every build has its own tag. Its notes are the entries under
   # `[Unreleased]` that `javascript` took from the changelog, and a link to the
   # commits since the newest release. The only job that may write contents. It
-  # checks out nothing and runs no code that the build downloads.
+  # checks out nothing and runs no code that the build downloads. It therefore
+  # also attests the package.
   publish:
     name: Publish the development build
     needs: ci-result
@@ -816,6 +817,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -869,6 +872,14 @@ jobs:
             echo "::error::Expected the notes, not: ${files[*]}"
             exit 1
           fi
+
+      # Attested before it is published: a published release cannot be changed,
+      # so none is published without an attestation.
+      - name: Attest the provenance of the package
+        if: steps.head.outputs.current == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/package/${{ steps.package.outputs.zip }}
 
       # The new release is made as a draft, which can take files, and published
       # once its files are checked: GitHub may rename a file whose name it does

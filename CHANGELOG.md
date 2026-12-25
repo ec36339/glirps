@@ -9,6 +9,7 @@ While a version is in development, its changes collect under [Unreleased]. The p
 ### New features
 
 - **Reproducible JavaScript package** ([#157](https://github.com/ec36339/glirps/issues/157)): builds of the same commit, with the same tools, now give the same zip file byte for byte, so a release can be checked by building it again, as [`extras/js`](extras/js/README.md#reproducing-a-release) describes. The files in it have the time of the commit, and CI builds the package twice and compares the two.
+- **Provenance of the JavaScript package** ([#155](https://github.com/ec36339/glirps/issues/155)): the zip files of releases and development builds have a signed attestation of the workflow, commit and run that built them, which `gh attestation verify` checks. [`extras/js`](extras/js/README.md#checking-a-package) describes how.
 
 ## [0.3.1] - 2026-12-20
 
