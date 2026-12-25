@@ -6,6 +6,10 @@ While a version is in development, its changes collect under [Unreleased]. The p
 
 ## [Unreleased]
 
+### New features
+
+- **Provenance of the JavaScript package** ([#155](https://github.com/ec36339/glirps/issues/155)): the zip files of releases and development builds have a signed attestation of the workflow, commit and run that built them, which `gh attestation verify` checks. [`extras/js`](extras/js/README.md#checking-a-package) describes how.
+
 ## [0.3.1] - 2026-12-20
 
 ### Highlights
