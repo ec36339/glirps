@@ -2,10 +2,12 @@
 # page needs, and a file with its SHA-256.
 #
 # SOURCE_DIR is `extras/js`, and BUILD_DIR its build folder. VERSION is the
-# version of the library, with the suffix of a development build if it has one. EMSCRIPTEN_DIR is the Emscripten that made the build.
+# version of the library, with the suffix of a development build if it has one.
+# EMSCRIPTEN_DIR is the Emscripten that made the build, and NODE the Node that
+# makes the zip file.
 cmake_minimum_required(VERSION 3.25)
 
-foreach(variable IN ITEMS SOURCE_DIR BUILD_DIR VERSION EMSCRIPTEN_DIR EMSCRIPTEN_VERSION)
+foreach(variable IN ITEMS SOURCE_DIR BUILD_DIR VERSION EMSCRIPTEN_DIR EMSCRIPTEN_VERSION NODE)
 	if("${${variable}}" STREQUAL "")
 		message(FATAL_ERROR "${variable} is not set.")
 	endif()
@@ -41,8 +43,11 @@ foreach(file IN LISTS runtime_files declaration_files)
 endforeach()
 file(COPY ${SOURCE_DIR}/../../LICENSE DESTINATION ${staging_dir})
 
-# The commit that was built. A build with local changes says so.
+# The commit that was built. A build with local changes says so. The
+# files in the zip file have the time of the commit, or if it is not known, the
+# earliest time that a zip file can hold: the start of 1980.
 set(commit unknown)
+set(commit_time 315532800)
 find_program(git_program NAMES git NO_CMAKE_FIND_ROOT_PATH)
 if(git_program)
 	execute_process(COMMAND ${git_program} -C ${SOURCE_DIR} rev-parse HEAD
@@ -56,6 +61,11 @@ if(git_program)
 		if(NOT changes STREQUAL "")
 			string(APPEND commit "-dirty")
 		endif()
+		# A signature, which the user may have git show, would precede the time.
+		execute_process(COMMAND ${git_program} -c log.showSignature=false -C ${SOURCE_DIR}
+				log -1 --format=%ct HEAD
+			OUTPUT_VARIABLE commit_time OUTPUT_STRIP_TRAILING_WHITESPACE
+			COMMAND_ERROR_IS_FATAL ANY)
 	endif()
 endif()
 
@@ -159,8 +169,9 @@ endif()
 append_notice("dlmalloc" "${dlmalloc_terms}\n")
 
 set(zip_file ${package_dir}/${name}.zip)
-execute_process(COMMAND ${CMAKE_COMMAND} -E tar cf ${zip_file} --format=zip ${name}
-	WORKING_DIRECTORY ${package_dir}/staging
+# Not `cmake -E tar`, whose zip files also depend on the files' times, order,
+# modes, and owner, and on the time zone and the machine's CMake.
+execute_process(COMMAND ${NODE} ${SOURCE_DIR}/tools/make-zip.mjs ${staging_dir} ${zip_file} ${commit_time}
 	COMMAND_ERROR_IS_FATAL ANY)
 # In the format of `sha256sum`, which needs Unix line endings.
 file(SHA256 ${zip_file} zip_sha256)

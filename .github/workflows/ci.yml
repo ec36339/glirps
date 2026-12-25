@@ -500,6 +500,12 @@ jobs:
             exit 1
           fi
 
+      # Here rather than in a job of its own, which would first install
+      # Emscripten again: the second build takes well under a minute, and a
+      # package that cannot be reproduced is never published.
+      - name: Check that the package is reproducible
+        run: bash .github/scripts/check-reproducible-package.sh out/build/wasm
+
       # The notes of the development build: the entries under `[Unreleased]` in
       # `CHANGELOG.md`, with links to the files at this commit. Taken here, as
       # `publish` runs no code of the repository. A release leaves `[Unreleased]`
