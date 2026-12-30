@@ -43,6 +43,7 @@ namespace glirps::benchmarks
 		std::string_view("ring_modulation"),
 		std::string_view("hard_sync"),
 		std::string_view("lowpass"),
+		std::string_view("saturation"),
 		std::string_view("tables"),
 		std::string_view("lfos"),
 		std::string_view("filter_routing"),
@@ -79,6 +80,8 @@ namespace glirps::benchmarks
 			return {.name = name, .waveform = Waveform::sawtooth, .feature = Feature::hard_sync};
 		if (name == "lowpass")
 			return {.name = name, .waveform = Waveform::sawtooth, .feature = Feature::lowpass};
+		if (name == "saturation")
+			return {.name = name, .waveform = Waveform::sawtooth, .feature = Feature::saturation};
 		if (name == "tables")
 			return {.name = name, .waveform = Waveform::sawtooth, .feature = Feature::tables};
 		if (name == "lfos")

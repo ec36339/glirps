@@ -88,11 +88,12 @@ namespace glirps::benchmarks
 			}
 		}
 
-		// One oversampled step of the filter, its parameters unchanged.
-		void runFilterProcess(benchmark::State& state)
+		// One oversampled step of the filter, its parameters unchanged, with or
+		// without saturation.
+		void runFilterProcess(benchmark::State& state, float saturation)
 		{
 			impl::StateVariableFilter filter(generation_rate_hz);
-			filter.setParameters(1200.0f, 4.0f, FilterModeSet{.lowpass = true}, 0.0f);
+			filter.setParameters(1200.0f, 4.0f, FilterModeSet{.lowpass = true}, saturation);
 			float input = 0.0f;
 			for (auto _ : state)
 			{
@@ -125,7 +126,10 @@ namespace glirps::benchmarks
 		benchmark::RegisterBenchmark("Component/VoiceStep/pulse", runVoiceStep);
 		benchmark::RegisterBenchmark("Component/Envelope/advance", runEnvelopeAdvance);
 		benchmark::RegisterBenchmark("Component/Envelope/setRatesInSeconds", runEnvelopeSetRates);
-		benchmark::RegisterBenchmark("Component/Filter/process", runFilterProcess);
+		benchmark::RegisterBenchmark("Component/Filter/process",
+			[](benchmark::State& state) { runFilterProcess(state, 0.0f); });
+		benchmark::RegisterBenchmark("Component/Filter/process/saturated",
+			[](benchmark::State& state) { runFilterProcess(state, 0.5f); });
 		benchmark::RegisterBenchmark("Component/Filter/setParameters", runFilterSetParameters);
 	}
 }

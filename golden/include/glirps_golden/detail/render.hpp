@@ -185,6 +185,10 @@ namespace glirps::golden::detail
 		case Feature::notch:
 			addFilter(program, {.lowpass = false, .notch = true});
 			break;
+		case Feature::saturation:
+			addFilter(program, {.lowpass = true});
+			program.filter.saturation = 0.5f;
+			break;
 		case Feature::tables:
 			addVoiceTables(storage, voices.front().tables);
 			addFilter(program, {.lowpass = true});
