@@ -72,6 +72,7 @@ const lowpass = { modes: ['lowpass'], cutoffHz: 1200, resonanceQ: 4 } as const;
 const pulse: SoundProgram = { ...basePitch(), voices: [baseVoice('pulse')] };
 const noise: SoundProgram = { ...basePitch(), voices: [baseVoice('noise')] };
 const lowpassProgram: SoundProgram = { ...basePitch(), filter: lowpass, voices: [baseVoice('sawtooth')] };
+const saturationProgram: SoundProgram = { ...lowpassProgram, filter: { ...lowpass, saturation: 0.5 } };
 
 // As `buildFourVoices`: four voices through a lowpass filter whose cutoff
 // follows a table and a random LFO, with voice tables on the first voice and
@@ -93,7 +94,7 @@ const fourVoices: SoundProgram = {
 	],
 };
 
-const programs = { pulse, noise, lowpass: lowpassProgram, four_voices: fourVoices } as const;
+const programs = { pulse, noise, lowpass: lowpassProgram, saturation: saturationProgram, four_voices: fourVoices } as const;
 type ProgramName = keyof typeof programs;
 
 interface Scenario {
@@ -110,7 +111,7 @@ const scenarioName = ({ program, sounds, rate, oversampling, stage }: Scenario) 
 const scenarios: readonly Scenario[] = (() => {
 	const base = { program: 'four_voices', sounds: 1, rate: 48000, oversampling: 4, stage: 'c64' } as const satisfies Scenario;
 	return [
-		...(['pulse', 'noise', 'lowpass', 'four_voices'] as const).map((program) => ({ ...base, program })),
+		...(['pulse', 'noise', 'lowpass', 'saturation', 'four_voices'] as const).map((program) => ({ ...base, program })),
 		{ ...base, sounds: 4 },
 		{ ...base, sounds: 16 },
 		{ ...base, sounds: 0 },

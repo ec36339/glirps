@@ -31,6 +31,7 @@ usage() {
 # decimator in the engine benchmarks.
 benchmarks=(
 	'Engine/pulse/playing:1/slots:1/rate:48000/os:16/stage:c64 200'
+	'Engine/saturation/playing:1/slots:1/rate:48000/os:16/stage:c64 200'
 	'Engine/four_voices/playing:1/slots:1/rate:48000/os:16/stage:c64 200'
 	'Engine/four_voices/playing:1/slots:1/rate:48000/os:4/stage:c64 200'
 	'Engine/four_voices/playing:0/slots:64/rate:48000/os:16/stage:c64 200'
@@ -40,6 +41,7 @@ benchmarks=(
 	'Component/Envelope/advance 10000'
 	'Component/Envelope/setRatesInSeconds 10000'
 	'Component/Filter/process 10000'
+	'Component/Filter/process/saturated 10000'
 	'Component/Filter/setParameters 10000'
 	'EvaluateTick/four_voices 10000'
 	'ApplyBlock/four_voices 10000'
