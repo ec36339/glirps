@@ -131,6 +131,7 @@ target_sources(glirps
 		src/impl/StateVariableFilter.hpp
 		src/impl/SumToMonoMixer.hpp
 		src/impl/Synth.hpp
+		src/impl/TanhApproximation.hpp
 		src/impl/ValueChecks.hpp
 		src/impl/VariationRng.hpp)
 

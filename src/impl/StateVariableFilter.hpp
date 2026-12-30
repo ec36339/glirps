@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FlushToZero.hpp"
+#include "TanhApproximation.hpp"
 #include "glirps/FilterMode.hpp"
 
 #include <cmath>
@@ -89,7 +90,7 @@ namespace glirps::impl
 				float drive = input - state_ic2_;
 				if (saturation_ > 0.0f)
 				{
-					const float saturated = std::tanh(drive * (1.0f + saturation_));
+					const float saturated = approximateTanh(drive * (1.0f + saturation_));
 					drive = drive + saturation_ * (saturated - drive);
 				}
 

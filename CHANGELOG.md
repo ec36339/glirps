@@ -11,6 +11,10 @@ While a version is in development, its changes collect under [Unreleased]. The p
 - **Reproducible JavaScript package** ([#157](https://github.com/ec36339/glirps/issues/157)): builds of the same commit, with the same tools, now give the same zip file byte for byte, so a release can be checked by building it again, as [`extras/js`](extras/js/README.md#reproducing-a-release) describes. The files in it have the time of the commit, and CI builds the package twice and compares the two.
 - **Provenance of the JavaScript package** ([#155](https://github.com/ec36339/glirps/issues/155)): the zip files of releases and development builds have a signed attestation of the workflow, commit and run that built them, which `gh attestation verify` checks. [`extras/js`](extras/js/README.md#checking-a-package) describes how.
 
+### Behavior changes
+
+- **Filter saturation** ([#160](https://github.com/ec36339/glirps/issues/160)): the filter saturates with an approximation of the hyperbolic tangent instead of the math library's, which makes a one-voice sound with saturation render in about 23% less time, or about 31% less in glirps-js. The function differs by at most 1e-4, so the change is expected to be inaudible. Sounds without saturation do not change.
+
 ## [0.3.1] - 2026-12-20
 
 ### Highlights

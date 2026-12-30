@@ -83,7 +83,7 @@ namespace glirps::golden::detail
 		CaseSpec{.name = "filter_saturation",
 			.waveform = Waveform::sawtooth,
 			.feature = Feature::saturation,
-			.expected_hash = 0x6ffd09db8fda0bbeULL},
+			.expected_hash = 0xeb41ed80687a2d47ULL},
 		CaseSpec{.name = "tables", .feature = Feature::tables, .expected_hash = 0x8569fbb474df199dULL},
 		CaseSpec{.name = "onset_delay", .onset_delay_base_ticks = 5, .expected_hash = 0x9a30e99e8d0781b1ULL},
 		// Seed 1, the default, draws no pitch step; this one draws a different one.
@@ -181,7 +181,7 @@ namespace glirps::golden::detail
 			.waveform = Waveform::sawtooth,
 			.feature = Feature::saturation,
 			.output_stage = OutputStageMode::none,
-			.expected_hash = 0xf6e8106be39424cfULL},
+			.expected_hash = 0x34a8d35409a91715ULL},
 		CaseSpec{.name = "tables_output_stage_none",
 			.feature = Feature::tables,
 			.output_stage = OutputStageMode::none,

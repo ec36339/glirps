@@ -70,7 +70,8 @@ set(glirps_test_sources
 	SynthPitchGlideTests.cpp
 	SynthSegmentTableTests.cpp
 	SynthTableRestartTests.cpp
-	SynthInvalidValueTests.cpp)
+	SynthInvalidValueTests.cpp
+	TanhApproximationTests.cpp)
 
 set(glirps_test_support_sources
 	support/ScopedAllocationCounter.cpp)
